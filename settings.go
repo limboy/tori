@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
 )
@@ -486,7 +487,13 @@ func tilde(path string) string {
 
 // ---- The window ----
 
-var settingsWindow *mygo.Window
+var (
+	settingsWindow *mygo.Window
+	// revealSettings shows settingsWindow, once: when the page first tells
+	// its height, or after a moment if it doesn't.
+	revealSettings func()
+	revealMu       sync.Mutex
+)
 
 const settingsWidth = 560
 
@@ -497,6 +504,12 @@ const settingsWidth = 560
 func (st *Settings) FitWindow(ctx context.Context, height int) {
 	if w := mygo.CallerWindow(ctx); w != nil && height > 0 {
 		w.SetContentSize(settingsWidth, min(height, 1200))
+		revealMu.Lock()
+		reveal := revealSettings
+		revealMu.Unlock()
+		if reveal != nil {
+			reveal()
+		}
 	}
 }
 
@@ -508,10 +521,13 @@ func openSettings() {
 		w.Focus()
 		return
 	}
-	settingsWindow = mygo.NewWindow(mygo.WindowOptions{
-		Title:             "Settings",
-		Width:             settingsWidth,
-		Height:            700, // until the page tells its height (FitWindow)
+	w := mygo.NewWindow(mygo.WindowOptions{
+		Title:  "Settings",
+		Width:  settingsWidth,
+		Height: 700, // until the page tells its height (FitWindow)
+		// Shown once it has the page's height, so it doesn't open tall and
+		// then shrink.
+		Hidden:            true,
 		DisableResize:     true,
 		DisableMinimize:   true,
 		DisableMaximize:   true,
@@ -524,5 +540,22 @@ func openSettings() {
 		BackgroundColor:      "light-dark(#ffffff, #1e1e20)", // the page's --set-bg
 		StateKey:             "settings",
 		URL:                  "/#settings",
+	})
+	settingsWindow = w
+	var once sync.Once
+	reveal := func() {
+		once.Do(func() {
+			w.Show()
+			w.Focus()
+		})
+	}
+	revealMu.Lock()
+	revealSettings = reveal
+	revealMu.Unlock()
+	// Should the page never tell its height, show the window anyway.
+	time.AfterFunc(time.Second, func() {
+		if !w.IsDestroyed() {
+			reveal()
+		}
 	})
 }

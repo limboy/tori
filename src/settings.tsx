@@ -1,5 +1,5 @@
 import type { JSX } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { isCallError } from "mygo-runtime";
 import { Settings, events, type Appearance, type Font, type SettingsInfo } from "./mygo";
 import { sizeLabel } from "./composer";
@@ -56,16 +56,21 @@ export function SettingsPage() {
       .then(setInfo)
       .catch((e) => setError(message(e)));
 
-  // The window takes the page's height, as the content changes.
+  // The window takes the page's height, as the content changes. It opens
+  // hidden and shows once told its height, so the first one is measured
+  // right after the first render: a hidden window may not run
+  // ResizeObserver until it shows.
   const page = useRef<HTMLElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = page.current;
     if (!el) return;
     let last = 0;
-    const ro = new ResizeObserver(() => {
+    const fit = () => {
       const h = Math.ceil(el.getBoundingClientRect().height);
       if (h !== last) Settings.fitWindow((last = h)).catch(() => {});
-    });
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
