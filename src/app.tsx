@@ -301,14 +301,6 @@ export function App() {
               </button>
             </div>
             <div class="side-scroll">
-              <div class="brand">
-                <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true">
-                  <circle cx="14" cy="17" r="11" fill="#e0663f" />
-                  <path d="M24 13 L31 15.5 L24 18.5 Z" fill="currentColor" />
-                  <circle cx="18" cy="13.5" r="1.8" fill="#fff" />
-                </svg>
-                tori
-              </div>
               <div class="search">
                 <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
                   <circle cx="7" cy="7" r="5" stroke="currentColor" stroke-width="1.6" fill="none" />
