@@ -368,6 +368,10 @@ html.settings-page body { background: var(--set-bg); -webkit-user-select: none; 
 .units button[aria-checked="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px light-dark(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.4)); }
 .heat-scroll { overflow-x: auto; padding: 2px 4px 4px 10px; scrollbar-width: none; }
 .heat-scroll::-webkit-scrollbar { display: none; }
+/* Weeks out of sight fade at that edge, as the hidden scrollbar's stand-in. */
+.heat-scroll.more-left { -webkit-mask-image: linear-gradient(to right, transparent, #000 28px); mask-image: linear-gradient(to right, transparent, #000 28px); }
+.heat-scroll.more-right { -webkit-mask-image: linear-gradient(to left, transparent, #000 28px); mask-image: linear-gradient(to left, transparent, #000 28px); }
+.heat-scroll.more-left.more-right { -webkit-mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
 .heat { position: relative; }
 .heat-months { position: relative; height: 16px; }
 .heat-months button { position: absolute; top: 0; padding: 0; border: 0; background: none; font-size: 10px; line-height: 14px; color: var(--faint); white-space: nowrap; }

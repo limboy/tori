@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { DayCount } from "./mygo";
 
 /** A range of days, as "YYYY-MM-DD"; empty leaves that end open. The heatmap picks a day, a week or a month. */
@@ -135,11 +135,44 @@ export function Heatmap(props: { days: DayCount[]; range: Range; onChange: (r: R
     return out;
   }, [weeks]);
 
+  // Which edges have weeks scrolled out of sight, so they can fade as a hint.
+  const [more, setMore] = useState({ left: false, right: false });
+  const measure = () => {
+    const el = scroller.current;
+    if (!el) return;
+    const left = el.scrollLeft > 1;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    setMore((m) => (m.left === left && m.right === right ? m : { left, right }));
+  };
+
   // Start at the newest weeks, and again whenever the span grows.
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el) el.scrollLeft = el.scrollWidth;
+    measure();
   }, [weeks.length]);
+
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    // A plain mouse wheel only scrolls up and down: turn that into going
+    // back and forth in time. At either end it scrolls the sidebar again.
+    const wheel = (e: WheelEvent) => {
+      if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+      const step = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientWidth : 1);
+      const room = step < 0 ? el.scrollLeft : el.scrollWidth - el.clientWidth - el.scrollLeft;
+      if (room <= 1) return;
+      e.preventDefault();
+      el.scrollLeft += step;
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => {
+      ro.disconnect();
+      el.removeEventListener("wheel", wheel);
+    };
+  }, []);
 
   const pick = (u: Unit, d: Date) => {
     anchor.current = d;
@@ -176,7 +209,7 @@ export function Heatmap(props: { days: DayCount[]; range: Range; onChange: (r: R
           ))}
         </div>
       </div>
-      <div class="heat-scroll" ref={scroller}>
+      <div class={"heat-scroll" + (more.left ? " more-left" : "") + (more.right ? " more-right" : "")} ref={scroller} onScroll={measure}>
         {/* The weeks stretch to fill the sidebar, and scroll once there are more than fit at CELL. */}
         <div class="heat" style={{ width: `max(100%, ${weeks.length * (CELL + GAP) - GAP}px)` }}>
           <div class="heat-months">
