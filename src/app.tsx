@@ -577,7 +577,7 @@ export function App() {
       ) : null}
 
       {lightbox ? (
-        <button class="lightbox" aria-label="Close image" onClick={() => setLightbox(null)} onKeyDown={(e) => e.key === "Escape" && setLightbox(null)}>
+        <button class="lightbox" aria-label="Close image" ref={(el) => el?.focus()} onClick={() => setLightbox(null)} onKeyDown={(e) => e.key === "Escape" && setLightbox(null)}>
           <img src={lightbox} alt="" />
         </button>
       ) : null}
