@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { isCallError } from "mygo-runtime";
 import { Files, Posts, Tags, events, type Counts, type DayCount, type Post, type Tag, type TagInput } from "./mygo";
 import { Markdown } from "./markdown";
-import { COLORS, TagEditor, TagPill, Tile } from "./tags";
+import { COLORS, TagContextMenu, TagEditor, TagPill, Tile } from "./tags";
 import { Composer, Glyph, REPLY_ICON, RETWEET_ICON, isVideo, sizeLabel, snippet, type Context } from "./composer";
 import { Video } from "./video";
 import { ANY_TIME, Heatmap, bounds, inRange, isAnyTime, rangeLabel, rangePhrase, type Range } from "./dates";
@@ -79,6 +79,8 @@ export function App() {
   const [narrow, setNarrow] = useState(() => matchMedia("(max-width: 760px)").matches);
   const [side, setSide] = useState(() => !matchMedia("(max-width: 760px)").matches);
   const [editor, setEditor] = useState<Editor>(null);
+  const [menu, setMenu] = useState<{ tag: Tag; x: number; y: number } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
   // The post whose edit form shows in its place.
   const [editing, setEditing] = useState<number | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
@@ -294,13 +296,25 @@ export function App() {
     setEditor(null);
   };
 
-  const deleteTag = async () => {
-    const t = editor?.tag;
-    if (!t) return;
-    await Tags.delete(t.id);
+  const deleteTag = async (t: Tag) => {
+    try {
+      await Tags.delete(t.id);
+    } catch (e) {
+      return showToast(message(e));
+    }
     setEditor(null);
     if (view === t.id) setView("all");
     showToast(`Deleted ${t.name}`);
+  };
+
+  const moveTag = (t: Tag, by: -1 | 1) => {
+    const ids = tags.map((x) => x.id);
+    const i = ids.indexOf(t.id);
+    const j = i + by;
+    if (i < 0 || j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j]!, ids[i]!];
+    setTags(ids.map((id) => byId.get(id)!));
+    Tags.reorder(ids).catch((e) => showToast(message(e)));
   };
 
   const removePost = async (p: Post) => {
@@ -491,11 +505,15 @@ export function App() {
                 class={"row" + (drag?.over === t.id && drag.id !== t.id ? " drag-over" : "") + (drag?.id === t.id ? " dragging" : "")}
                 aria-current={view === t.id}
                 draggable
-                title="Drag to reorder · Right-click to edit"
+                aria-haspopup="menu"
+                title="Drag to reorder · Right-click for options"
                 onClick={() => go(t.id)}
                 onContextMenu={(e) => {
                   e.preventDefault();
-                  setEditor({ tag: t });
+                  // From the keyboard (⇧F10) there is no pointer: open under the row.
+                  const r = e.currentTarget.getBoundingClientRect();
+                  const kb = e.clientX === 0 && e.clientY === 0;
+                  setMenu({ tag: t, x: kb ? r.left + 12 : e.clientX, y: kb ? r.bottom : e.clientY });
                 }}
                 onDragStart={(e) => {
                   e.dataTransfer?.setData("text/plain", t.id);
@@ -725,12 +743,27 @@ export function App() {
         />
       </main>
 
+      {menu && byId.has(menu.tag.id) ? (
+        <TagContextMenu
+          tag={byId.get(menu.tag.id)!}
+          x={menu.x}
+          y={menu.y}
+          canMoveUp={tags[0]?.id !== menu.tag.id}
+          canMoveDown={tags[tags.length - 1]?.id !== menu.tag.id}
+          onShow={() => go(menu.tag.id)}
+          onEdit={() => setEditor({ tag: menu.tag })}
+          onMove={(by) => moveTag(menu.tag, by)}
+          onDelete={() => deleteTag(menu.tag)}
+          onClose={closeMenu}
+        />
+      ) : null}
+
       {editor ? (
         <TagEditor
           tag={editor.tag}
           defaultColor={COLORS[tags.length % COLORS.length]!}
           onSave={saveTag}
-          onDelete={editor.tag ? deleteTag : undefined}
+          onDelete={editor.tag ? () => deleteTag(editor.tag!) : undefined}
           onClose={() => setEditor(null)}
         />
       ) : null}

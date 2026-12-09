@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Tag, TagInput } from "./mygo";
 
 export const ICONS = ["💡", "📖", "⁉️", "🧭", "🐦", "🧪", "🏃", "💬", "🎬", "🍜", "🌱", "🎧", "✈️", "💰", "🧠", "🏷️", "📝", "🎨", "💻", "❤️", "🏠", "📷", "🎮", "⭐"];
@@ -260,8 +260,8 @@ export function TagEditor(props: {
         <div class="dialog-actions">
           {props.onDelete ? (
             confirm ? (
-              <button class="btn danger" onClick={() => props.onDelete!()}>
-                {props.tag?.count ? `Remove from ${props.tag.count} posts and delete` : "Yes, delete it"}
+              <button class="btn danger solid" autoFocus onClick={() => props.onDelete!()}>
+                {props.tag?.count ? `Delete and untag ${props.tag.count} post${props.tag.count === 1 ? "" : "s"}` : "Yes, delete it"}
               </button>
             ) : (
               <button class="btn danger" onClick={() => setConfirm(true)}>
@@ -278,6 +278,103 @@ export function TagEditor(props: {
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** The right-click menu of a sidebar tag. Deleting asks once more in place. */
+export function TagContextMenu(props: {
+  tag: Tag;
+  x: number;
+  y: number;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  onShow: () => void;
+  onEdit: () => void;
+  onMove: (by: -1 | 1) => void;
+  onDelete: () => void;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ left: props.x, top: props.y });
+  const [confirm, setConfirm] = useState(false);
+  const { tag } = props;
+
+  // Keep the menu inside the window, flipping it up or left near an edge.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const { width, height } = el.getBoundingClientRect();
+    const pad = 8;
+    const left = props.x + width + pad > innerWidth ? Math.max(pad, props.x - width) : props.x;
+    const top = props.y + height + pad > innerHeight ? Math.max(pad, props.y - height) : props.y;
+    setPos({ left, top });
+    el.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+  }, [props.x, props.y]);
+
+  useEffect(() => {
+    const away = (e: Event) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) props.onClose();
+    };
+    const close = () => props.onClose();
+    document.addEventListener("mousedown", away, true);
+    document.addEventListener("contextmenu", away, true);
+    document.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    window.addEventListener("blur", close);
+    return () => {
+      document.removeEventListener("mousedown", away, true);
+      document.removeEventListener("contextmenu", away, true);
+      document.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("blur", close);
+    };
+  }, [props.onClose]);
+
+  const keys = (e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      props.onClose();
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const items = [...(ref.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
+      const i = items.indexOf(document.activeElement as HTMLButtonElement);
+      const n = items.length;
+      items[(i + (e.key === "ArrowDown" ? 1 : -1) + n) % n]?.focus();
+    }
+  };
+
+  const act = (f: () => void) => () => {
+    props.onClose();
+    f();
+  };
+
+  return (
+    <div class="menu" role="menu" aria-label={`${tag.name} options`} ref={ref} style={{ left: `${pos.left}px`, top: `${pos.top}px` }} onKeyDown={keys}>
+      <button class="menu-item" role="menuitem" onClick={act(props.onShow)}>
+        Show posts
+      </button>
+      <button class="menu-item" role="menuitem" onClick={act(props.onEdit)}>
+        Edit tag…
+      </button>
+      <div class="menu-sep" role="separator" />
+      <button class="menu-item" role="menuitem" disabled={!props.canMoveUp} onClick={act(() => props.onMove(-1))}>
+        Move up
+      </button>
+      <button class="menu-item" role="menuitem" disabled={!props.canMoveDown} onClick={act(() => props.onMove(1))}>
+        Move down
+      </button>
+      <div class="menu-sep" role="separator" />
+      {confirm ? (
+        <button class="menu-item danger confirm" role="menuitem" ref={(b) => b?.focus()} onClick={act(props.onDelete)}>
+          {tag.count ? `Delete and untag ${tag.count} post${tag.count === 1 ? "" : "s"}` : "Yes, delete it"}
+        </button>
+      ) : (
+        <button class="menu-item danger" role="menuitem" onClick={() => setConfirm(true)}>
+          Delete tag…
+        </button>
+      )}
     </div>
   );
 }
