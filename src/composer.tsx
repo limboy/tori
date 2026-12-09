@@ -7,7 +7,7 @@ import { TagMenu, TagOptions, Tile, canCreate, matchTags } from "./tags";
 const MAX = 10000;
 const LONG_PASTE = 2000;
 
-type Pending = { key: string; name: string; preview?: string; att?: Attachment; error?: string };
+type Pending = { key: string; name: string; preview?: string; video?: boolean; att?: Attachment; error?: string };
 type Hash = { start: number; q: string; hi: number };
 
 const message = (e: unknown) => (isCallError(e) || e instanceof Error ? e.message : String(e));
@@ -28,6 +28,23 @@ export function sizeLabel(n: number) {
 /** What a new post answers: a reply to a post, or a retweet of it. */
 export type Context = { kind: "reply" | "retweet"; post: Post };
 
+const VIDEO_TYPES: Record<string, string> = { mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", webm: "video/webm" };
+let probe: HTMLVideoElement | undefined;
+
+/** isVideo says whether a file is a video the page can play inline. Videos
+ * are stored as plain files; formats the web view can't play stay that way. */
+export function isVideo(a: { kind?: string; mime: string; name: string }) {
+  if (a.kind && a.kind !== "file") return false;
+  const type = a.mime.startsWith("video/") ? a.mime : VIDEO_TYPES[a.name.split(".").pop()?.toLowerCase() ?? ""];
+  if (!type) return false;
+  probe ??= document.createElement("video");
+  return probe.canPlayType(type) !== "";
+}
+
+/** A video's first frame stands in as its thumbnail: WebKit draws nothing
+ * until playback unless the URL asks for a time. */
+export const firstFrame = (url: string) => url + "#t=0.001";
+
 /** A line of a post's text for a one-line preview, without Markdown marks. */
 export function snippet(p: Post) {
   const text = p.body
@@ -40,6 +57,7 @@ export function snippet(p: Post) {
   const n = p.attachments.length;
   if (!n) return "";
   if (p.attachments.every((a) => a.kind === "image")) return n === 1 ? "Photo" : `${n} photos`;
+  if (p.attachments.every((a) => isVideo(a))) return n === 1 ? "Video" : `${n} videos`;
   return n === 1 ? p.attachments[0]!.name : `${n} attachments`;
 }
 
@@ -77,7 +95,10 @@ export function Composer(props: {
   const [draft, setDraft] = useState(editing?.body ?? "");
   const [chosen, setChosen] = useState<string[]>(editing ? editing.tags : viewTag ? [viewTag.id] : []);
   const [files, setFiles] = useState<Pending[]>(() =>
-    (editing?.attachments ?? []).map((a) => ({ key: a.id, name: a.name, preview: a.kind === "image" ? a.url : undefined, att: a })),
+    (editing?.attachments ?? []).map((a) => {
+      const video = !!a.url && isVideo(a);
+      return { key: a.id, name: a.name, preview: a.kind === "image" || video ? a.url : undefined, video, att: a };
+    }),
   );
   const [hash, setHash] = useState<Hash | null>(null);
   const [menu, setMenu] = useState(false);
@@ -162,8 +183,9 @@ export function Composer(props: {
   const upload = async (list: Iterable<File>) => {
     for (const file of list) {
       const key = Math.random().toString(36).slice(2);
-      const preview = file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined;
-      setFiles((fs) => [...fs, { key, name: file.name || "Pasted image", preview }]);
+      const video = isVideo({ mime: file.type, name: file.name });
+      const preview = file.type.startsWith("image/") || video ? URL.createObjectURL(file) : undefined;
+      setFiles((fs) => [...fs, { key, name: file.name || "Pasted image", preview, video }]);
       try {
         const name = file.name || `Pasted image.${(file.type.split("/")[1] || "png").replace("jpeg", "jpg")}`;
         const att = await Files.add(name, file.type, await toBase64(file));
@@ -338,7 +360,16 @@ export function Composer(props: {
           <div class="attachments">
             {files.map((f) => (
               <div key={f.key} class={"att" + (f.preview ? " img" : "") + (f.att || f.error ? "" : " busy")} title={f.error || f.name}>
-                {f.preview ? <img src={f.preview} alt="" /> : null}
+                {f.preview && f.video ? (
+                  <video
+                    src={firstFrame(f.preview)}
+                    muted
+                    preload="metadata"
+                    onError={() => setFiles((fs) => fs.map((x) => (x.key === f.key ? { ...x, preview: undefined, video: false } : x)))}
+                  />
+                ) : f.preview ? (
+                  <img src={f.preview} alt="" />
+                ) : null}
                 <span style={{ minWidth: 0 }}>
                   <span class="file-name" style={{ fontSize: "13px" }}>{f.name}</span>
                   <span class={f.error ? "err" : "file-meta"}>
@@ -474,7 +505,6 @@ export function Composer(props: {
           )}
         </div>
       </div>
-      {editing ? null : <div class="hint">Enter to post · Shift+Enter for a new line · # to tag · Paste or drop images and files</div>}
     </div>
   );
   return editing ? box : <div class="composer-wrap">{box}</div>;

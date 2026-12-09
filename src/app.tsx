@@ -3,7 +3,8 @@ import { isCallError } from "mygo-runtime";
 import { Files, Posts, Tags, events, type Counts, type Post, type Tag, type TagInput } from "./mygo";
 import { Markdown } from "./markdown";
 import { COLORS, TagEditor, TagPill, Tile } from "./tags";
-import { Composer, Glyph, REPLY_ICON, RETWEET_ICON, sizeLabel, snippet, type Context } from "./composer";
+import { Composer, Glyph, REPLY_ICON, RETWEET_ICON, isVideo, sizeLabel, snippet, type Context } from "./composer";
+import { Video } from "./video";
 
 const PAGE = 50;
 const message = (e: unknown) => (isCallError(e) || e instanceof Error ? e.message : String(e));
@@ -80,6 +81,7 @@ export function App() {
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   const [lightbox, setLightbox] = useState<string | null>(null);
   const [openText, setOpenText] = useState<Set<string>>(new Set());
+  const [badVideos, setBadVideos] = useState<Set<string>>(new Set());
   const [fresh, setFresh] = useState<number | null>(null);
   const [drag, setDrag] = useState<{ id: string; over?: string } | null>(null);
   // The post the composer replies to or retweets.
@@ -329,7 +331,8 @@ export function App() {
   // A post's text and attachments.
   const content = (p: Post) => {
     const imgs = p.attachments.filter((a) => a.kind === "image");
-    const others = p.attachments.filter((a) => a.kind !== "image");
+    const videos = p.attachments.filter((a) => a.url && !badVideos.has(a.id) && isVideo(a));
+    const others = p.attachments.filter((a) => a.kind !== "image" && !videos.includes(a));
     return (
       <>
         {p.body ? <Markdown text={p.body} /> : null}
@@ -339,6 +342,14 @@ export function App() {
               <button key={a.id} onClick={() => setLightbox(a.url ?? null)} aria-label={`Open ${a.name}`}>
                 <img src={a.url} alt={a.name} loading="lazy" />
               </button>
+            ))}
+          </div>
+        ) : null}
+        {videos.length ? (
+          <div class="videos">
+            {videos.map((a) => (
+              // One that won't load is shown as a file again, to open elsewhere.
+              <Video key={a.id} src={a.url!} name={a.name} onError={() => setBadVideos((s) => new Set(s).add(a.id))} />
             ))}
           </div>
         ) : null}

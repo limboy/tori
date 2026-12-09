@@ -12,8 +12,7 @@
   --active: light-dark(#e3e2de, #36363a);
   --chip: light-dark(#f3f2ef, #2c2c30);
   --card: light-dark(#ffffff, #2a2a2d);
-  --post-bg: light-dark(#f8f8f6, #232326);
-  --post-hover: light-dark(#f2f2ef, #29292c);
+  --post-hover: light-dark(#fafaf8, #232326);
   --code: light-dark(#f1f0ec, #2c2c30);
   --link: light-dark(#2563c9, #7aa7ff);
   --danger: light-dark(#b42318, #ff7a6e);
@@ -99,8 +98,7 @@ input, textarea { font: inherit; color: inherit; }
 .empty { padding: 18vh 0 0; text-align: center; color: var(--muted); }
 .empty strong { display: block; font-size: 18px; font-weight: 600; color: var(--ink); margin-bottom: 6px; }
 
-.feed section { display: flex; flex-direction: column; gap: 8px; }
-.post { position: relative; margin: 0 -14px; padding: 12px 14px; border-radius: 14px; display: flex; flex-direction: column; gap: 10px; background: var(--post-bg); transition: background-color 0.12s; }
+.post { position: relative; margin: 0 -14px; padding: 12px 14px; border-radius: 14px; display: flex; flex-direction: column; gap: 10px; }
 .post:hover, .post:focus-within { background: var(--post-hover); }
 .post.editing { background: none; padding-top: 6px; }
 .post.fresh { animation: fresh 0.9s ease-out; }
@@ -145,6 +143,20 @@ button.ref:hover { border-color: var(--faint); }
 .images button { padding: 0; border: 0; background: none; border-radius: 12px; overflow: hidden; }
 .images img { display: block; width: 240px; max-width: 100%; height: 170px; object-fit: cover; border: 1px solid var(--line); border-radius: 12px; }
 .images.one img { width: auto; max-width: min(100%, 460px); height: auto; max-height: 340px; }
+.videos { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+/* A video sizes to its frame, so the controls sit on its corners. */
+.video { position: relative; max-width: min(100%, 460px); border-radius: 12px; overflow: hidden; background: #000; }
+.video video { display: block; max-width: 100%; max-height: 340px; }
+.vc { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 8px; padding: 8px; transition: opacity 0.2s; }
+.vc button { flex: none; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: rgba(30, 30, 32, 0.5); -webkit-backdrop-filter: blur(12px) saturate(1.4); backdrop-filter: blur(12px) saturate(1.4); color: #fff; display: grid; place-items: center; }
+.vc button:hover { background: rgba(30, 30, 32, 0.68); }
+.vc .full { margin-left: auto; }
+.vc input[type="range"] { flex: 1; min-width: 0; height: 4px; margin: 0; border-radius: 2px; -webkit-appearance: none; appearance: none; background: linear-gradient(to right, #fff var(--p, 0%), rgba(255, 255, 255, 0.35) var(--p, 0%)); }
+.vc input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); }
+/* While it plays the controls get out of the way until the pointer is over it. */
+.video.playing .vc { opacity: 0; }
+.video.playing:hover .vc, .video.playing:focus-within .vc { opacity: 1; }
+@media (hover: none) { .video.playing .vc { opacity: 1; } }
 .files { display: flex; flex-wrap: wrap; gap: 8px; }
 .file { width: 280px; max-width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); text-align: left; display: flex; flex-direction: column; gap: 8px; }
 button.file:hover { border-color: var(--faint); }
@@ -180,7 +192,6 @@ button.file:hover { border-color: var(--faint); }
 .send:disabled { background: var(--send-off); }
 .counter { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .counter.over { color: var(--danger); }
-.hint { text-align: center; font-size: 11.5px; color: var(--faint); padding-top: 8px; }
 .err { font-size: 12px; color: var(--danger); }
 
 .context { display: flex; align-items: center; gap: 8px; min-width: 0; margin-right: -2px; padding: 0 0 8px; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--muted); }
@@ -191,7 +202,7 @@ button.file:hover { border-color: var(--faint); }
 .attachments { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 2px; }
 .att { position: relative; display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 30px 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--post-hover); max-width: 240px; }
 .att.img { padding-left: 0; }
-.att img { width: 54px; height: 54px; object-fit: cover; border-radius: 9px 0 0 9px; }
+.att img, .att video { width: 54px; height: 54px; object-fit: cover; border-radius: 9px 0 0 9px; background: #000; }
 .att .x { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border: 0; border-radius: 50%; background: var(--hover); display: grid; place-items: center; padding: 0; color: var(--ink-2); }
 .att.busy { opacity: 0.6; }
 
@@ -243,7 +254,6 @@ button.file:hover { border-color: var(--faint); }
   .feed-inner { padding: 8px 20px 24px; }
   .post { margin: 0 -10px; padding: 12px 10px; }
   .composer-wrap { padding: 4px 12px 10px; }
-  .hint { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .post.fresh { animation: none; }
