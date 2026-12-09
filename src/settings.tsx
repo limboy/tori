@@ -1,3 +1,4 @@
+import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { isCallError } from "mygo-runtime";
 import { Settings, events, type Appearance, type Font, type SettingsInfo } from "./mygo";
@@ -12,8 +13,40 @@ const LOOKS: { id: Appearance; label: string }[] = [
   { id: "dark", label: "Dark" },
 ];
 
+type Pane = "appearance" | "library";
+
+const PANES: { id: Pane; label: string; icon: JSX.Element }[] = [
+  {
+    id: "appearance",
+    label: "Appearance",
+    icon: (
+      <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
+        <circle cx="11" cy="11" r="8.2" fill="none" stroke="currentColor" stroke-width="1.5" />
+        <path d="M11 2.8a8.2 8.2 0 0 1 0 16.4z" fill="currentColor" />
+      </svg>
+    ),
+  },
+  {
+    id: "library",
+    label: "Library",
+    icon: (
+      <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
+        <path
+          d="M2.8 6.2a2 2 0 0 1 2-2h3.6a2 2 0 0 1 1.5.7l1.1 1.3h6.2a2 2 0 0 1 2 2v8.6a2 2 0 0 1-2 2H4.8a2 2 0 0 1-2-2z"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linejoin="round"
+        />
+        <path d="M2.8 9.2h16.4" stroke="currentColor" stroke-width="1.5" />
+      </svg>
+    ),
+  },
+];
+
 /** The Settings window: appearance, text, and where the library lives. */
 export function SettingsPage() {
+  const [tab, setTab] = useState<Pane>("appearance");
   const [info, setInfo] = useState<SettingsInfo | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -37,8 +70,12 @@ export function SettingsPage() {
     return () => ro.disconnect();
   }, []);
 
+  // The window's title is the pane's, as in macOS's own Settings windows.
   useEffect(() => {
-    document.title = "Settings";
+    document.title = PANES.find((p) => p.id === tab)!.label;
+  }, [tab]);
+
+  useEffect(() => {
     load();
     // Counts change as posts come and go in the main window.
     return events.toriChanged.on(load);
@@ -97,126 +134,160 @@ export function SettingsPage() {
     }
   };
 
+  const pane = PANES.find((p) => p.id === tab)!;
+
   return (
     <main class="settings" ref={page}>
-      <section>
-        <h2>Appearance</h2>
-        <div class="looks" role="radiogroup" aria-label="Appearance">
-          {LOOKS.map((l) => (
+      <header class="set-toolbar">
+        <h1 class="set-title">{pane.label}</h1>
+        <nav class="set-tabs" role="tablist" aria-label="Settings">
+          {PANES.map((p) => (
             <button
-              key={l.id}
-              class="look"
-              role="radio"
-              aria-checked={info?.appearance === l.id}
-              onClick={() => setLook(l.id)}
+              key={p.id}
+              class="set-tab"
+              role="tab"
+              aria-selected={tab === p.id}
+              onClick={() => setTab(p.id)}
             >
-              <span class={"look-preview " + l.id} aria-hidden="true">
-                <Mini theme="light" />
-                {l.id === "system" ? <Mini theme="dark" half /> : null}
-                {l.id === "dark" ? <Mini theme="dark" /> : null}
-              </span>
-              <span class="look-label">{l.label}</span>
+              {p.icon}
+              <span>{p.label}</span>
             </button>
           ))}
-        </div>
-      </section>
+        </nav>
+      </header>
 
-      <section>
-        <h2>Text</h2>
-        <div class="fonts" role="radiogroup" aria-label="Font">
-          {FONTS.map((f) => (
-            <button
-              key={f.id}
-              class="font-choice"
-              role="radio"
-              aria-checked={info?.font === f.id}
-              onClick={() => info && setText(f.id, info.fontSize)}
-            >
-              <span class="font-sample" style={{ fontFamily: FONT_STACKS[f.id] }} aria-hidden="true">
-                Aa
-              </span>
-              <span class="look-label">{f.label}</span>
-            </button>
-          ))}
-        </div>
-        <div class="size-row">
-          <span class="size-a small" aria-hidden="true">
-            A
-          </span>
-          <input
-            type="range"
-            min={MIN_SIZE}
-            max={MAX_SIZE}
-            step={1}
-            value={info?.fontSize ?? DEFAULT_SIZE}
-            aria-label="Text size"
-            aria-valuetext={`${info?.fontSize ?? DEFAULT_SIZE} pixels`}
-            onInput={(e) => info && setText(info.font, Number(e.currentTarget.value))}
-          />
-          <span class="size-a large" aria-hidden="true">
-            A
-          </span>
-          <span class="size-value">{info?.fontSize ?? DEFAULT_SIZE} px</span>
-          {info && info.fontSize !== DEFAULT_SIZE ? (
-            <button class="link-btn" onClick={() => setText(info.font, DEFAULT_SIZE)}>
-              Reset
-            </button>
-          ) : null}
-        </div>
-        <div class="text-preview" aria-label="Preview">
-          <div class="md">
-            <p>
-              The best way to have a good idea is to have lots of ideas. Write them down <strong>before</strong> they
-              get away.
-            </p>
+      {tab === "appearance" ? (
+        <div class="set-body" role="tabpanel" aria-label="Appearance">
+          <div class="group">
+            <div class="set-row">
+              <span class="set-label">Appearance</span>
+              <div class="looks" role="radiogroup" aria-label="Appearance">
+                {LOOKS.map((l) => (
+                  <button
+                    key={l.id}
+                    class="look"
+                    role="radio"
+                    aria-checked={info?.appearance === l.id}
+                    onClick={() => setLook(l.id)}
+                  >
+                    <span class={"look-preview " + l.id} aria-hidden="true">
+                      <Mini theme="light" />
+                      {l.id === "system" ? <Mini theme="dark" half /> : null}
+                      {l.id === "dark" ? <Mini theme="dark" /> : null}
+                    </span>
+                    <span class="look-label">{l.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
-          <span class="text-preview-meta">Ideas · 9:41</span>
-        </div>
-        <p class="settings-hint">Used for posts and the composer.</p>
-      </section>
 
-      <section>
-        <h2>Library</h2>
-        <div class="library">
-          <span class="folder" aria-hidden="true">
-            <svg width="30" height="26" viewBox="0 0 30 26">
-              <path d="M2 5a3 3 0 0 1 3-3h6.2a3 3 0 0 1 2.3 1.1L15 5h10a3 3 0 0 1 3 3v13a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3z" fill="#7fb0e8" />
-              <path d="M2 9a2 2 0 0 1 2-2h22a2 2 0 0 1 2 2v12a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3z" fill="#5d97dc" />
-            </svg>
-          </span>
-          <span class="library-text">
-            <span class="library-path" title={info?.library}>
-              {info?.library ?? " "}
-              {info?.isDefault ? <span class="badge">Default</span> : null}
-            </span>
-            <span class="library-meta">
-              {info
-                ? `${count(info.posts, "post")} · ${count(info.attachments, "attachment")} · ${sizeLabel(info.size)}`
-                : " "}
-            </span>
-          </span>
+          <div class="group">
+            <div class="set-row">
+              <span class="set-label">Font</span>
+              <div class="segmented" role="radiogroup" aria-label="Font">
+                {FONTS.map((f) => (
+                  <button
+                    key={f.id}
+                    role="radio"
+                    aria-checked={info?.font === f.id}
+                    style={{ fontFamily: FONT_STACKS[f.id] }}
+                    onClick={() => info && setText(f.id, info.fontSize)}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div class="set-row">
+              <span class="set-label">Text size</span>
+              <div class="size-row">
+                {info && info.fontSize !== DEFAULT_SIZE ? (
+                  <button class="link-btn" onClick={() => setText(info.font, DEFAULT_SIZE)}>
+                    Reset
+                  </button>
+                ) : null}
+                <span class="size-a small" aria-hidden="true">
+                  A
+                </span>
+                <input
+                  type="range"
+                  min={MIN_SIZE}
+                  max={MAX_SIZE}
+                  step={1}
+                  value={info?.fontSize ?? DEFAULT_SIZE}
+                  aria-label="Text size"
+                  aria-valuetext={`${info?.fontSize ?? DEFAULT_SIZE} pixels`}
+                  onInput={(e) => info && setText(info.font, Number(e.currentTarget.value))}
+                />
+                <span class="size-a large" aria-hidden="true">
+                  A
+                </span>
+                <span class="size-value">{info?.fontSize ?? DEFAULT_SIZE} px</span>
+              </div>
+            </div>
+            <div class="set-row preview-row">
+              <div class="text-preview" aria-label="Preview">
+                <div class="md">
+                  <p>
+                    The best way to have a good idea is to have lots of ideas. Write them down{" "}
+                    <strong>before</strong> they get away.
+                  </p>
+                </div>
+                <span class="text-preview-meta">Ideas · 9:41</span>
+              </div>
+            </div>
+          </div>
+          <p class="set-foot">Font and text size are used for posts and the composer.</p>
         </div>
-        <div class="library-actions">
-          <button class="btn" disabled={busy} onClick={() => Settings.revealLibrary()}>
-            Show in Finder
-          </button>
-          <span style={{ flex: 1 }} />
-          {info && !info.isDefault ? (
-            <button class="btn" disabled={busy} onClick={() => relocate(Settings.useDefaultLibrary)}>
-              Use Default Location
-            </button>
-          ) : null}
-          <button class="btn primary" disabled={busy} onClick={() => relocate(Settings.chooseLibrary)}>
-            {busy ? "Moving…" : "Change…"}
-          </button>
+      ) : (
+        <div class="set-body" role="tabpanel" aria-label="Library">
+          <div class="group">
+            <div class="set-row">
+              <span class="folder" aria-hidden="true">
+                <svg width="30" height="26" viewBox="0 0 30 26">
+                  <path d="M2 5a3 3 0 0 1 3-3h6.2a3 3 0 0 1 2.3 1.1L15 5h10a3 3 0 0 1 3 3v13a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3z" fill="#7fb0e8" />
+                  <path d="M2 9a2 2 0 0 1 2-2h22a2 2 0 0 1 2 2v12a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3z" fill="#5d97dc" />
+                </svg>
+              </span>
+              <span class="set-text">
+                <span class="library-path" title={info?.library}>
+                  {info?.library ?? " "}
+                  {info?.isDefault ? <span class="badge">Default</span> : null}
+                </span>
+                <span class="set-desc">
+                  {info
+                    ? `${count(info.posts, "post")} · ${count(info.attachments, "attachment")} · ${sizeLabel(info.size)}`
+                    : " "}
+                </span>
+              </span>
+              <button class="push" disabled={busy} onClick={() => Settings.revealLibrary()}>
+                Show in Finder
+              </button>
+            </div>
+            <div class="set-row">
+              <span class="set-text">
+                <span class="set-label">Location</span>
+                <span class="set-desc">Changing it moves your posts, tags and attachments there.</span>
+              </span>
+              {info && !info.isDefault ? (
+                <button class="push" disabled={busy} onClick={() => relocate(Settings.useDefaultLibrary)}>
+                  Use Default
+                </button>
+              ) : null}
+              <button class="push" disabled={busy} onClick={() => relocate(Settings.chooseLibrary)}>
+                {busy ? "Moving…" : "Change…"}
+              </button>
+            </div>
+          </div>
+          {error ? <p class="settings-error">{error}</p> : null}
+          <p class="set-foot">
+            To use a library on more than one Mac, move it into a synced folder such as iCloud Drive, then choose
+            that folder on the other Mac.
+          </p>
         </div>
-        {error ? <p class="settings-error">{error}</p> : null}
-        <p class="settings-hint">
-          Your posts, tags and attachments live in this folder. Changing it moves them there. To use a library on
-          more than one Mac, move it into a synced folder such as iCloud Drive, then choose that folder on the other
-          Mac.
-        </p>
-      </section>
+      )}
+      {tab === "appearance" && error ? <p class="settings-error pad">{error}</p> : null}
     </main>
   );
 }

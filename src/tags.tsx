@@ -7,7 +7,7 @@ export const COLORS = ["#5f7fa8", "#7d5bd0", "#e0663f", "#1f8a9e", "#3f9b5c", "#
 export const tileBg = (c: string) => `linear-gradient(180deg, color-mix(in srgb, ${c} 52%, #ffffff), ${c})`;
 export const softBg = (c: string) => `color-mix(in srgb, ${c} 24%, var(--card))`;
 
-export function Tile({ tag, size = 28, soft = false }: { tag: Pick<Tag, "icon" | "color">; size?: number; soft?: boolean }) {
+export function Tile({ tag, size = 24, soft = false }: { tag: Pick<Tag, "icon" | "color">; size?: number; soft?: boolean }) {
   return (
     <span
       class="tile"

@@ -47,8 +47,8 @@ function SidebarIcon() {
 function FixedRow(props: { name: string; path: string; color: string; count: number; current: boolean; onClick: () => void }) {
   return (
     <button class="row" aria-current={props.current} onClick={props.onClick}>
-      <span class="tile" style={{ width: "28px", height: "28px", borderRadius: "7px", background: `linear-gradient(180deg, color-mix(in srgb, ${props.color} 52%, #fff), ${props.color})` }}>
-        <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
+      <span class="tile" style={{ width: "24px", height: "24px", borderRadius: "6px", background: `linear-gradient(180deg, color-mix(in srgb, ${props.color} 52%, #fff), ${props.color})` }}>
+        <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true">
           <path d={props.path} stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
       </span>

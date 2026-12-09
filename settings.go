@@ -39,7 +39,7 @@ const (
 const (
 	minFontSize     = 12
 	maxFontSize     = 24
-	defaultFontSize = 16
+	defaultFontSize = 15
 )
 
 // Look is how the app looks: what every window applies.
@@ -516,8 +516,13 @@ func openSettings() {
 		DisableMinimize:   true,
 		DisableMaximize:   true,
 		DisableFullScreen: true,
-		BackgroundColor:   "light-dark(#f6f6f4, #232325)", // the page's --side
-		StateKey:          "settings",
-		URL:               "/#settings",
+		// The page draws the title and the pane tabs as one toolbar, under
+		// the traffic lights, as macOS's own Settings windows look.
+		TitleBarStyle:        mygo.TitleBarHidden,
+		TitleBarHeight:       36,
+		TrafficLightPosition: &mygo.Point{X: 12, Y: 10},
+		BackgroundColor:      "light-dark(#ffffff, #1e1e20)", // the page's --set-bg
+		StateKey:             "settings",
+		URL:                  "/#settings",
 	})
 }

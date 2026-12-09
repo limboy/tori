@@ -17,7 +17,7 @@ export const FONTS: { id: Font; label: string }[] = [
 
 export const MIN_SIZE = 12;
 export const MAX_SIZE = 24;
-export const DEFAULT_SIZE = 16;
+export const DEFAULT_SIZE = 15;
 
 /** applyLook sets the font and size of posts and the composer, through
  * the --post-font and --post-size CSS variables. The appearance needs

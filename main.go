@@ -111,16 +111,19 @@ func main() {
 
 func openWindow() {
 	mygo.NewWindow(mygo.WindowOptions{
-		Title:           "Tori",
-		Width:           1120,
-		Height:          760,
-		MinWidth:        420,
-		MinHeight:       480,
-		TitleBarStyle:   mygo.TitleBarHidden,
-		TitleBarHeight:  52,
-		BackgroundColor: "light-dark(#ffffff, #1c1c1e)", // the page's --bg in src/style.css
-		StateKey:        "main",
-		URL:             "/",
+		Title:          "Tori",
+		Width:          1120,
+		Height:         760,
+		MinWidth:       420,
+		MinHeight:      480,
+		TitleBarStyle:  mygo.TitleBarHidden,
+		TitleBarHeight: 52,
+		// macOS: the traffic lights centered in the page's 52-point title
+		// bar (16-point buttons, 18 above and below), as a unified toolbar's.
+		TrafficLightPosition: &mygo.Point{X: 20, Y: 18},
+		BackgroundColor:      "light-dark(#ffffff, #1c1c1e)", // the page's --bg in src/style.css
+		StateKey:             "main",
+		URL:                  "/",
 	})
 }
 
