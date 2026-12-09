@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FDFCF9"/>
+      <stop offset="1" stop-color="#ECE9E1"/>
+    </linearGradient>
+    <!-- One gradient in user space, so the body and tail read as one shape -->
+    <linearGradient id="bird" gradientUnits="userSpaceOnUse" x1="330" y1="290" x2="640" y2="770">
+      <stop offset="0" stop-color="#F7814F"/>
+      <stop offset="1" stop-color="#DC4526"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#000" flood-opacity="0.22"/>
+    </filter>
+  </defs>
+
+  <!-- macOS icon tile: 824×824 on a 1024 canvas -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#paper)" filter="url(#shadow)"/>
+  <rect x="100.5" y="100.5" width="823" height="823" rx="184.5" fill="none" stroke="#000" stroke-opacity="0.06"/>
+
+  <!-- The bird: a round body that is also a speech bubble -->
+  <g transform="translate(-22 -10)">
+    <!-- beak, tucked behind the body -->
+    <path d="M690 446 L798 488 L690 530 Z" fill="#F4AE3E" stroke="#F4AE3E" stroke-width="18" stroke-linejoin="round"/>
+    <!-- tail of the bubble -->
+    <path d="M330 650 L282 768 L432 712 Z" fill="url(#bird)" stroke="url(#bird)" stroke-width="22" stroke-linejoin="round"/>
+    <!-- body -->
+    <circle cx="500" cy="524" r="228" fill="url(#bird)"/>
+    <!-- eye -->
+    <circle cx="612" cy="446" r="25" fill="#2A1A14"/>
+    <circle cx="620" cy="438" r="7.5" fill="#FFFFFF"/>
+  </g>
+</svg>
