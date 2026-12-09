@@ -12,7 +12,8 @@
   --active: light-dark(#e3e2de, #36363a);
   --chip: light-dark(#f3f2ef, #2c2c30);
   --card: light-dark(#ffffff, #2a2a2d);
-  --post-hover: light-dark(#fafaf8, #232326);
+  --post-bg: light-dark(#f8f8f6, #232326);
+  --post-hover: light-dark(#f2f2ef, #29292c);
   --code: light-dark(#f1f0ec, #2c2c30);
   --link: light-dark(#2563c9, #7aa7ff);
   --danger: light-dark(#b42318, #ff7a6e);
@@ -98,7 +99,8 @@ input, textarea { font: inherit; color: inherit; }
 .empty { padding: 18vh 0 0; text-align: center; color: var(--muted); }
 .empty strong { display: block; font-size: 18px; font-weight: 600; color: var(--ink); margin-bottom: 6px; }
 
-.post { position: relative; margin: 0 -14px; padding: 12px 14px; border-radius: 14px; display: flex; flex-direction: column; gap: 10px; }
+.feed section { display: flex; flex-direction: column; gap: 8px; }
+.post { position: relative; margin: 0 -14px; padding: 12px 14px; border-radius: 14px; display: flex; flex-direction: column; gap: 10px; background: var(--post-bg); transition: background-color 0.12s; }
 .post:hover, .post:focus-within { background: var(--post-hover); }
 .post.editing { background: none; padding-top: 6px; }
 .post.fresh { animation: fresh 0.9s ease-out; }
