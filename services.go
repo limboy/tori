@@ -72,8 +72,10 @@ type Post struct {
 	// Ref is the post ReplyTo or RepostOf names, to show with this one. It
 	// is missing when that post was deleted.
 	Ref *Post `json:"ref,omitempty"`
-	// Replies counts the replies to this post.
+	// Replies counts the replies to this post, and Quotes the retweets of it
+	// that add something of their own.
 	Replies int `json:"replies"`
+	Quotes  int `json:"quotes"`
 }
 
 // NewPost is what the composer sends. A retweet with no text and no
@@ -91,7 +93,8 @@ type NewPost struct {
 // Query selects a page of the feed.
 type Query struct {
 	// View is "all", "untagged", a tag's ID, or "thread:<post ID>": the
-	// thread that post is part of, from the post that started it.
+	// thread that post is part of, from the post that started it, with the
+	// quotes of its posts.
 	View   string `json:"view"`
 	Search string `json:"search"`
 	// From and To, in milliseconds since the Unix epoch, keep posts written
@@ -109,6 +112,9 @@ type Query struct {
 type FeedPage struct {
 	Posts   []Post `json:"posts"`
 	HasMore bool   `json:"hasMore"`
+	// Root is the post that started a thread, for a thread's view: the
+	// conversation is it and the replies under it, the rest quote them.
+	Root int64 `json:"root,omitempty"`
 }
 
 // Counts are the numbers beside All posts and Untagged.
@@ -310,6 +316,9 @@ func (p *Posts) List(q Query) (FeedPage, error) {
 		return FeedPage{}, err
 	}
 	page := FeedPage{Posts: list}
+	if root, ok, _ := p.s.threadOf(q.View); ok {
+		page.Root = root
+	}
 	if len(page.Posts) > q.Limit {
 		page.Posts, page.HasMore = page.Posts[:q.Limit], true
 	}
@@ -328,16 +337,16 @@ func (s *Store) viewWhere(view string) ([]string, []any, error) {
 	case "untagged":
 		where = append(where, "NOT EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id)")
 	default:
-		if id, ok := strings.CutPrefix(view, "thread:"); ok {
-			n, err := strconv.ParseInt(id, 10, 64)
-			if err != nil {
-				return nil, nil, errors.New("no such thread")
-			}
-			root, err := s.threadRoot(n)
+		if root, ok, err := s.threadOf(view); ok || err != nil {
 			if err != nil {
 				return nil, nil, err
 			}
-			where = append(where, `p.id IN (WITH RECURSIVE t(id) AS (SELECT ? UNION SELECT c.id FROM posts c JOIN t ON c.reply_to = t.id) SELECT id FROM t)`)
+			// The post that started it, every reply under it, and every
+			// quote of those; a quote's own replies are its thread, and a
+			// plain retweet adds nothing to show.
+			where = append(where, `p.id IN (WITH RECURSIVE t(id) AS (SELECT ? UNION SELECT c.id FROM posts c JOIN t ON c.reply_to = t.id)
+				SELECT id FROM t UNION SELECT q.id FROM posts q WHERE q.repost_of IN (SELECT id FROM t)
+					AND (q.body <> '' OR EXISTS (SELECT 1 FROM attachments a WHERE a.post_id = q.id)))`)
 			return where, []any{root}, nil
 		}
 		where = append(where, "EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id AND pt.tag_id = ?)")
@@ -402,6 +411,21 @@ func scanPosts(rows *sql.Rows, err error) ([]Post, error) {
 	return out, rows.Err()
 }
 
+// threadOf is the post that started the thread a "thread:<post ID>" view
+// shows; ok is false for any other view.
+func (s *Store) threadOf(view string) (root int64, ok bool, err error) {
+	id, ok := strings.CutPrefix(view, "thread:")
+	if !ok {
+		return 0, false, nil
+	}
+	n, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		return 0, true, errors.New("no such thread")
+	}
+	root, err = s.threadRoot(n)
+	return root, true, err
+}
+
 // threadRoot follows replies up from a post to the one that started its
 // thread, through deleted posts too.
 func (s *Store) threadRoot(id int64) (int64, error) {
@@ -420,7 +444,7 @@ func (s *Store) threadRoot(id int64) (int64, error) {
 	return id, nil
 }
 
-// fill loads the tags, attachments and reply counts of posts, and the posts
+// fill loads the tags, attachments, reply and quote counts of posts, and the posts
 // they reply to or retweet.
 func (s *Store) fill(posts []Post) error {
 	if err := s.fillOwn(posts); err != nil {
@@ -519,6 +543,24 @@ func (s *Store) fillOwn(posts []Post) error {
 			return err
 		}
 		posts[at[pid]].Replies = n
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	rows, err = s.db.Query(`SELECT repost_of, COUNT(*) FROM posts
+		WHERE deleted_at IS NULL AND repost_of IN (`+in+`) AND NOT `+isPlainRepost+` GROUP BY repost_of`, ids...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var pid int64
+		var n int
+		if err := rows.Scan(&pid, &n); err != nil {
+			return err
+		}
+		posts[at[pid]].Quotes = n
 	}
 	return rows.Err()
 }

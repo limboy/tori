@@ -66,7 +66,7 @@
 
   const live = () => posts.filter((p) => !p.deleted);
   const plain = (p) => p.repostOf > 0 && !p.body && !p.attachments.length;
-  const own = ({ deleted, ...p }) => ({ ...p, replies: live().filter((x) => x.replyTo === p.id).length });
+  const own = ({ deleted, ...p }) => ({ ...p, replies: live().filter((x) => x.replyTo === p.id).length, quotes: live().filter((x) => x.repostOf === p.id && !plain(x)).length });
   // A post as Posts.List returns it: with the post it replies to or retweets.
   const shown = (p) => {
     const r = live().find((x) => x.id === (p.repostOf || p.replyTo));
@@ -85,6 +85,8 @@
       grew = false;
       for (const p of posts) if (ids.has(p.replyTo) && !ids.has(p.id)) ids.add(p.id), (grew = true);
     }
+    // With the quotes of its posts, but not plain retweets or what replies to a quote.
+    for (const p of posts) if (ids.has(p.repostOf) && !plain(p)) ids.add(p.id);
     return ids;
   };
   const emit = (what) => (listeners["tori:changed"] || []).forEach((f) => f({ what }));
@@ -97,13 +99,14 @@
     "Posts.Counts": () => ({ all: live().length, untagged: live().filter((p) => !p.tags.length).length }),
     "Posts.List": (q) => {
       let ps = live().slice().reverse();
+      let root;
       if (q.view === "untagged") ps = ps.filter((p) => !p.tags.length);
-      else if (q.view?.startsWith("thread:")) { const ids = threadOf(Number(q.view.slice(7))); ps = ps.filter((p) => ids.has(p.id)); }
+      else if (q.view?.startsWith("thread:")) { const ids = threadOf(Number(q.view.slice(7))); ps = ps.filter((p) => ids.has(p.id)); root = [...ids][0]; }
       else if (q.view && q.view !== "all") ps = ps.filter((p) => p.tags.includes(q.view));
       if (q.search) ps = ps.filter((p) => p.body.toLowerCase().includes(q.search.toLowerCase()));
       if (q.from) ps = ps.filter((p) => p.createdAt >= q.from);
       if (q.to) ps = ps.filter((p) => p.createdAt < q.to);
-      return { posts: ps.map(shown), hasMore: false };
+      return { posts: ps.map(shown), hasMore: false, root };
     },
     "Posts.Days": (view) => {
       let ps = live();

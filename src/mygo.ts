@@ -49,6 +49,11 @@ export interface DayCount {
 export interface FeedPage {
   posts: Post[];
   hasMore: boolean;
+  /**
+   * Root is the post that started a thread, for a thread's view: the
+   * conversation is it and the replies under it, the rest quote them.
+   */
+  root?: number;
 }
 
 /** Font is the typeface of posts and the composer. */
@@ -95,15 +100,20 @@ export interface Post {
    * is missing when that post was deleted.
    */
   ref?: Post;
-  /** Replies counts the replies to this post. */
+  /**
+   * Replies counts the replies to this post, and Quotes the retweets of it
+   * that add something of their own.
+   */
   replies: number;
+  quotes: number;
 }
 
 /** Query selects a page of the feed. */
 export interface Query {
   /**
    * View is "all", "untagged", a tag's ID, or "thread:<post ID>": the
-   * thread that post is part of, from the post that started it.
+   * thread that post is part of, from the post that started it, with the
+   * quotes of its posts.
    */
   view: string;
   search: string;

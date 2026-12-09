@@ -267,6 +267,43 @@ func TestRepliesAndRetweets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A thread takes in the quotes of its posts, but not plain retweets,
+	// nor the replies to a quote, which start a thread of their own.
+	rtRoot, _ := posts.Create(NewPost{RepostOf: root.ID})
+	quoteRoot, _ := posts.Create(NewPost{Body: "quoting the root", RepostOf: root.ID})
+	quoteR1, _ := posts.Create(NewPost{Body: "quoting the reply", RepostOf: r1.ID})
+	underQuote, _ := posts.Create(NewPost{Body: "about the quote", ReplyTo: quoteR1.ID})
+	page, err := posts.List(Query{View: "thread:" + strconv.FormatInt(r2.ID, 10)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[int64]Post{}
+	for _, x := range page.Posts {
+		got[x.ID] = x
+	}
+	if len(page.Posts) != 5 || got[quoteRoot.ID].ID == 0 || got[quoteR1.ID].ID == 0 || got[rtRoot.ID].ID != 0 || got[underQuote.ID].ID != 0 {
+		t.Fatalf("thread with quotes = %+v", page.Posts)
+	}
+	if got[root.ID].Quotes != 1 || got[r1.ID].Quotes != 1 || got[r2.ID].Quotes != 0 {
+		t.Fatalf("quotes: root %d, r1 %d, r2 %d", got[root.ID].Quotes, got[r1.ID].Quotes, got[r2.ID].Quotes)
+	}
+	if got[quoteR1.ID].Replies != 1 {
+		t.Fatalf("quote replies = %d", got[quoteR1.ID].Replies)
+	}
+	if page.Root != root.ID {
+		t.Fatalf("thread root = %d, want %d", page.Root, root.ID)
+	}
+	// A quote's own thread starts with the quote, and holds its replies.
+	qt, _ := posts.List(Query{View: "thread:" + strconv.FormatInt(underQuote.ID, 10)})
+	if qt.Root != quoteR1.ID || len(qt.Posts) != 2 {
+		t.Fatalf("quote's thread = root %d, %+v", qt.Root, qt.Posts)
+	}
+	for _, id := range []int64{rtRoot.ID, quoteRoot.ID, quoteR1.ID, underQuote.ID} {
+		if err := posts.Delete(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	if _, err := posts.Create(NewPost{Body: "x", ReplyTo: root.ID, RepostOf: other.ID}); err == nil {
 		t.Fatal("a post that replies and retweets should be refused")
 	}
@@ -300,7 +337,7 @@ func TestRepliesAndRetweets(t *testing.T) {
 	if err := posts.Delete(r1.ID); err != nil {
 		t.Fatal(err)
 	}
-	page, _ := posts.List(Query{View: "thread:" + strconv.FormatInt(r2.ID, 10)})
+	page, _ = posts.List(Query{View: "thread:" + strconv.FormatInt(r2.ID, 10)})
 	if len(page.Posts) != 2 || page.Posts[0].ID != r2.ID || page.Posts[0].Ref != nil || page.Posts[0].ReplyTo != r1.ID {
 		t.Fatalf("thread after deleting the middle = %+v", page.Posts)
 	}

@@ -36,6 +36,10 @@ type Editor = { tag?: Tag } | null;
 
 /** A retweet with nothing of its own: it shows the post it retweets. */
 const isPlain = (p: Post) => !!p.repostOf && !p.body && !p.attachments.length;
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+/** "2 replies · 1 quote", leaving out what a post has none of. */
+const countLabel = (p: Post) =>
+  [p.replies ? plural(p.replies, "reply", "replies") : "", p.quotes ? plural(p.quotes, "quote", "quotes") : ""].filter(Boolean).join(" · ");
 
 const ALL_ICON = "M3 4.5h10M3 8h10M3 11.5h6";
 const UNTAGGED_ICON = "M3 3h5.5l4.5 4.5-5.5 5.5L3 8.5zM6 6h.01";
@@ -73,6 +77,8 @@ export function App() {
   const [days, setDays] = useState<DayCount[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
   const [hasMore, setHasMore] = useState(false);
+  // The post that started the thread on screen, which may itself be a quote.
+  const [root, setRoot] = useState(0);
   const [loaded, setLoaded] = useState(false);
   // The view the posts on screen were loaded for; a new view's come a beat later.
   const [shownView, setShownView] = useState("");
@@ -93,6 +99,8 @@ export function App() {
   const [context, setContext] = useState<Context | null>(null);
   // Where a thread's back button goes.
   const [back, setBack] = useState("all");
+  // Which part of a thread is on screen: the conversation, or the quotes of it.
+  const [part, setPart] = useState<"replies" | "quotes">("replies");
 
   const feed = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -134,6 +142,7 @@ export function App() {
       if (my !== seq.current) return;
       setPosts(page.posts.slice().reverse());
       setHasMore(page.hasMore);
+      setRoot(page.root ?? 0);
       setLoaded(true);
       setShownView(view);
     },
@@ -202,6 +211,9 @@ export function App() {
     return () => clearTimeout(t);
   }, [search]);
 
+  // Every thread opens on its conversation.
+  useEffect(() => setPart("replies"), [view]);
+
   // Keep the newest post in view, or the reading position when older posts arrive.
   useLayoutEffect(() => {
     const el = feed.current;
@@ -219,7 +231,7 @@ export function App() {
       el.scrollTop = el.scrollHeight;
       toBottom.current = false;
     }
-  }, [posts]);
+  }, [posts, part]);
 
   useEffect(() => {
     const mq = matchMedia("(max-width: 760px)");
@@ -348,9 +360,35 @@ export function App() {
     Tags.reorder(ids).catch((e) => showToast(message(e)));
   };
 
+  // A thread splits into its conversation and the quotes of it.
+  // The post that started it is the conversation's, even when it quotes another.
+  const quotes = thread ? posts.filter((p) => p.repostOf && p.id !== root) : [];
+  const shownPart = quotes.length ? part : "replies";
+  const conversation = thread ? posts.filter((p) => !p.repostOf || p.id === root) : posts;
+  // Quotes sit under the post they quote, as replies do: each quoted post,
+  // then its quotes. Those whose post is gone come last, with their card.
+  const underQuoted = new Set<number>();
+  const quoteList: Post[] = [];
+  if (shownPart === "quotes") {
+    for (const p of conversation) {
+      const qs = quotes.filter((q) => q.repostOf === p.id);
+      if (!qs.length) continue;
+      quoteList.push(p, ...qs);
+      qs.forEach((q) => underQuoted.add(q.id));
+    }
+    quoteList.push(...quotes.filter((q) => !underQuoted.has(q.id)));
+  }
+  const visible = shownPart === "quotes" ? quoteList : conversation;
+  const replyCount = thread ? posts.filter((p) => p.replyTo && !p.repostOf).length : 0;
+  const showPart = (next: "replies" | "quotes") => {
+    if (next === shownPart) return;
+    toBottom.current = true;
+    setPart(next);
+  };
+
   // Posts grouped by day, oldest first, newest just above the composer.
   const groups: { key: string; label: string; items: Post[] }[] = [];
-  for (const p of posts) {
+  for (const p of visible) {
     const k = dayKey(p.createdAt);
     const g = groups[groups.length - 1];
     if (g && g.key === k) g.items.push(p);
@@ -359,10 +397,11 @@ export function App() {
 
   const title = thread ? "Thread" : viewTag ? viewTag.name : view === "untagged" ? "Untagged" : "All posts";
   const total = thread ? posts.length : viewTag ? viewTag.count : view === "untagged" ? counts.untagged : counts.all;
-  const before = new Map(posts.map((p, i) => [p.id, posts[i - 1]?.id]));
-  // In a thread, new posts carry on from its latest one.
-  const last = posts[posts.length - 1];
-  const composerContext = context ?? (thread && shownView === view && last ? { kind: "reply" as const, post: isPlain(last) && last.ref ? last.ref : last } : null);
+  const before = new Map(visible.map((p, i) => [p.id, visible[i - 1]?.id]));
+  // In a thread, new posts carry on from its latest reply: its quotes are
+  // shown, but a reply to a quote would start a thread of its own.
+  const last = thread ? conversation[conversation.length - 1] : undefined;
+  const composerContext = context ?? (thread && shownView === view && last ? { kind: "reply" as const, post: last } : null);
 
   // A post's text and attachments.
   const content = (p: Post) => {
@@ -566,6 +605,16 @@ export function App() {
           {viewTag ? <Tile tag={viewTag} size={24} /> : null}
           <span class="title">{title}</span>
           <span class="sub">{sub}</span>
+          {quotes.length ? (
+            <div class="units thread-parts" role="radiogroup" aria-label="Show">
+              <button role="radio" aria-checked={shownPart === "replies"} onClick={() => showPart("replies")}>
+                Replies<span class="n">{replyCount}</span>
+              </button>
+              <button role="radio" aria-checked={shownPart === "quotes"} onClick={() => showPart("quotes")}>
+                Quotes<span class="n">{quotes.length}</span>
+              </button>
+            </div>
+          ) : null}
           {viewTag ? (
             <button class="ghost" onClick={() => setEditor({ tag: viewTag })}>
               Edit tag
@@ -623,7 +672,8 @@ export function App() {
             ) : null}
             {groups.map((g) => (
               <section key={g.key}>
-                <div class="day">{g.label}</div>
+                {/* A thread reads as one conversation: no day headings, the day goes with the time instead. */}
+                {thread ? null : <div class="day">{g.label}</div>}
                 {g.items.map((p) => {
                   if (editing === p.id) {
                     return (
@@ -642,8 +692,12 @@ export function App() {
                     );
                   }
                   const plain = isPlain(p);
-                  // In a thread, a reply right under its post needs no card.
-                  const showRef = !!p.repostOf || (!!p.replyTo && !(thread && before.get(p.id) === p.replyTo));
+                  // A plain retweet stands for the post it retweets: its counts, its thread.
+                  const src = plain ? p.ref : p;
+                  const stats = src ? countLabel(src) : "";
+                  // In a thread, a reply right under its post needs no card,
+                  // and a quote listed under the post it quotes needs none either.
+                  const showRef = p.repostOf ? !underQuoted.has(p.id) : !!p.replyTo && !(thread && before.get(p.id) === p.replyTo);
                   return (
                     <article key={p.id} data-post={p.id} class={"post" + (fresh === p.id ? " fresh" : "")}>
                       {plain ? (
@@ -662,7 +716,7 @@ export function App() {
                         <>
                           {p.replyTo && showRef ? refCard(p, "Replying to") : null}
                           {content(p)}
-                          {p.repostOf ? refCard(p) : null}
+                          {p.repostOf && showRef ? refCard(p) : null}
                         </>
                       )}
                       <div class="meta">
@@ -670,13 +724,22 @@ export function App() {
                           const t = byId.get(id);
                           return t ? <TagPill key={id} tag={t} onClick={() => go(id)} /> : null;
                         })}
-                        <span class="time" title={new Date(p.createdAt).toLocaleString()}>
+                        <button
+                          class="time"
+                          title={`${new Date(p.createdAt).toLocaleString()} · Open the thread`}
+                          onClick={() => openThread(src ? src.id : p.id)}
+                        >
+                          {thread && dayKey(p.createdAt) !== dayKey(Date.now()) ? `${dayLabel(p.createdAt)} · ` : ""}
                           {clock(p.createdAt)}
-                        </span>
-                        {(plain ? p.ref?.replies : p.replies) && !thread ? (
-                          <button class="replies-link" onClick={() => openThread(plain ? p.ref!.id : p.id)}>
-                            {(plain ? p.ref!.replies : p.replies) === 1 ? "1 reply" : `${plain ? p.ref!.replies : p.replies} replies`}
-                          </button>
+                        </button>
+                        {stats ? (
+                          thread ? (
+                            <span class="stats">{stats}</span>
+                          ) : (
+                            <button class="replies-link" onClick={() => openThread(src!.id)}>
+                              {stats}
+                            </button>
+                          )
                         ) : null}
                         <span class="acts">
                           {plain && !p.ref ? null : (
@@ -735,7 +798,8 @@ export function App() {
             if (query) setSearch("");
             // A post the date filter would hide clears it.
             if (dated && !inRange(range, p.createdAt)) setRange(ANY_TIME);
-            if (thread && p.replyTo) return;
+            // A reply or quote from a thread stays in it, on the part it went to.
+            if (thread && (p.replyTo || (p.repostOf && !isPlain(p)))) return setPart(p.repostOf ? "quotes" : "replies");
             if (thread) setView(back);
             else if (view !== "all" && view !== "untagged" && !p.tags.includes(view)) setView("all");
             else if (view === "untagged" && p.tags.length) setView("all");
