@@ -46,11 +46,12 @@ Write a line, press Enter, and it's saved. Tags keep it findable later. Everythi
 | ⌘1 – ⌘9 | Open the first nine tags |
 | ⌘\ | Show or hide the sidebar |
 | ⌘E | Export |
+| ⌘, | Settings |
 | ⌘⇧N | New window |
 
 ## Your data
 
-Tori is local-first: there is no account, no server and no sync service. Everything lives in
+Tori is local-first: there is no account, no server and no sync service. By default everything lives in
 
 ```
 ~/Library/Application Support/Tori/
@@ -58,7 +59,9 @@ Tori is local-first: there is no account, no server and no sync service. Everyth
 └── attachments/    images and files you added
 ```
 
-The development build keeps its own data in `~/Library/Application Support/Tori Dev/`, so experiments never touch your real timeline.
+Settings (⌘,) can move this library to any folder, for example iCloud Drive to share it between Macs; choosing a folder that already holds a Tori library opens it instead. The same window switches between System, Light and Dark appearance. Settings are kept in `settings.json` in the folder above.
+
+The development build (`bun run dev`) uses the same library as the installed app.
 
 Deleted posts stay recoverable for an hour and are removed for good the next time Tori starts.
 
