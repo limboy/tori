@@ -167,6 +167,9 @@ func (s *Store) migrate() error {
 		s.deviceID = dev
 		return nil
 	}
+	if v > schemaVersion {
+		return fmt.Errorf("database schema v%d is newer than this version of Tori supports (v%d); update Tori", v, schemaVersion)
+	}
 	if v > 0 {
 		return fmt.Errorf("incompatible database schema v%d (expected v%d); remove tori.db to recreate", v, schemaVersion)
 	}

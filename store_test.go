@@ -454,6 +454,20 @@ func TestIncompatibleOldSchemaVersion(t *testing.T) {
 			t.Fatalf("old schema v%d expected incompatible error, got %v", oldVer, err)
 		}
 	}
+
+	dir := t.TempDir()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(dir, "tori.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`PRAGMA user_version = ` + string(rune('0'+schemaVersion+1))); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	_, err = OpenStore(dir)
+	if err == nil || !strings.Contains(err.Error(), "newer") || !strings.Contains(err.Error(), "update Tori") || strings.Contains(err.Error(), "remove tori.db") {
+		t.Fatalf("newer schema v%d expected update error without remove advice, got %v", schemaVersion+1, err)
+	}
 }
 
 func TestSetTask(t *testing.T) {
