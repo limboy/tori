@@ -454,6 +454,8 @@ func (st *Settings) useLibrary(win *mygo.Window, dir string) (SettingsInfo, erro
 	if err := st.s.relocate(dir, move); err != nil {
 		return SettingsInfo{}, err
 	}
+	Changed.Broadcast(Change{What: "library"})
+	restartLibraryWatch(st.s)
 	saved := dir
 	if dir == filepath.Clean(st.appDir) {
 		saved = ""
@@ -461,7 +463,6 @@ func (st *Settings) useLibrary(win *mygo.Window, dir string) (SettingsInfo, erro
 	if err := st.cfg.update(func(c *configData) { c.Library = saved }); err != nil {
 		return SettingsInfo{}, fmt.Errorf("the library is now in %s, but saving that setting failed: %w", tilde(dir), err)
 	}
-	Changed.Broadcast(Change{What: "library"})
 	return st.Get()
 }
 

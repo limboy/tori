@@ -16,6 +16,10 @@ import (
 )
 
 func main() {
+	if os.Getenv("MYGO_GENERATE") == "" && shouldRunCLI(os.Args, runtime.GOOS) {
+		os.Exit(runCLI(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	}
+
 	app := mygo.App
 	// Release builds check GitHub for a newer version in the background and
 	// show its release notes in an update window; development builds don't.
@@ -72,6 +76,7 @@ func main() {
 		if err := store.Cleanup(); err != nil {
 			log.Printf("cleanup: %v", err)
 		}
+		startLibraryWatch(store)
 
 		settings := &mygo.MenuItem{Label: "Settings…", Accelerator: "CmdOrCtrl+,", Click: func(*mygo.MenuItem, *mygo.Window) { openSettings() }}
 		appMenu := &mygo.MenuItem{Role: mygo.RoleAppMenu, Submenu: []*mygo.MenuItem{

@@ -73,6 +73,44 @@ The development build (`bun run dev`) is named Tori Dev and keeps its own librar
 
 Deleted posts stay in the Trash for 30 days and are removed for good the next time Tori starts after that. Emptying the Trash removes them at once.
 
+## CLI (for AI agents & scripts)
+
+Tori includes a headless CLI inside the same binary, reading and writing your local SQLite library directly without opening a window. When the Tori app is open, it automatically reloads when the CLI changes the database.
+
+### Installation
+
+Symlink the binary inside `Tori.app`:
+
+```bash
+ln -sf /Applications/Tori.app/Contents/MacOS/Tori /usr/local/bin/tori
+```
+
+Or build the standalone binary from source:
+
+```bash
+bun run build:cli
+```
+
+### Usage
+
+Output defaults to compact JSON on stdout (use `--pretty` for indented JSON or `--text` for human-readable output). Errors are written to stderr as structured JSON with exit codes (`0` OK, `1` runtime error, `2` usage/validation error, `3` not found, `4` conflict).
+
+AI agents can inspect the full command and flag contract with `tori schema`.
+
+```bash
+tori schema                                        # full JSON spec of commands, args, flags, and exit codes
+tori info                                          # library location, counts, tags, and look settings
+tori post list --limit 10                          # recent posts with resolved tags, tasks, and file paths
+tori post create "Captured an idea" --tag Ideas    # create a post (use --body or --stdin for '-' lists)
+tori post update 42 --add-tag Decisions            # patch body, tags, or attachments on an existing post
+tori task list                                     # open checklist items across posts
+tori search "architecture" --tag Ideas             # search posts and attachment names
+tori tag list                                      # list all tags with IDs, icons, colors, and counts
+tori export --out ~/Desktop/tori-backup.json       # export posts, tags, and attachments
+```
+
+Pass `--library <dir>` (or `TORI_LIBRARY`) to target a specific library folder (create a new one there with `tori init --library <dir>`), or `--dev` (or `TORI_DEV=1`) to use the Tori Dev library.
+
 ## Development
 
 Tori is a [mygo](https://github.com/egoist/mygo) app: a Go backend with a web frontend in the system webview. The UI is [Preact](https://preactjs.com) built with Vite, and storage is SQLite through the pure-Go [modernc.org/sqlite](https://gitlab.com/cznic/sqlite), so no cgo is needed.

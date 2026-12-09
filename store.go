@@ -245,6 +245,18 @@ func (s *Store) removeFiles(files []string) {
 
 func (s *Store) Close() error { return s.db.Close() }
 
+// dataVersion returns SQLite's PRAGMA data_version, which increments only when
+// another connection commits changes to the database.
+func (s *Store) dataVersion() (int64, error) {
+	defer s.read()()
+	if s.db == nil {
+		return 0, nil
+	}
+	var v int64
+	err := s.db.QueryRow(`PRAGMA data_version`).Scan(&v)
+	return v, err
+}
+
 func nowMs() int64 { return time.Now().UnixMilli() }
 
 func newID(prefix string) string {
