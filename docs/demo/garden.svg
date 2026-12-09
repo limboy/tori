@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 640" width="920" height="640">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#cfe6f2"/>
+      <stop offset="1" stop-color="#f4efe2"/>
+    </linearGradient>
+    <linearGradient id="soil" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8a6a4f"/>
+      <stop offset="1" stop-color="#6d523d"/>
+    </linearGradient>
+  </defs>
+  <rect width="920" height="640" fill="url(#sky)"/>
+  <circle cx="760" cy="120" r="54" fill="#fbe3a1"/>
+  <path d="M0 300 C160 250 300 280 460 262 C620 244 760 270 920 250 L920 640 L0 640 Z" fill="#a9c98f"/>
+  <path d="M0 360 C200 330 420 350 920 320 L920 640 L0 640 Z" fill="#8fb874"/>
+  <!-- fence -->
+  <g fill="#e9dcc6" stroke="#c9b89c" stroke-width="2">
+    <rect x="40" y="250" width="14" height="110" rx="3"/><rect x="140" y="246" width="14" height="112" rx="3"/>
+    <rect x="240" y="244" width="14" height="112" rx="3"/><rect x="340" y="242" width="14" height="112" rx="3"/>
+    <rect x="20" y="272" width="360" height="10" rx="3"/><rect x="20" y="310" width="360" height="10" rx="3"/>
+  </g>
+  <!-- strawberry beds -->
+  <g>
+    <path d="M0 420 L920 392 L920 450 L0 486 Z" fill="url(#soil)"/>
+    <path d="M0 520 L920 486 L920 552 L0 592 Z" fill="url(#soil)"/>
+  </g>
+  <g fill="#4f8d4a">
+    <ellipse cx="80" cy="452" rx="34" ry="16"/><ellipse cx="210" cy="446" rx="34" ry="16"/><ellipse cx="340" cy="440" rx="34" ry="16"/>
+    <ellipse cx="470" cy="434" rx="34" ry="16"/><ellipse cx="600" cy="428" rx="34" ry="16"/><ellipse cx="730" cy="422" rx="34" ry="16"/>
+    <ellipse cx="860" cy="416" rx="34" ry="16"/>
+    <ellipse cx="100" cy="556" rx="36" ry="17"/><ellipse cx="240" cy="550" rx="36" ry="17"/><ellipse cx="380" cy="544" rx="36" ry="17"/>
+    <ellipse cx="520" cy="538" rx="36" ry="17"/><ellipse cx="800" cy="526" rx="36" ry="17"/>
+  </g>
+  <g fill="#d9483b">
+    <circle cx="70" cy="464" r="7"/><circle cx="94" cy="462" r="6"/><circle cx="222" cy="458" r="7"/><circle cx="352" cy="452" r="6"/>
+    <circle cx="482" cy="446" r="7"/><circle cx="612" cy="440" r="6"/><circle cx="742" cy="434" r="7"/><circle cx="872" cy="428" r="6"/>
+    <circle cx="112" cy="568" r="7"/><circle cx="252" cy="562" r="6"/><circle cx="392" cy="556" r="7"/><circle cx="532" cy="550" r="6"/><circle cx="812" cy="538" r="7"/>
+  </g>
+  <!-- silkie -->
+  <g transform="translate(630 470)">
+    <ellipse cx="0" cy="62" rx="70" ry="10" fill="#5a4433" opacity="0.35"/>
+    <g fill="#fbfaf6" stroke="#e7e2d6" stroke-width="2">
+      <circle cx="-30" cy="10" r="38"/><circle cx="14" cy="4" r="44"/><circle cx="46" cy="22" r="30"/>
+      <circle cx="-48" cy="-24" r="26"/><circle cx="-34" cy="-46" r="22"/><circle cx="-56" cy="-50" r="18"/>
+    </g>
+    <circle cx="-62" cy="-28" r="4" fill="#2b2b2b"/>
+    <path d="M-80 -22 L-96 -16 L-80 -12 Z" fill="#7d8b9a"/>
+    <path d="M-66 -10 C-72 -2 -62 2 -58 -6" fill="#5b7fb3"/>
+    <g stroke="#7d8b9a" stroke-width="5" stroke-linecap="round"><path d="M-6 46 L-10 64"/><path d="M18 46 L20 64"/></g>
+  </g>
+  <!-- second silkie -->
+  <g transform="translate(250 360) scale(0.72)">
+    <ellipse cx="0" cy="62" rx="70" ry="10" fill="#5a4433" opacity="0.3"/>
+    <g fill="#f3ead8" stroke="#e0d3b8" stroke-width="2">
+      <circle cx="30" cy="10" r="38"/><circle cx="-14" cy="4" r="44"/><circle cx="-46" cy="22" r="30"/>
+      <circle cx="48" cy="-24" r="26"/><circle cx="34" cy="-46" r="22"/><circle cx="56" cy="-50" r="18"/>
+    </g>
+    <circle cx="62" cy="-28" r="4" fill="#2b2b2b"/>
+    <path d="M80 -22 L96 -16 L80 -12 Z" fill="#7d8b9a"/>
+    <g stroke="#7d8b9a" stroke-width="5" stroke-linecap="round"><path d="M6 46 L10 64"/><path d="M-18 46 L-20 64"/></g>
+  </g>
+</svg>

@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 640" width="920" height="640">
+  <defs>
+    <linearGradient id="dawn" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f6c9a8"/>
+      <stop offset="0.55" stop-color="#f7e3c8"/>
+      <stop offset="1" stop-color="#f3ecdf"/>
+    </linearGradient>
+    <linearGradient id="water" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9fc0cf"/>
+      <stop offset="1" stop-color="#6f98ad"/>
+    </linearGradient>
+  </defs>
+  <rect width="920" height="640" fill="url(#dawn)"/>
+  <circle cx="300" cy="250" r="70" fill="#fbe0b4"/>
+  <path d="M0 300 C120 220 220 240 340 270 C460 300 560 210 700 230 C800 244 860 270 920 262 L920 640 L0 640 Z" fill="#c9b7c4"/>
+  <path d="M0 350 C140 300 280 330 420 320 C580 308 700 280 920 310 L920 640 L0 640 Z" fill="#a79bb0"/>
+  <path d="M0 400 C200 380 400 392 560 388 C720 384 820 372 920 380 L920 640 L0 640 Z" fill="#7f9a7c"/>
+  <path d="M0 470 C180 440 360 460 520 450 C680 440 800 430 920 438 L920 640 L0 640 Z" fill="url(#water)"/>
+  <g stroke="#e8f1f4" stroke-width="3" stroke-linecap="round" opacity="0.7">
+    <path d="M90 510 L170 510"/><path d="M260 540 L380 540"/><path d="M520 500 L600 500"/><path d="M680 560 L800 560"/><path d="M120 590 L200 590"/>
+  </g>
+  <!-- reeds -->
+  <g stroke="#5f7a55" stroke-width="4" stroke-linecap="round" fill="none">
+    <path d="M60 470 C62 430 58 410 50 380"/><path d="M78 472 C80 440 84 420 92 396"/><path d="M96 474 C96 446 100 430 106 414"/>
+    <path d="M820 440 C822 400 818 380 810 352"/><path d="M840 442 C842 410 848 392 856 372"/>
+  </g>
+  <!-- heron -->
+  <g transform="translate(600 300)" fill="none" stroke="#3d4650" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M0 160 L-6 220 M10 160 L14 220" stroke-width="4"/>
+    <path d="M-30 120 C-20 90 30 86 48 110 C60 128 40 160 4 162 C-24 164 -40 146 -30 120 Z" fill="#7c8894" stroke-width="3"/>
+    <path d="M36 100 C40 70 20 50 26 22 C30 4 46 -2 56 6" stroke-width="7"/>
+    <path d="M56 6 L96 14" stroke-width="4"/>
+    <circle cx="52" cy="4" r="2.5" fill="#3d4650"/>
+    <path d="M44 -2 L22 -10" stroke-width="2.5"/>
+  </g>
+  <path d="M560 520 C600 516 640 516 680 520" stroke="#5c7f93" stroke-width="3" opacity="0.6" fill="none"/>
+</svg>

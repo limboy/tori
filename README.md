@@ -1,0 +1,87 @@
+# tori
+
+A personal timeline for your own thoughts: a tiny, private Twitter that lives on your Mac.
+
+Write a line, press Enter, and it's saved. Tags keep it findable later. Everything stays on your machine, in a SQLite file you own. Inspired by [flomo](https://flomoapp.com), with a composer that feels like a chat app.
+
+![Tori's main window: a sidebar of tags with emoji icons and counts, a timeline of posts grouped by day, and a composer at the bottom](docs/screenshots/light.png)
+
+## Features
+
+**Writing**
+
+- Enter to post, Shift+Enter for a new line.
+- Type `#` to tag as you write. Pick an existing tag or create a new one without leaving the keyboard.
+- Paste or drop images and files. Very long pastes become a text attachment instead of filling the post.
+- Light Markdown: **bold**, *italic*, `code`, quotes, lists, code blocks and links.
+
+**Tags come first**
+
+- Every tag has an emoji, a colour and a live post count in the sidebar.
+- Click a tag to see only its posts. New posts written there get that tag automatically.
+- Drag tags to reorder them. Right-click a tag to rename it or change its icon or colour.
+- Retag any post from its hover menu. Untagged posts have their own view.
+
+**Finding and keeping**
+
+- Search across posts and attachment names.
+- Deleting a post can be undone.
+- File → Export (⌘E) saves everything as JSON, with a folder of your attachments.
+
+| A tag view, in dark mode | Tagging while you type |
+| --- | --- |
+| ![The Reading tag view in dark mode, showing a quote, a PDF attachment and a short note](docs/screenshots/dark.png) | ![The composer with "#rea" typed and a tag picker offering Reading or creating a new tag](docs/screenshots/compose.png) |
+
+![The tag editor: name, a grid of emoji icons and a row of colours](docs/screenshots/tags.png)
+
+### Keyboard shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| Enter / Shift+Enter | Post / new line |
+| `#` | Tag the post you're writing |
+| ⌘L | Jump to the composer |
+| ⌘F | Search |
+| ⌘0 | All posts |
+| ⌘1 – ⌘9 | Open the first nine tags |
+| ⌘\ | Show or hide the sidebar |
+| ⌘E | Export |
+| ⌘⇧N | New window |
+
+## Your data
+
+Tori is local-first: there is no account, no server and no sync service. Everything lives in
+
+```
+~/Library/Application Support/Tori/
+├── tori.db         SQLite database: posts, tags and links between them
+└── attachments/    images and files you added
+```
+
+The development build keeps its own data in `~/Library/Application Support/Tori Dev/`, so experiments never touch your real timeline.
+
+Deleted posts stay recoverable for an hour and are removed for good the next time Tori starts.
+
+## Development
+
+Tori is a [mygo](https://github.com/egoist/mygo) app: a Go backend with a web frontend in the system webview. The UI is [Preact](https://preactjs.com) built with Vite, and storage is SQLite through the pure-Go [modernc.org/sqlite](https://gitlab.com/cznic/sqlite), so no cgo is needed.
+
+You need [Go](https://go.dev) and [Bun](https://bun.sh).
+
+```bash
+bun install
+bun run dev        # run the app with hot reload
+bun run build      # build Tori.app into build/
+bun run generate   # regenerate src/mygo.ts after changing Go services
+CGO_ENABLED=0 go test ./...
+```
+
+| Path | What's there |
+| --- | --- |
+| `main.go` | Window, menus and app setup |
+| `services.go` | The `Posts`, `Tags` and `Files` services the UI calls |
+| `store.go` | SQLite schema, migrations and cleanup |
+| `export.go` | JSON export |
+| `src/` | The UI. `src/mygo.ts` is generated, so don't edit it by hand |
+
+The screenshots above show made-up data. To redraw them after changing the UI, start `bun run dev:web` and run `docs/demo/screenshots.sh`. It renders `docs/demo/index.html`, the real UI on an in-memory sample timeline, with headless Chrome.

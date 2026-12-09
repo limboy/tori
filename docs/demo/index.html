@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Tori demo</title>
+<!--
+  Tori's real UI on made-up data, for the README screenshots.
+  With the dev server running (`bun run dev:web`), open
+  http://localhost:5173/docs/demo/ or run docs/demo/screenshots.sh.
+  Query parameters: ?dark  ?view=<tag name>  ?compose  ?editor
+-->
+<link rel="stylesheet" href="/src/style.css" />
+<style>
+  html, body { height: auto; }
+  body { background: transparent; overflow: hidden; padding: 40px 50px 80px; }
+  #app {
+    position: relative; width: 1200px; height: 760px; border-radius: 12px; overflow: hidden; background: var(--bg);
+    box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.28), 0 22px 60px rgba(0, 0, 0, 0.28), 0 4px 14px rgba(0, 0, 0, 0.12);
+  }
+  /* macOS window buttons */
+  #app::before {
+    content: ""; position: absolute; z-index: 100; left: 16px; top: 18px; width: 12px; height: 12px; border-radius: 50%;
+    background: #ff5f57; box-shadow: 20px 0 #febc2e, 40px 0 #28c840; pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+  // An in-memory stand-in for the Go side (see src/mygo.ts for the real calls).
+  const params = new URLSearchParams(location.search);
+  if (params.has("dark")) document.documentElement.style.colorScheme = "dark";
+
+  const listeners = {};
+  const tags = [
+    { id: "ideas", name: "Ideas", icon: "💡", color: "#7d5bd0" },
+    { id: "reading", name: "Reading", icon: "📖", color: "#5f7fa8" },
+    { id: "questions", name: "Questions", icon: "⁉️", color: "#3f9b5c" },
+    { id: "decisions", name: "Decisions", icon: "🧭", color: "#c4473a" },
+    { id: "garden", name: "Garden", icon: "🌱", color: "#1f8a9e" },
+    { id: "silkies", name: "Silkies", icon: "🐔", color: "#c9962a" },
+  ];
+
+  const day = 86400000;
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const at = (daysAgo, h, m) => today.getTime() - daysAgo * day + (h * 60 + m) * 60000;
+  const img = (id, name) => ({ id, kind: "image", name, mime: "image/svg+xml", size: 48000, url: `/docs/demo/${name}` });
+
+  let nid = 1;
+  const post = (createdAt, body, tagIds, attachments = []) => ({ id: nid++, createdAt, body, tags: tagIds, attachments });
+  let posts = [
+    post(at(4, 9, 12), "> The best way to have a good idea is to have lots of ideas.\n\nLinus Pauling. Copying this into every notebook I own.", ["reading", "ideas"]),
+    post(at(4, 18, 40), "Seed order arrived: three kinds of strawberries, sugar snap peas, and far too many sunflowers.", ["garden"]),
+    post(at(3, 7, 10), "Coffee, then the long walk along the river. A heron stood perfectly still for ten minutes and caught nothing.", [], [img("a3", "river.svg")]),
+    post(at(2, 8, 30), "Why does sourdough rise faster in a glass jar than in a ceramic one? Heat, or just that I can *see* it?", ["questions"]),
+    post(at(2, 7, 55), "The silkies found the strawberry bed. Fence goes up this weekend.", ["silkies", "garden"], [img("a1", "garden.svg")]),
+    post(at(1, 14, 5), "Re-reading the Ink & Switch essay on **local-first software**. Seven ideals; you get the first few for free just by keeping a SQLite file on disk.", ["reading"], [
+      { id: "a2", kind: "file", name: "local-first-software.pdf", mime: "application/pdf", size: 2202009 },
+    ]),
+    post(at(1, 21, 20), "Decided: no likes, no follower counts. This timeline is for future me.\n\n- one timeline\n- tags instead of folders\n- export is always one keystroke away", ["decisions"]),
+    post(at(0, 7, 48), "Idea: a tag view that is just a calendar heatmap. How often I think about something, at a glance.", ["ideas"]),
+    post(at(0, 9, 20), "Started *The Overstory* on the train. Forty pages in and I already look at the street trees differently.", ["reading"]),
+    post(at(0, 10, 2), "What would a `someday` tag look like if it nagged me once a month? Maybe that is a feature, maybe that is a reminder app.", ["ideas", "questions"]),
+  ];
+
+  const live = () => posts.filter((p) => !p.deleted);
+  const emit = (what) => (listeners["tori:changed"] || []).forEach((f) => f({ what }));
+  const api = {
+    "Tags.List": () => tags.map((t) => ({ ...t, count: live().filter((p) => p.tags.includes(t.id)).length })),
+    "Tags.Create": (i) => { const t = { id: "t" + nid++, name: i.name, icon: i.icon || "🏷️", color: i.color || "#55555c" }; tags.push(t); emit("tags"); return { ...t, count: 0 }; },
+    "Tags.Update": (id, i) => { Object.assign(tags.find((t) => t.id === id), i); emit("tags"); },
+    "Tags.Delete": (id) => { tags.splice(tags.findIndex((t) => t.id === id), 1); posts.forEach((p) => (p.tags = p.tags.filter((x) => x !== id))); emit("tags"); },
+    "Tags.Reorder": (ids) => { tags.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)); emit("tags"); },
+    "Posts.Counts": () => ({ all: live().length, untagged: live().filter((p) => !p.tags.length).length }),
+    "Posts.List": (q) => {
+      let ps = live().slice().reverse();
+      if (q.view === "untagged") ps = ps.filter((p) => !p.tags.length);
+      else if (q.view && q.view !== "all") ps = ps.filter((p) => p.tags.includes(q.view));
+      if (q.search) ps = ps.filter((p) => p.body.toLowerCase().includes(q.search.toLowerCase()));
+      return { posts: ps.map(({ deleted, ...p }) => p), hasMore: false };
+    },
+    "Posts.Create": (i) => { const p = post(Date.now(), i.body, i.tags); posts.push(p); emit("posts"); return p; },
+    "Posts.SetTags": (id, t) => { posts.find((p) => p.id === id).tags = t; emit("posts"); },
+    "Posts.Delete": (id) => { posts.find((p) => p.id === id).deleted = true; emit("posts"); },
+    "Posts.Restore": (id) => { posts.find((p) => p.id === id).deleted = false; emit("posts"); },
+    "Files.AddText": (text) => ({ id: "a" + nid++, kind: "text", name: "Pasted text", mime: "text/plain", size: text.length, text }),
+    "Files.Discard": () => {},
+    "Files.Open": () => {},
+  };
+  const run = (m, args) => new Promise((res, rej) => {
+    try { res(structuredClone(api[m] ? api[m](...args) : undefined)); } catch (e) { rej(e); }
+  });
+  globalThis.mygo = {
+    call: (m, ...a) => run(m, a),
+    callWith: (m, a) => run(m, a),
+    on: (n, f) => { (listeners[n] ||= []).push(f); return () => (listeners[n] = listeners[n].filter((x) => x !== f)); },
+    once: (n, f) => globalThis.mygo.on(n, f),
+    locale: "en", dir: "ltr", preferences: {}, windowActive: true,
+  };
+
+  // Scenarios for the screenshots, run once the app has rendered.
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const row = (name) => [...document.querySelectorAll(".side .row")].find((b) => b.querySelector(".name")?.textContent.trim() === name);
+  const toBottom = () => { const f = document.querySelector(".feed"); if (f) f.scrollTop = f.scrollHeight; };
+  addEventListener("load", async () => {
+    await wait(300);
+    await Promise.all([...document.images].map((i) => i.decode().catch(() => {})));
+    toBottom();
+    const view = params.get("view") || (params.has("editor") ? "Silkies" : null);
+    if (view) {
+      row(view)?.click();
+      await wait(300);
+      await Promise.all([...document.images].map((i) => i.decode().catch(() => {})));
+      toBottom();
+    }
+    if (params.has("editor")) {
+      [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Edit tag")?.click();
+    }
+    if (params.has("compose")) {
+      const ta = document.getElementById("draft");
+      const text = "Finished the chapter on tide pools, the octopus part is wild #rea";
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(ta, text);
+      ta.focus();
+      ta.setSelectionRange(text.length, text.length);
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  });
+</script>
+<script type="module" src="/src/main.tsx"></script>
+</body>
+</html>
