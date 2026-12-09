@@ -12,10 +12,14 @@ import (
 	"runtime"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/updater"
 )
 
 func main() {
 	app := mygo.App
+	// Release builds check GitHub for a newer version in the background and
+	// show its release notes in an update window; development builds don't.
+	mygo.Use(updater.Plugin)
 	// The name decides the data folder: ~/Library/Application Support/Tori.
 	// Development builds (`mygo dev`, anything not made by `mygo build`) are
 	// "Tori Dev", with a folder of their own, so trying things out never
@@ -67,6 +71,7 @@ func main() {
 		settings := &mygo.MenuItem{Label: "Settings…", Accelerator: "CmdOrCtrl+,", Click: func(*mygo.MenuItem, *mygo.Window) { openSettings() }}
 		appMenu := &mygo.MenuItem{Role: mygo.RoleAppMenu, Submenu: []*mygo.MenuItem{
 			{Role: mygo.RoleAbout},
+			updater.MenuItem(),
 			mygo.Separator(),
 			settings,
 			mygo.Separator(),
@@ -88,7 +93,7 @@ func main() {
 		if runtime.GOOS != "darwin" {
 			// No app menu elsewhere: Settings goes in File.
 			items = nil
-			file = append([]*mygo.MenuItem{settings, mygo.Separator()}, file...)
+			file = append([]*mygo.MenuItem{settings, updater.MenuItem(), mygo.Separator()}, file...)
 		}
 		app.SetMenu(mygo.NewMenu(append(items,
 			&mygo.MenuItem{Label: "File", Submenu: file},

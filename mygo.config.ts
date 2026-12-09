@@ -1,9 +1,12 @@
 import { defineConfig } from "mygo-cli";
+import pkg from "./package.json" with { type: "json" };
 
 export default defineConfig({
   name: "Tori",
   identifier: "me.limboy.tori",
-  version: "0.1.0",
+  // The version lives in package.json, so the release workflow can check
+  // that a pushed tag matches it.
+  version: pkg.version,
   // `mygo dev` runs devCommand and loads devUrl; `mygo build` runs
   // buildCommand and embeds frontendDist into the app.
   devUrl: "http://localhost:5173",
@@ -12,9 +15,19 @@ export default defineConfig({
   frontendDist: "dist",
   bindings: "src/mygo.ts",
   out: "build",
-  // Phones: `mygo dev -platform ios` and `-platform android` run the app on a
-  // simulator, an emulator or a device (`mygo devices` lists them, and
-  // `mygo doctor` tells what is missing). What devices and stores need:
-  // ios: { team: "ABCDE12345", infoPlist: { NSCameraUsageDescription: "Scan receipts." } },
-  // android: { keystore: "upload.jks", keyAlias: "upload", permissions: ["CAMERA"] },
+  macos: {
+    signingIdentity: "Developer ID Application: LI ZHONG (5P9ZHW7578)",
+    // CI stores the notary credentials in a keychain of its own and names
+    // it in NOTARY_KEYCHAIN. Local builds are signed but not notarized.
+    notarize: process.env.NOTARY_KEYCHAIN
+      ? { keychainProfile: "notary", keychain: process.env.NOTARY_KEYCHAIN }
+      : undefined,
+  },
+  // Installed apps check the latest GitHub release for a newer version and
+  // show its section of CHANGELOG.md. `mygo build` signs the update with the
+  // secret key in MYGO_UPDATER_PRIVATE_KEY.
+  updates: {
+    publicKey: "ArHF+Sa3ZVWl9vJ3OD0WvcRkUfHY2RbRkbe0xuyT6AM=",
+    github: "limboy/tori",
+  },
 });

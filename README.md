@@ -93,4 +93,15 @@ CGO_ENABLED=0 go test ./...
 | `export.go` | JSON export |
 | `src/` | The UI. `src/mygo.ts` is generated, so don't edit it by hand |
 
+### Releasing
+
+Tori is released for Apple silicon Macs only. To ship a version:
+
+1. Set `version` in `package.json`, and add its section to `CHANGELOG.md` under `## <version>`. That section is what the update window shows.
+2. Commit, then push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
+
+The Release workflow checks the tag against `package.json`, builds, signs with the Developer ID certificate, notarizes, and publishes the GitHub release with the update manifest. Installed copies find it within a day, or right away from Tori → Check for Updates…. CI builds and tests every push to `main`.
+
+The workflow uses these repository secrets: `MACOS_CERTIFICATE` (the base64 `.p12`), `APPLE_API_KEY` (the base64 `.p8`), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` and `MYGO_UPDATER_PRIVATE_KEY`, the key that signs updates. Installed apps only accept updates signed with that key, so keep a copy of it somewhere safe.
+
 The screenshots above show made-up data. To redraw them after changing the UI, start `bun run dev:web` and run `docs/demo/screenshots.sh`. It renders `docs/demo/index.html`, the real UI on an in-memory sample timeline, with headless Chrome.
