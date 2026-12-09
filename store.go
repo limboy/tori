@@ -36,7 +36,7 @@ func (s *Store) read() func() {
 	return s.mu.RUnlock
 }
 
-const schemaVersion = 2
+const schemaVersion = 3
 
 const schema = `
 CREATE TABLE IF NOT EXISTS tags (
@@ -134,7 +134,7 @@ func (s *Store) migrate() error {
 		return err
 	}
 	defer tx.Rollback()
-	if v >= 1 {
+	if v == 1 {
 		// Version 1 posts had no replies or retweets.
 		for _, col := range []string{"reply_to", "repost_of"} {
 			if _, err := tx.Exec(`ALTER TABLE posts ADD COLUMN ` + col + ` INTEGER`); err != nil {
@@ -144,6 +144,13 @@ func (s *Store) migrate() error {
 	}
 	if _, err := tx.Exec(schema + schemaV2); err != nil {
 		return err
+	}
+	// Version 3 keeps the frame size of videos, to lay them out before
+	// they load.
+	for _, col := range []string{"width", "height"} {
+		if _, err := tx.Exec(`ALTER TABLE attachments ADD COLUMN ` + col + ` INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return err
+		}
 	}
 	if v == 0 {
 		now := nowMs()

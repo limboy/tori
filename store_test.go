@@ -476,3 +476,41 @@ func TestTrash(t *testing.T) {
 		t.Fatalf("after emptying = %+v", c)
 	}
 }
+
+func TestVideoSize(t *testing.T) {
+	posts, _, files := openTest(t)
+	att, _ := files.Add("clip.mp4", "video/mp4", []byte("not really a video"))
+	if err := files.SetSize(att.ID, 0, 1920); err == nil {
+		t.Fatal("a zero width should be refused")
+	}
+	if err := files.SetSize(att.ID, 1080, 1920); err != nil {
+		t.Fatal(err)
+	}
+	p, err := posts.Create(NewPost{Attachments: []string{att.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := p.Attachments[0]; a.Width != 1080 || a.Height != 1920 {
+		t.Fatalf("attachment = %+v", a)
+	}
+}
+
+func TestMigrateFromV2(t *testing.T) {
+	dir := t.TempDir()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(dir, "tori.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(schema + schemaV2 + `INSERT INTO attachments (id, kind, name, mime, size, created_at) VALUES ('a_1', 'file', 'x', 'video/mp4', 1, 1); PRAGMA user_version = 2;`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	s, err := OpenStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := (&Files{s}).SetSize("a_1", 640, 480); err != nil {
+		t.Fatal(err)
+	}
+}

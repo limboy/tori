@@ -7,12 +7,22 @@ const EXPAND = "M9.5 2.5h4v4M13.5 2.5L9 7M6.5 13.5h-4v-4M2.5 13.5L7 9";
 
 type FullscreenVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void };
 
+/** The most a video takes in a post, in CSS pixels. */
+const MAX_W = 460;
+const MAX_H = 340;
+
 /** A video in a post: its first frame until played, with a round play
  * button at the bottom left, a seek bar while it plays, and a fullscreen
  * button at the bottom right. WebKit's own controls can't be moved or
- * restyled, so these stand in for them; fullscreen uses the system's. */
-export function Video(props: { src: string; name: string; onError: () => void }) {
+ * restyled, so these stand in for them; fullscreen uses the system's.
+ *
+ * Until a video loads, the box it will fill is laid out from width and
+ * height, its frame size. A video whose size isn't known yet stays folded
+ * until it is, rather than showing a box of the wrong size, and onSize
+ * gets it to keep. */
+export function Video(props: { src: string; name: string; width?: number; height?: number; onError: () => void; onSize?: (width: number, height: number) => void }) {
   const ref = useRef<FullscreenVideo>(null);
+  const [size, setSize] = useState(() => (props.width && props.height ? { w: props.width, h: props.height } : null));
   const [playing, setPlaying] = useState(false);
   const [started, setStarted] = useState(false);
   const [time, setTime] = useState(0);
@@ -41,10 +51,20 @@ export function Video(props: { src: string; name: string; onError: () => void })
   };
   const label = playing ? "Pause" : "Play";
 
+  // As wide as the column, MAX_W, the frame and MAX_H allow, never upscaled.
+  const box = size ? { width: `min(100%, ${MAX_W}px, ${size.w}px, ${(MAX_H * size.w) / size.h}px)` } : undefined;
+
   return (
-    <div class={"video" + (playing ? " playing" : "")}>
+    <div class={"video" + (playing ? " playing" : "") + (size ? " sized" : " sizing")} style={box}>
       <video
         ref={ref}
+        style={size ? { aspectRatio: `${size.w} / ${size.h}` } : undefined}
+        onLoadedMetadata={(e) => {
+          const { videoWidth: w, videoHeight: h } = e.currentTarget;
+          if (!w || !h) return;
+          if (!size) setSize({ w, h });
+          if (w !== props.width || h !== props.height) props.onSize?.(w, h);
+        }}
         src={firstFrame(props.src)}
         preload="metadata"
         playsInline

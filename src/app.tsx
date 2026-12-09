@@ -481,7 +481,15 @@ export function App() {
           <div class="videos">
             {videos.map((a) => (
               // One that won't load is shown as a file again, to open elsewhere.
-              <Video key={a.id} src={a.url!} name={a.name} onError={() => setBadVideos((s) => new Set(s).add(a.id))} />
+              <Video
+                key={a.id}
+                src={a.url!}
+                name={a.name}
+                width={a.width}
+                height={a.height}
+                onError={() => setBadVideos((s) => new Set(s).add(a.id))}
+                onSize={(w, h) => Files.setSize(a.id, w, h).catch(() => {})}
+              />
             ))}
           </div>
         ) : null}

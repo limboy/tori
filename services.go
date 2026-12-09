@@ -55,6 +55,9 @@ type Attachment struct {
 	URL string `json:"url,omitempty"`
 	// Text is the content of pasted text.
 	Text string `json:"text,omitempty"`
+	// Width and Height are a video's frame size in pixels, 0 until known.
+	Width  int `json:"width,omitempty"`
+	Height int `json:"height,omitempty"`
 }
 
 // Post is one post of the feed.
@@ -524,7 +527,7 @@ func (s *Store) fillOwn(posts []Post) error {
 		posts[at[pid]].Tags = append(posts[at[pid]].Tags, tid)
 	}
 	rows.Close()
-	rows, err = s.db.Query(`SELECT post_id, id, kind, name, mime, size, file, text FROM attachments
+	rows, err = s.db.Query(`SELECT post_id, id, kind, name, mime, size, file, text, width, height FROM attachments
 		WHERE post_id IN (`+in+`) ORDER BY position`, ids...)
 	if err != nil {
 		return err
@@ -534,7 +537,7 @@ func (s *Store) fillOwn(posts []Post) error {
 		var pid int64
 		var a Attachment
 		var file string
-		if err := rows.Scan(&pid, &a.ID, &a.Kind, &a.Name, &a.Mime, &a.Size, &file, &a.Text); err != nil {
+		if err := rows.Scan(&pid, &a.ID, &a.Kind, &a.Name, &a.Mime, &a.Size, &file, &a.Text, &a.Width, &a.Height); err != nil {
 			return err
 		}
 		a.URL = attachmentURL(file)
@@ -934,6 +937,17 @@ func (f *Files) Open(id string) error {
 		return errors.New("this attachment has no file")
 	}
 	return mygo.Shell.OpenPath(filepath.Join(f.s.files, file))
+}
+
+// SetSize keeps a video's frame size, once a page has loaded it, so that
+// posts lay it out at its size before it loads again.
+func (f *Files) SetSize(id string, width, height int) error {
+	defer f.s.read()()
+	if width <= 0 || height <= 0 || width > 1<<15 || height > 1<<15 {
+		return errors.New("that isn't a video's size")
+	}
+	_, err := f.s.db.Exec(`UPDATE attachments SET width = ?, height = ? WHERE id = ?`, width, height, id)
+	return err
 }
 
 // Discard removes an attachment the user took out of the composer.

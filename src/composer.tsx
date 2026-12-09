@@ -45,6 +45,25 @@ export function isVideo(a: { kind?: string; mime: string; name: string }) {
  * until playback unless the URL asks for a time. */
 export const firstFrame = (url: string) => url + "#t=0.001";
 
+/** A video's frame size, or null when it can't be read in a few seconds. */
+export function videoSize(url: string): Promise<{ w: number; h: number } | null> {
+  return new Promise((resolve) => {
+    const v = document.createElement("video");
+    const done = (size: { w: number; h: number } | null) => {
+      clearTimeout(timer);
+      v.removeAttribute("src");
+      v.load();
+      resolve(size);
+    };
+    const timer = setTimeout(() => done(null), 5000);
+    v.preload = "metadata";
+    v.muted = true;
+    v.onloadedmetadata = () => done(v.videoWidth && v.videoHeight ? { w: v.videoWidth, h: v.videoHeight } : null);
+    v.onerror = () => done(null);
+    v.src = url;
+  });
+}
+
 /** A line of a post's text for a one-line preview, without Markdown marks. */
 export function snippet(p: Post) {
   const text = p.body
@@ -188,9 +207,17 @@ export function Composer(props: {
       const video = isVideo({ mime: file.type, name: file.name });
       const preview = file.type.startsWith("image/") || video ? URL.createObjectURL(file) : undefined;
       setFiles((fs) => [...fs, { key, name: file.name || "Pasted image", preview, video }]);
+      // A video's size, read while it uploads, lets its post lay it out before it loads.
+      const size = video && preview ? videoSize(preview) : null;
       try {
         const name = file.name || `Pasted image.${(file.type.split("/")[1] || "png").replace("jpeg", "jpg")}`;
         const att = await Files.add(name, file.type, await toBase64(file));
+        const s = await size;
+        if (s) {
+          await Files.setSize(att.id, s.w, s.h).catch(() => {});
+          att.width = s.w;
+          att.height = s.h;
+        }
         setFiles((fs) => fs.map((f) => (f.key === key ? { ...f, att } : f)));
       } catch (e) {
         setFiles((fs) => fs.map((f) => (f.key === key ? { ...f, error: message(e) } : f)));

@@ -166,6 +166,7 @@
     "Links.Take": () => 0,
     "Files.AddText": (text) => ({ id: "a" + nid++, kind: "text", name: "Pasted text", mime: "text/plain", size: text.length, text }),
     "Files.Discard": () => {},
+    "Files.SetSize": () => {},
     "Files.Open": () => {},
   };
   const run = (m, args) => new Promise((res, rej) => {

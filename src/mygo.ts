@@ -21,6 +21,9 @@ export interface Attachment {
   url?: string;
   /** Text is the content of pasted text. */
   text?: string;
+  /** Width and Height are a video's frame size in pixels, 0 until known. */
+  width?: number;
+  height?: number;
 }
 
 /** AttachmentKind says how an attachment is shown. */
@@ -253,6 +256,11 @@ export const Files = {
   discard: bind<[string], void>("Files.Discard", (id: string) => [id]),
   /** Open opens an attachment's file with its default application. */
   open: bind<[string], void>("Files.Open", (id: string) => [id]),
+  /**
+   * SetSize keeps a video's frame size, once a page has loaded it, so that
+   * posts lay it out at its size before it loads again.
+   */
+  setSize: bind<[string, number, number], void>("Files.SetSize", (id: string, width: number, height: number) => [id, width, height]),
 } as const;
 
 /** Settings changes the appearance and where the library is. */

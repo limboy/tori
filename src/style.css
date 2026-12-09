@@ -163,8 +163,11 @@ button.ref:hover { border-color: var(--faint); }
 .images.one img { width: auto; max-width: min(100%, 460px); height: auto; max-height: 340px; }
 .videos { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 /* A video sizes to its frame, so the controls sit on its corners. */
-.video { position: relative; max-width: min(100%, 460px); border-radius: 12px; overflow: hidden; background: #000; }
-.video video { display: block; max-width: 100%; max-height: 340px; }
+/* Before its first frame shows, its box is a quiet placeholder; with no size yet, it stays folded. */
+.video { position: relative; max-width: min(100%, 460px); border-radius: 12px; overflow: hidden; background: var(--chip); }
+.video video { display: block; }
+.video.sized video { width: 100%; height: auto; }
+.video.sizing { height: 0; }
 .vc { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 8px; padding: 8px; transition: opacity 0.2s; }
 .vc button { flex: none; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: rgba(30, 30, 32, 0.5); -webkit-backdrop-filter: blur(12px) saturate(1.4); backdrop-filter: blur(12px) saturate(1.4); color: #fff; display: grid; place-items: center; }
 .vc button:hover { background: rgba(30, 30, 32, 0.68); }
