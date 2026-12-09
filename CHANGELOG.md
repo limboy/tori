@@ -3,6 +3,16 @@
 Each version's section is what Tori's update window shows when that version
 is out. Add one, under a `## <version>` heading, before tagging a release.
 
+## 0.1.2
+
+- Deleted posts now go to a Trash, where you can restore them.
+- Link to another post from a post, and write checklist tasks you can tick off.
+- Tori now has a command-line tool; install it from the new settings pane. The timeline updates live when your library changes.
+- Posts with videos keep their place while the videos load, so the timeline no longer jumps.
+- The tag sidebar animates when you reorder tags.
+- Tori won't open a library made by a newer version of the app, so it can't damage it.
+- Fixes: post links are read more reliably, and the settings window now appears at the right height.
+
 ## 0.1.1
 
 - Messages like "Post deleted" now appear just above the box where you write, over your posts, instead of at the top of the window.
