@@ -4,6 +4,9 @@ import { bind, event } from "mygo-runtime";
 
 // ---- Types ----
 
+/** Appearance is the light or dark look of the app. */
+export type Appearance = "system" | "light" | "dark";
+
 /**
  * Attachment is a file, an image or a long pasted text that belongs to a
  * post, or to the composer until it is posted.
@@ -71,6 +74,19 @@ export interface Query {
   beforeTime: number;
   beforeID: number;
   limit: number;
+}
+
+/** SettingsInfo is what the Settings window shows. */
+export interface SettingsInfo {
+  appearance: Appearance;
+  /** Library is the library's directory, with ~ for the home folder. */
+  library: string;
+  /** IsDefault reports that the library is in the app's own data folder. */
+  isDefault: boolean;
+  posts: number;
+  attachments: number;
+  /** bytes, the database and attachments */
+  size: number;
 }
 
 /**
@@ -146,6 +162,25 @@ export const Files = {
   discard: bind<[string], void>("Files.Discard", (id: string) => [id]),
   /** Open opens an attachment's file with its default application. */
   open: bind<[string], void>("Files.Open", (id: string) => [id]),
+} as const;
+
+/** Settings changes the appearance and where the library is. */
+export const Settings = {
+  /**
+   * ChooseLibrary asks for a folder and moves the library there; a folder
+   * that already holds a library is opened instead, which suits a folder that
+   * syncs between computers. It returns the settings as they are afterwards,
+   * unchanged when the user cancels.
+   */
+  chooseLibrary: bind<[], SettingsInfo>("Settings.ChooseLibrary", () => []),
+  /** Get returns the current settings and what the library holds. */
+  get: bind<[], SettingsInfo>("Settings.Get", () => []),
+  /** RevealLibrary shows the library's folder in Finder. */
+  revealLibrary: bind<[], void>("Settings.RevealLibrary", () => []),
+  /** SetAppearance makes the app light, dark, or follow the system. */
+  setAppearance: bind<[Appearance], void>("Settings.SetAppearance", (a: Appearance) => [a]),
+  /** UseDefaultLibrary moves the library back into the app's own data folder. */
+  useDefaultLibrary: bind<[], SettingsInfo>("Settings.UseDefaultLibrary", () => []),
 } as const;
 
 // ---- Events ----

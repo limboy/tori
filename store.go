@@ -10,16 +10,30 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite"
 )
 
-// Store is Tori's local database: a SQLite file and a folder of attachments
-// in the app's user data directory. Nothing leaves the machine.
+// Store is Tori's local database, its library: a SQLite file and a folder
+// of attachments in one directory, the app's user data directory unless
+// Settings moved it. Nothing leaves the machine.
+//
+// Every call holds mu for reading while it uses db or files, and moving the
+// library holds it for writing while it swaps them.
 type Store struct {
+	mu    sync.RWMutex
 	db    *sql.DB
-	files string // the attachments folder
+	dir   string // the library
+	files string // its attachments folder
+}
+
+// read locks the store for a call and returns the unlock, for
+// `defer s.read()()`. Calls that hold it must not call others that do.
+func (s *Store) read() func() {
+	s.mu.RLock()
+	return s.mu.RUnlock
 }
 
 const schemaVersion = 1
@@ -88,7 +102,7 @@ func OpenStore(dir string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	s := &Store{db: db, files: files}
+	s := &Store{db: db, dir: dir, files: files}
 	if err := s.migrate(); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrating the database: %w", err)
@@ -128,7 +142,8 @@ func (s *Store) migrate() error {
 }
 
 // Cleanup removes posts deleted more than an hour ago, attachments that were
-// added to the composer but never posted, and their files.
+// added to the composer but never posted, and their files. It runs when a
+// library opens, before any call can reach it, so it takes no lock.
 func (s *Store) Cleanup() error {
 	hourAgo := nowMs() - int64(time.Hour/time.Millisecond)
 	dayAgo := nowMs() - int64(24*time.Hour/time.Millisecond)

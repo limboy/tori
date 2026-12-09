@@ -50,7 +50,8 @@ func (s *Store) export(win *mygo.Window) {
 }
 
 func (s *Store) writeExport(path string) error {
-	tags, err := (&Tags{s}).List()
+	defer s.read()()
+	tags, err := s.tags()
 	if err != nil {
 		return err
 	}

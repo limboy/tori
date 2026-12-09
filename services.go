@@ -116,7 +116,13 @@ type Tags struct{ s *Store }
 
 // List returns every tag, in the user's order, with its post count.
 func (t *Tags) List() ([]Tag, error) {
-	rows, err := t.s.db.Query(`
+	defer t.s.read()()
+	return t.s.tags()
+}
+
+// tags lists the tags for List and the export; the caller holds the lock.
+func (s *Store) tags() ([]Tag, error) {
+	rows, err := s.db.Query(`
 		SELECT t.id, t.name, t.icon, t.color,
 			(SELECT COUNT(*) FROM post_tags pt JOIN posts p ON p.id = pt.post_id
 			 WHERE pt.tag_id = t.id AND p.deleted_at IS NULL)
@@ -163,6 +169,7 @@ func isDuplicate(err error) bool {
 
 // Create adds a tag at the end of the list.
 func (t *Tags) Create(in TagInput) (Tag, error) {
+	defer t.s.read()()
 	in, err := cleanTag(in)
 	if err != nil {
 		return Tag{}, err
@@ -184,6 +191,7 @@ func (t *Tags) Create(in TagInput) (Tag, error) {
 // Update renames a tag or changes its icon or colour. Posts refer to tags
 // by ID, so every post shows the change at once.
 func (t *Tags) Update(id string, in TagInput) error {
+	defer t.s.read()()
 	in, err := cleanTag(in)
 	if err != nil {
 		return err
@@ -204,6 +212,7 @@ func (t *Tags) Update(id string, in TagInput) error {
 
 // Delete removes a tag from the list and from its posts. The posts stay.
 func (t *Tags) Delete(id string) error {
+	defer t.s.read()()
 	if _, err := t.s.db.Exec(`DELETE FROM tags WHERE id = ?`, id); err != nil {
 		return err
 	}
@@ -213,6 +222,7 @@ func (t *Tags) Delete(id string) error {
 
 // Reorder sets the order of the tag list.
 func (t *Tags) Reorder(ids []string) error {
+	defer t.s.read()()
 	tx, err := t.s.db.Begin()
 	if err != nil {
 		return err
@@ -237,6 +247,7 @@ type Posts struct{ s *Store }
 
 // Counts returns how many posts there are, and how many have no tag.
 func (p *Posts) Counts() (Counts, error) {
+	defer p.s.read()()
 	var c Counts
 	err := p.s.db.QueryRow(`SELECT COUNT(*),
 		COALESCE(SUM(NOT EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = posts.id)), 0)
@@ -246,6 +257,7 @@ func (p *Posts) Counts() (Counts, error) {
 
 // List returns a page of posts, newest first.
 func (p *Posts) List(q Query) (FeedPage, error) {
+	defer p.s.read()()
 	if q.Limit <= 0 || q.Limit > 200 {
 		q.Limit = 50
 	}
@@ -343,6 +355,7 @@ func (s *Store) fill(posts []Post) error {
 // Create publishes a post with its tags and the attachments the composer
 // added.
 func (p *Posts) Create(in NewPost) (Post, error) {
+	defer p.s.read()()
 	body := strings.TrimSpace(in.Body)
 	if body == "" && len(in.Attachments) == 0 {
 		return Post{}, errors.New("a post needs some text or an attachment")
@@ -394,6 +407,7 @@ func setTags(tx *sql.Tx, postID int64, tags []string) error {
 
 // SetTags replaces the tags of a post.
 func (p *Posts) SetTags(id int64, tags []string) error {
+	defer p.s.read()()
 	tx, err := p.s.db.Begin()
 	if err != nil {
 		return err
@@ -415,6 +429,7 @@ func (p *Posts) SetTags(id int64, tags []string) error {
 // Delete moves a post to the trash, from which Restore brings it back. The
 // trash empties itself an hour later, the next time Tori starts.
 func (p *Posts) Delete(id int64) error {
+	defer p.s.read()()
 	if _, err := p.s.db.Exec(`UPDATE posts SET deleted_at = ? WHERE id = ?`, nowMs(), id); err != nil {
 		return err
 	}
@@ -424,6 +439,7 @@ func (p *Posts) Delete(id int64) error {
 
 // Restore brings back a deleted post.
 func (p *Posts) Restore(id int64) error {
+	defer p.s.read()()
 	if _, err := p.s.db.Exec(`UPDATE posts SET deleted_at = NULL WHERE id = ?`, id); err != nil {
 		return err
 	}
@@ -439,6 +455,7 @@ type Files struct{ s *Store }
 // Add saves a file the user attached or pasted, and returns it for the
 // composer to show.
 func (f *Files) Add(name string, mimeType string, data []byte) (Attachment, error) {
+	defer f.s.read()()
 	if len(data) > maxUpload {
 		return Attachment{}, fmt.Errorf("attachments are %d MB at most", maxUpload>>20)
 	}
@@ -473,6 +490,7 @@ func (f *Files) Add(name string, mimeType string, data []byte) (Attachment, erro
 
 // AddText keeps a long pasted text as an attachment, as chat apps do.
 func (f *Files) AddText(text string) (Attachment, error) {
+	defer f.s.read()()
 	if len(text) > maxUpload {
 		return Attachment{}, errors.New("the pasted text is too long")
 	}
@@ -484,6 +502,7 @@ func (f *Files) AddText(text string) (Attachment, error) {
 
 // Open opens an attachment's file with its default application.
 func (f *Files) Open(id string) error {
+	defer f.s.read()()
 	var file string
 	if err := f.s.db.QueryRow(`SELECT file FROM attachments WHERE id = ?`, id).Scan(&file); err != nil {
 		return err
@@ -496,6 +515,7 @@ func (f *Files) Open(id string) error {
 
 // Discard removes an attachment the user took out of the composer.
 func (f *Files) Discard(id string) error {
+	defer f.s.read()()
 	var file string
 	err := f.s.db.QueryRow(`SELECT file FROM attachments WHERE id = ? AND post_id IS NULL`, id).Scan(&file)
 	if errors.Is(err, sql.ErrNoRows) {

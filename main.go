@@ -6,8 +6,10 @@ package main
 
 import (
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/egoist/mygo"
 )
@@ -17,13 +19,16 @@ func main() {
 	// The name decides the data folder: ~/Library/Application Support/Tori.
 	app.SetName("Tori")
 
-	dir, err := app.Path(mygo.PathUserData)
+	appDir, err := app.Path(mygo.PathUserData)
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(dir, "attachments"), 0o755); err != nil {
+	if err := os.MkdirAll(appDir, 0o755); err != nil {
 		log.Fatal(err)
 	}
+	// settings.json stays in the data folder, wherever the library goes.
+	cfg := loadConfig(filepath.Join(appDir, "settings.json"))
+	mygo.Theme.SetSource(mygo.ThemeSource(cfg.get().Appearance))
 
 	// The services are bound now and the database opened once the app is
 	// ready: `mygo generate` runs main up to App.Run and must not touch it.
@@ -31,32 +36,59 @@ func main() {
 	mygo.Bind(&Posts{store})
 	mygo.Bind(&Tags{store})
 	mygo.Bind(&Files{store})
+	mygo.Bind(&Settings{s: store, cfg: cfg, appDir: appDir})
 
-	// Attachments are served from the tori scheme: tori://localhost/<file>.
-	mygo.Protocol.Handle("tori", mygo.FileServer(os.DirFS(filepath.Join(dir, "attachments"))))
+	// Attachments are served from the tori scheme, tori://localhost/<file>,
+	// out of the library's attachments folder, which Settings can move.
+	mygo.Protocol.Handle("tori", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		unlock := store.read()
+		files := store.files
+		unlock()
+		mygo.FileServer(os.DirFS(files)).ServeHTTP(w, r)
+	}))
 
 	app.WhenReady(func() {
-		opened, err := OpenStore(dir)
+		opened, err := openLibrary(appDir, cfg)
 		if err != nil {
 			log.Fatal(err)
 		}
-		*store = *opened
+		store.adopt(opened)
 		if err := store.Cleanup(); err != nil {
 			log.Printf("cleanup: %v", err)
 		}
 
-		app.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
-			{Role: mygo.RoleAppMenu},
-			{Label: "File", Submenu: []*mygo.MenuItem{
-				{Label: "New Window", Accelerator: "CmdOrCtrl+Shift+N", Click: func(*mygo.MenuItem, *mygo.Window) { openWindow() }},
-				{Label: "Export…", Accelerator: "CmdOrCtrl+E", Click: func(_ *mygo.MenuItem, w *mygo.Window) { go store.export(w) }},
-				mygo.Separator(),
-				{Role: mygo.RoleClose},
-			}},
-			{Role: mygo.RoleEditMenu},
-			{Role: mygo.RoleViewMenu},
-			{Role: mygo.RoleWindowMenu},
-		}))
+		settings := &mygo.MenuItem{Label: "Settings…", Accelerator: "CmdOrCtrl+,", Click: func(*mygo.MenuItem, *mygo.Window) { openSettings() }}
+		appMenu := &mygo.MenuItem{Role: mygo.RoleAppMenu, Submenu: []*mygo.MenuItem{
+			{Role: mygo.RoleAbout},
+			mygo.Separator(),
+			settings,
+			mygo.Separator(),
+			{Role: mygo.RoleServices},
+			mygo.Separator(),
+			{Role: mygo.RoleHide},
+			{Role: mygo.RoleHideOthers},
+			{Role: mygo.RoleUnhide},
+			mygo.Separator(),
+			{Role: mygo.RoleQuit},
+		}}
+		file := []*mygo.MenuItem{
+			{Label: "New Window", Accelerator: "CmdOrCtrl+Shift+N", Click: func(*mygo.MenuItem, *mygo.Window) { openWindow() }},
+			{Label: "Export…", Accelerator: "CmdOrCtrl+E", Click: func(_ *mygo.MenuItem, w *mygo.Window) { go store.export(w) }},
+			mygo.Separator(),
+			{Role: mygo.RoleClose},
+		}
+		items := []*mygo.MenuItem{appMenu}
+		if runtime.GOOS != "darwin" {
+			// No app menu elsewhere: Settings goes in File.
+			items = nil
+			file = append([]*mygo.MenuItem{settings, mygo.Separator()}, file...)
+		}
+		app.SetMenu(mygo.NewMenu(append(items,
+			&mygo.MenuItem{Label: "File", Submenu: file},
+			&mygo.MenuItem{Role: mygo.RoleEditMenu},
+			&mygo.MenuItem{Role: mygo.RoleViewMenu},
+			&mygo.MenuItem{Role: mygo.RoleWindowMenu},
+		)))
 		openWindow()
 	})
 	app.OnWindowAllClosed(func() {})
@@ -83,4 +115,38 @@ func openWindow() {
 		StateKey:        "main",
 		URL:             "/",
 	})
+}
+
+// openLibrary opens the library where the settings say it is. When that
+// folder is gone, as a disconnected drive's, it asks before falling back to
+// the default place rather than quietly starting an empty library.
+func openLibrary(appDir string, cfg *config) (*Store, error) {
+	for {
+		dir := cfg.get().Library
+		if dir == "" {
+			return OpenStore(appDir)
+		}
+		if isLibrary(dir) {
+			return OpenStore(dir)
+		}
+		res, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Type:    mygo.MessageWarning,
+			Message: "Tori can't find your library",
+			Detail:  "It should be in " + tilde(dir) + ". If it's on a drive that isn't connected, connect it and try again.",
+			Buttons: []string{"Try Again", "Use Default Location", "Quit"},
+		})
+		if err != nil {
+			return nil, err
+		}
+		switch res.Button {
+		case 0:
+			continue
+		case 1:
+			if err := cfg.update(func(c *configData) { c.Library = "" }); err != nil {
+				return nil, err
+			}
+		default:
+			os.Exit(0)
+		}
+	}
 }

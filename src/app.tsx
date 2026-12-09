@@ -136,9 +136,16 @@ export function App() {
   // First load, and reload whenever any window changes the data.
   useEffect(() => {
     loadTags();
-    return events.toriChanged.on(() => {
+    return events.toriChanged.on((c) => {
       loadTags();
-      loadFeedRef.current(postsRef.current.length);
+      if (c.what === "library") {
+        // Settings opened another library: start over in All posts.
+        setView("all");
+        setSearch("");
+        setQuery("");
+        toBottom.current = true;
+        loadFeedRef.current();
+      } else loadFeedRef.current(postsRef.current.length);
     });
   }, []);
   const loadFeedRef = useRef(loadFeed);
