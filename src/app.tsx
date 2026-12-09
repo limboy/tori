@@ -409,99 +409,93 @@ export function App() {
 
   return (
     <div class="app">
-      {side ? (
-        <>
-          <aside class="side">
-            <div class="side-top">
-              <button class="icon-btn" aria-label="Hide sidebar" title="Hide sidebar (⌘\)" onClick={() => setSide(false)}>
-                <SidebarIcon />
+      <aside class={"side" + (side ? "" : " closed")}>
+        <div class="side-top">
+          <button class="icon-btn" aria-label="Hide sidebar" title="Hide sidebar (⌘\)" onClick={() => setSide(false)}>
+            <SidebarIcon />
+          </button>
+        </div>
+        <div class="side-scroll">
+          <div class="search">
+            <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="7" cy="7" r="5" stroke="currentColor" stroke-width="1.6" fill="none" />
+              <path d="M11 11l3.5 3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            </svg>
+            <input
+              ref={searchRef}
+              type="search"
+              placeholder="Search"
+              aria-label="Search posts"
+              value={search}
+              onInput={(e) => setSearch(e.currentTarget.value)}
+              onKeyDown={(e) => e.key === "Escape" && setSearch("")}
+            />
+          </div>
+          <div class="list">
+            <FixedRow name="All posts" path={ALL_ICON} color="#2b2b30" count={counts.all} current={view === "all"} onClick={() => go("all")} />
+            <FixedRow name="Untagged" path={UNTAGGED_ICON} color="#8e8e93" count={counts.untagged} current={view === "untagged"} onClick={() => go("untagged")} />
+          </div>
+          <div class="list">
+            <div class="list-head">
+              <span>Tags</span>
+              <button class="icon-btn small" aria-label="New tag" title="New tag" onClick={() => setEditor({})}>
+                <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                  <path d="M7 2v10M2 7h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+                </svg>
               </button>
             </div>
-            <div class="side-scroll">
-              <div class="search">
-                <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
-                  <circle cx="7" cy="7" r="5" stroke="currentColor" stroke-width="1.6" fill="none" />
-                  <path d="M11 11l3.5 3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-                </svg>
-                <input
-                  ref={searchRef}
-                  type="search"
-                  placeholder="Search"
-                  aria-label="Search posts"
-                  value={search}
-                  onInput={(e) => setSearch(e.currentTarget.value)}
-                  onKeyDown={(e) => e.key === "Escape" && setSearch("")}
-                />
-              </div>
-              <div class="list">
-                <FixedRow name="All posts" path={ALL_ICON} color="#2b2b30" count={counts.all} current={view === "all"} onClick={() => go("all")} />
-                <FixedRow name="Untagged" path={UNTAGGED_ICON} color="#8e8e93" count={counts.untagged} current={view === "untagged"} onClick={() => go("untagged")} />
-              </div>
-              <div class="list">
-                <div class="list-head">
-                  <span>Tags</span>
-                  <button class="icon-btn small" aria-label="New tag" title="New tag" onClick={() => setEditor({})}>
-                    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-                      <path d="M7 2v10M2 7h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-                    </svg>
-                  </button>
-                </div>
-                {tags.map((t) => (
-                  <button
-                    key={t.id}
-                    class={"row" + (drag?.over === t.id && drag.id !== t.id ? " drag-over" : "") + (drag?.id === t.id ? " dragging" : "")}
-                    aria-current={view === t.id}
-                    draggable
-                    title="Drag to reorder · Right-click to edit"
-                    onClick={() => go(t.id)}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      setEditor({ tag: t });
-                    }}
-                    onDragStart={(e) => {
-                      e.dataTransfer?.setData("text/plain", t.id);
-                      setDrag({ id: t.id });
-                    }}
-                    onDragOver={(e) => {
-                      if (!drag) return;
-                      e.preventDefault();
-                      if (drag.over !== t.id) setDrag({ ...drag, over: t.id });
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      dropTag(t.id);
-                    }}
-                    onDragEnd={() => setDrag(null)}
-                  >
-                    <Tile tag={t} />
-                    <span class="name">{t.name}</span>
-                    <span class="count">{t.count || ""}</span>
-                  </button>
-                ))}
-                {!tags.length ? (
-                  <button class="row" onClick={() => setEditor({})}>
-                    <span class="tile" style={{ width: "28px", height: "28px", borderRadius: "7px", border: "1px dashed var(--faint)", boxShadow: "none", color: "var(--muted)" }}>
-                      +
-                    </span>
-                    <span class="name" style={{ color: "var(--muted)" }}>
-                      Create your first tag
-                    </span>
-                  </button>
-                ) : null}
-              </div>
-            </div>
-          </aside>
-          {narrow ? <button class="side-scrim" aria-label="Close sidebar" onClick={() => setSide(false)} /> : null}
-        </>
-      ) : null}
+            {tags.map((t) => (
+              <button
+                key={t.id}
+                class={"row" + (drag?.over === t.id && drag.id !== t.id ? " drag-over" : "") + (drag?.id === t.id ? " dragging" : "")}
+                aria-current={view === t.id}
+                draggable
+                title="Drag to reorder · Right-click to edit"
+                onClick={() => go(t.id)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setEditor({ tag: t });
+                }}
+                onDragStart={(e) => {
+                  e.dataTransfer?.setData("text/plain", t.id);
+                  setDrag({ id: t.id });
+                }}
+                onDragOver={(e) => {
+                  if (!drag) return;
+                  e.preventDefault();
+                  if (drag.over !== t.id) setDrag({ ...drag, over: t.id });
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  dropTag(t.id);
+                }}
+                onDragEnd={() => setDrag(null)}
+              >
+                <Tile tag={t} />
+                <span class="name">{t.name}</span>
+                <span class="count">{t.count || ""}</span>
+              </button>
+            ))}
+            {!tags.length ? (
+              <button class="row" onClick={() => setEditor({})}>
+                <span class="tile" style={{ width: "28px", height: "28px", borderRadius: "7px", border: "1px dashed var(--faint)", boxShadow: "none", color: "var(--muted)" }}>
+                  +
+                </span>
+                <span class="name" style={{ color: "var(--muted)" }}>
+                  Create your first tag
+                </span>
+              </button>
+            ) : null}
+          </div>
+        </div>
+      </aside>
+      {narrow ? <button class={"side-scrim" + (side ? "" : " closed")} aria-label="Close sidebar" tabIndex={side ? 0 : -1} onClick={() => setSide(false)} /> : null}
 
       <main class="main">
         <header class={"head" + (side && !narrow ? "" : " inset")}>
-          {!side ? (
-            <button class="icon-btn" aria-label="Show sidebar" title="Show sidebar (⌘\)" onClick={() => setSide(true)}>
-              <SidebarIcon />
-            </button>
-          ) : null}
+          <button class="icon-btn reveal" aria-label="Show sidebar" title="Show sidebar (⌘\)" onClick={() => setSide(true)}>
+            <SidebarIcon />
+          </button>
           {thread ? (
             <button class="icon-btn" aria-label="Back" title="Back" onClick={() => go(back)}>
               <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">

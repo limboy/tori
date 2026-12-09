@@ -23,6 +23,8 @@
   --pop-shadow: 0 10px 32px light-dark(rgba(20, 20, 22, 0.14), rgba(0, 0, 0, 0.5));
   --titlebar: var(--mygo-titlebar-height, 52px);
   --inset-left: var(--mygo-titlebar-inset-left, 0px);
+  --side-w: 248px;
+  --side-ease: 0.28s cubic-bezier(0.32, 0.72, 0, 1);
   /* Posts and the composer: Settings › Text sets these. */
   --post-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Inter, system-ui, sans-serif;
   --post-size: 15px;
@@ -44,7 +46,12 @@ input, textarea { font: inherit; color: inherit; }
 .app { position: relative; display: flex; height: 100%; }
 
 /* ---- Sidebar ---- */
-.side { flex: none; width: 248px; display: flex; flex-direction: column; background: var(--side); border-right: 1px solid var(--side-line); }
+.side { flex: none; width: var(--side-w); display: flex; flex-direction: column; overflow: hidden; background: var(--side); border-right: 1px solid var(--side-line); transition: width var(--side-ease), border-right-width var(--side-ease), transform var(--side-ease), visibility 0s; }
+/* The contents keep their width while the column closes over them, so
+   nothing reflows mid-slide. Hidden once closed, so it drops out of the
+   tab order; it shows again at once when opening. */
+.side > * { width: var(--side-w); }
+.side.closed { width: 0; border-right-width: 0; visibility: hidden; transition: width var(--side-ease), border-right-width var(--side-ease), transform var(--side-ease), visibility 0s linear 0.28s; }
 .side-top { --app-region: drag; height: var(--titlebar); flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 4px; padding: 0 10px 0 calc(var(--inset-left) + 8px); }
 .side-top button { --app-region: no-drag; }
 .side-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 10px 16px; display: flex; flex-direction: column; gap: 12px; }
@@ -70,8 +77,12 @@ input, textarea { font: inherit; color: inherit; }
 
 /* ---- Main ---- */
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.head { --app-region: drag; flex: none; height: var(--titlebar); display: flex; align-items: center; gap: 10px; padding: 0 16px; }
+.head { --app-region: drag; flex: none; height: var(--titlebar); display: flex; align-items: center; gap: 10px; padding: 0 16px; transition: padding-left var(--side-ease); }
 .head.inset { padding-left: calc(var(--inset-left) + 8px); }
+/* The Show sidebar button grows in as the sidebar closes, so the title
+   glides along with it instead of jumping. */
+.head .reveal { flex: none; width: 0; margin-right: -10px; opacity: 0; overflow: hidden; visibility: hidden; transition: width var(--side-ease), margin-right var(--side-ease), opacity 0.2s, visibility 0s linear 0.28s; }
+.head.inset .reveal { width: 30px; margin-right: 0; opacity: 1; visibility: visible; transition: width var(--side-ease), margin-right var(--side-ease), opacity 0.2s 0.08s, visibility 0s; }
 .head button { --app-region: no-drag; }
 .head .title { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .head .sub { font-size: 13px; color: var(--faint); white-space: nowrap; }
@@ -223,12 +234,19 @@ button.file:hover { border-color: var(--faint); }
 
 @media (max-width: 760px) {
   .side { position: absolute; left: 0; top: 0; bottom: 0; z-index: 25; box-shadow: var(--pop-shadow); }
-  .side-scrim { position: absolute; inset: 0; z-index: 24; border: 0; background: rgba(20, 20, 22, 0.3); }
-  .feed-inner { padding: 8px 16px 24px; }
+  .side.closed { width: var(--side-w); border-right-width: 1px; transform: translateX(-100%); box-shadow: none; }
+  .side-scrim { position: absolute; inset: 0; z-index: 24; border: 0; background: rgba(20, 20, 22, 0.3); transition: opacity var(--side-ease), visibility 0s; }
+  .side-scrim.closed { opacity: 0; visibility: hidden; transition: opacity var(--side-ease), visibility 0s linear 0.28s; }
+  /* Posts keep a 10px gutter to the window edge when hovered. */
+  .feed-inner { padding: 8px 20px 24px; }
+  .post { margin: 0 -10px; padding: 12px 10px; }
   .composer-wrap { padding: 4px 12px 10px; }
   .hint { display: none; }
 }
-@media (prefers-reduced-motion: reduce) { .post.fresh { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .post.fresh { animation: none; }
+  .side, .side.closed, .side-scrim, .side-scrim.closed, .head, .head .reveal, .head.inset .reveal { transition: none; }
+}
 
 /* ---- Settings window ---- */
 /* The window takes the page's height (FitWindow), so nothing here may
