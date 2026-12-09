@@ -177,12 +177,13 @@ export function Heatmap(props: { days: DayCount[]; range: Range; onChange: (r: R
         </div>
       </div>
       <div class="heat-scroll" ref={scroller}>
-        <div class="heat" style={{ width: `${weeks.length * (CELL + GAP) - GAP}px` }}>
+        {/* The weeks stretch to fill the sidebar, and scroll once there are more than fit at CELL. */}
+        <div class="heat" style={{ width: `max(100%, ${weeks.length * (CELL + GAP) - GAP}px)` }}>
           <div class="heat-months">
             {months.map((m) => (
               <button
                 key={m.col}
-                style={{ left: `${m.col * (CELL + GAP)}px` }}
+                style={{ left: `calc(${m.col} * (100% + ${GAP}px) / ${weeks.length})` }}
                 onMouseEnter={() => setHover(unitOf("month", m.first))}
                 onMouseLeave={() => setHover(null)}
                 onClick={() => {
@@ -194,7 +195,10 @@ export function Heatmap(props: { days: DayCount[]; range: Range; onChange: (r: R
               </button>
             ))}
           </div>
-          <div class={"heat-grid" + (hover ? " hovering" : "")} onMouseLeave={() => setHover(null)}>
+          <div
+            class={"heat-grid" + (hover ? " hovering" : "")}
+            style={{ gridTemplateColumns: `repeat(${weeks.length}, minmax(0, 1fr))` }}
+            onMouseLeave={() => setHover(null)}>
             {weeks.map((w, col) => (
               <div key={col} class="heat-col">
                 {w.map((d) => {
