@@ -3,6 +3,11 @@
 Each version's section is what Tori's update window shows when that version
 is out. Add one, under a `## <version>` heading, before tagging a release.
 
+## 0.1.1
+
+- Messages like "Post deleted" now appear just above the box where you write, over your posts, instead of at the top of the window.
+- The Undo button stays up for 3 seconds instead of 6, so it's out of your way sooner.
+
 ## 0.1.0
 
 The first release of Tori, a private timeline for your own thoughts that lives on your Mac.
