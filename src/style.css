@@ -69,8 +69,22 @@ input, textarea { font: inherit; color: inherit; }
 .row[aria-current="true"] { background: var(--active); font-weight: 600; }
 .row .name { flex: 1; min-width: 0; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .count { font-size: 13px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
-.row.drag-over { box-shadow: inset 0 2px 0 var(--link); }
-.row.dragging { opacity: 0.4; }
+/* Dragging a tag: the row lifts off the list and follows the pointer, the
+   others slide aside, and on release it settles into its gap. */
+.tag-rows { display: flex; flex-direction: column; gap: 2px; }
+.tag-rows.sorting .row { transition: transform 0.22s cubic-bezier(0.2, 0, 0, 1); }
+.tag-rows.sorting .row:not(.lifted):not([aria-current="true"]):hover { background: transparent; }
+.tag-rows .row.lifted {
+  position: relative; z-index: 2; background: var(--card); scale: 1.03;
+  box-shadow: 0 8px 22px light-dark(rgba(20, 20, 22, 0.14), rgba(0, 0, 0, 0.45)), 0 0 0 0.5px light-dark(rgba(20, 20, 22, 0.08), rgba(255, 255, 255, 0.1));
+  transition: scale 0.16s, box-shadow 0.16s, background 0.16s;
+}
+.tag-rows .row.lifted.settling {
+  scale: 1; box-shadow: 0 0 0 0 transparent;
+  transition: transform 0.2s cubic-bezier(0.2, 0, 0, 1), scale 0.2s, box-shadow 0.2s, background 0.2s;
+}
+.tag-rows.frozen .row { transition: none; }
+body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
 
 .tile { flex: none; display: grid; place-items: center; line-height: 1; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08); color: #fff; }
 
@@ -295,6 +309,7 @@ button.file:hover { border-color: var(--faint); }
 @media (prefers-reduced-motion: reduce) {
   .post.fresh { animation: none; }
   .side, .side.closed, .side-scrim, .side-scrim.closed, .head, .head .reveal, .head.inset .reveal { transition: none; }
+  .tag-rows.sorting .row, .tag-rows .row.lifted, .tag-rows .row.lifted.settling { transition: none; }
 }
 
 /* ---- Settings window ---- */

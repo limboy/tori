@@ -5,6 +5,7 @@ import { Markdown } from "./markdown";
 import { COLORS, TagContextMenu, TagEditor, TagPill, Tile } from "./tags";
 import { Composer, Glyph, REPLY_ICON, RETWEET_ICON, isVideo, sizeLabel, snippet, type Context } from "./composer";
 import { Video } from "./video";
+import { TagList } from "./taglist";
 import { ANY_TIME, Heatmap, bounds, inRange, isAnyTime, rangeLabel, rangePhrase, type Range } from "./dates";
 
 const PAGE = 50;
@@ -99,7 +100,6 @@ export function App() {
   const [openText, setOpenText] = useState<Set<string>>(new Set());
   const [badVideos, setBadVideos] = useState<Set<string>>(new Set());
   const [fresh, setFresh] = useState<number | null>(null);
-  const [drag, setDrag] = useState<{ id: string; over?: string } | null>(null);
   // The post the composer replies to or retweets.
   const [context, setContext] = useState<Context | null>(null);
   // Where a thread's back button goes.
@@ -108,6 +108,7 @@ export function App() {
   const [part, setPart] = useState<"replies" | "quotes">("replies");
 
   const feed = useRef<HTMLDivElement>(null);
+  const sideScroll = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const atBottom = useRef(true);
@@ -401,14 +402,6 @@ export function App() {
     }
   };
 
-  const dropTag = (overId: string) => {
-    if (!drag || drag.id === overId) return setDrag(null);
-    const ids = tags.map((t) => t.id).filter((id) => id !== drag.id);
-    ids.splice(ids.indexOf(overId), 0, drag.id);
-    setTags(ids.map((id) => byId.get(id)!));
-    setDrag(null);
-    Tags.reorder(ids).catch((e) => showToast(message(e)));
-  };
 
   // A thread splits into its conversation and the quotes of it.
   // The post that started it is the conversation's, even when it quotes another.
@@ -574,7 +567,7 @@ export function App() {
             <SidebarIcon />
           </button>
         </div>
-        <div class="side-scroll">
+        <div class="side-scroll" ref={sideScroll}>
           <div class="search">
             <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
               <circle cx="7" cy="7" r="5" stroke="currentColor" stroke-width="1.6" fill="none" />
@@ -604,42 +597,17 @@ export function App() {
                 </svg>
               </button>
             </div>
-            {tags.map((t) => (
-              <button
-                key={t.id}
-                class={"row" + (drag?.over === t.id && drag.id !== t.id ? " drag-over" : "") + (drag?.id === t.id ? " dragging" : "")}
-                aria-current={view === t.id}
-                draggable
-                aria-haspopup="menu"
-                title="Drag to reorder · Right-click for options"
-                onClick={() => go(t.id)}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  // From the keyboard (⇧F10) there is no pointer: open under the row.
-                  const r = e.currentTarget.getBoundingClientRect();
-                  const kb = e.clientX === 0 && e.clientY === 0;
-                  setMenu({ tag: t, x: kb ? r.left + 12 : e.clientX, y: kb ? r.bottom : e.clientY });
-                }}
-                onDragStart={(e) => {
-                  e.dataTransfer?.setData("text/plain", t.id);
-                  setDrag({ id: t.id });
-                }}
-                onDragOver={(e) => {
-                  if (!drag) return;
-                  e.preventDefault();
-                  if (drag.over !== t.id) setDrag({ ...drag, over: t.id });
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  dropTag(t.id);
-                }}
-                onDragEnd={() => setDrag(null)}
-              >
-                <Tile tag={t} />
-                <span class="name">{t.name}</span>
-                <span class="count">{t.count || ""}</span>
-              </button>
-            ))}
+            <TagList
+              tags={tags}
+              view={view}
+              scroller={sideScroll}
+              onOpen={go}
+              onMenu={(tag, x, y) => setMenu({ tag, x, y })}
+              onReorder={(ids) => {
+                setTags(ids.map((id) => byId.get(id)!));
+                Tags.reorder(ids).catch((e) => showToast(message(e)));
+              }}
+            />
             {!tags.length ? (
               <button class="row" onClick={() => setEditor({})}>
                 <span class="tile" style={{ width: "28px", height: "28px", borderRadius: "7px", border: "1px dashed var(--faint)", boxShadow: "none", color: "var(--muted)" }}>
