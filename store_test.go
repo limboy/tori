@@ -125,8 +125,8 @@ func TestPostsByTagSearchAndPaging(t *testing.T) {
 	}
 }
 
-func TestReorderAndRetag(t *testing.T) {
-	posts, tags, _ := openTest(t)
+func TestReorderAndEdit(t *testing.T) {
+	posts, tags, files := openTest(t)
 	list, _ := tags.List()
 	ids := []string{list[3].ID, list[2].ID, list[1].ID, list[0].ID}
 	if err := tags.Reorder(ids); err != nil {
@@ -136,15 +136,55 @@ func TestReorderAndRetag(t *testing.T) {
 	if list[0].ID != ids[0] || list[3].ID != ids[3] {
 		t.Fatalf("order = %v", list)
 	}
-	p, err := posts.Create(NewPost{Body: "hello", Tags: []string{ids[0]}})
+	keep, _ := files.AddText("kept")
+	drop, _ := files.AddText("dropped")
+	added, _ := files.AddText("added while editing")
+	p, err := posts.Create(NewPost{Body: "hello", Tags: []string{ids[0]}, Attachments: []string{keep.ID, drop.ID}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := posts.SetTags(p.ID, []string{ids[1], ids[2], "missing"}); err != nil {
+
+	// Editing changes the text and the tags, keeps, drops and adds
+	// attachments in the order given, and keeps the post's time.
+	got, err := posts.Update(p.ID, NewPost{Body: " hello again ", Tags: []string{ids[1], ids[2], "missing"}, Attachments: []string{added.ID, keep.ID}})
+	if err != nil {
 		t.Fatal(err)
 	}
+	if got.Body != "hello again" || got.CreatedAt != p.CreatedAt {
+		t.Fatalf("edited post = %+v", got)
+	}
 	page, _ := posts.List(Query{})
-	if got := page.Posts[0].Tags; len(got) != 2 || got[0] != ids[1] {
-		t.Fatalf("tags = %v", got)
+	q := page.Posts[0]
+	if len(q.Tags) != 2 || q.Tags[0] != ids[1] {
+		t.Fatalf("tags = %v", q.Tags)
+	}
+	if len(q.Attachments) != 2 || q.Attachments[0].ID != added.ID || q.Attachments[1].ID != keep.ID {
+		t.Fatalf("attachments = %+v", q.Attachments)
+	}
+	// The dropped attachment is unattached again, so Discard can remove it.
+	if err := files.Discard(drop.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// An attachment of another post can't be taken over.
+	other, _ := posts.Create(NewPost{Body: "other"})
+	if _, err := posts.Update(other.ID, NewPost{Body: "other", Attachments: []string{keep.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	page, _ = posts.List(Query{})
+	for _, x := range page.Posts {
+		if x.ID == other.ID && len(x.Attachments) != 0 {
+			t.Fatalf("other post took %+v", x.Attachments)
+		}
+	}
+
+	if _, err := posts.Update(p.ID, NewPost{Body: "  "}); err == nil {
+		t.Fatal("an edit leaving the post empty should be refused")
+	}
+	if err := posts.Delete(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := posts.Update(p.ID, NewPost{Body: "too late"}); err == nil {
+		t.Fatal("editing a deleted post should be refused")
 	}
 }

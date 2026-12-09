@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { isCallError } from "mygo-runtime";
 import { Files, Posts, Tags, events, type Counts, type Post, type Tag, type TagInput } from "./mygo";
 import { Markdown } from "./markdown";
-import { COLORS, TagEditor, TagMenu, TagPill, Tile } from "./tags";
+import { COLORS, TagEditor, TagPill, Tile } from "./tags";
 import { Composer, sizeLabel } from "./composer";
 
 const PAGE = 50;
@@ -70,7 +70,8 @@ export function App() {
   const [narrow, setNarrow] = useState(() => matchMedia("(max-width: 760px)").matches);
   const [side, setSide] = useState(() => !matchMedia("(max-width: 760px)").matches);
   const [editor, setEditor] = useState<Editor>(null);
-  const [retag, setRetag] = useState<number | null>(null);
+  // The post whose edit form shows in its place.
+  const [editing, setEditing] = useState<number | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   const [lightbox, setLightbox] = useState<string | null>(null);
   const [openText, setOpenText] = useState<Set<string>>(new Set());
@@ -211,7 +212,7 @@ export function App() {
 
   const go = (v: string) => {
     setView(v);
-    setRetag(null);
+    setEditing(null);
     if (narrow) setSide(false);
     requestAnimationFrame(() => draftRef.current?.focus());
   };
@@ -260,12 +261,6 @@ export function App() {
     } catch {
       showToast("Couldn’t copy");
     }
-  };
-
-  const toggleTagOn = (p: Post, id: string) => {
-    const next = p.tags.includes(id) ? p.tags.filter((x) => x !== id) : [...p.tags, id];
-    setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, tags: next } : x)));
-    Posts.setTags(p.id, next).catch((e) => showToast(message(e)));
   };
 
   const dropTag = (overId: string) => {
@@ -437,10 +432,26 @@ export function App() {
               <section key={g.key}>
                 <div class="day">{g.label}</div>
                 {g.items.map((p) => {
+                  if (editing === p.id) {
+                    return (
+                      <article key={p.id} class="post editing">
+                        <Composer
+                          tags={tags}
+                          editing={p}
+                          onCreateTag={createTag}
+                          onSaved={(saved) => {
+                            setPosts((ps) => ps.map((x) => (x.id === saved.id ? saved : x)));
+                            setEditing(null);
+                          }}
+                          onCancel={() => setEditing(null)}
+                        />
+                      </article>
+                    );
+                  }
                   const imgs = p.attachments.filter((a) => a.kind === "image");
                   const others = p.attachments.filter((a) => a.kind !== "image");
                   return (
-                    <article key={p.id} class={"post" + (retag === p.id ? " menu-open" : "") + (fresh === p.id ? " fresh" : "")}>
+                    <article key={p.id} class={"post" + (fresh === p.id ? " fresh" : "")}>
                       <Markdown text={p.body} />
                       {imgs.length ? (
                         <div class={"images" + (imgs.length === 1 ? " one" : "")}>
@@ -501,15 +512,16 @@ export function App() {
                           {clock(p.createdAt)}
                         </span>
                         <span class="acts">
-                          <button
-                            class="act"
-                            aria-label="Edit tags"
-                            title="Edit tags"
-                            onMouseDown={(e) => retag === p.id && e.stopPropagation()}
-                            onClick={() => setRetag(retag === p.id ? null : p.id)}
-                          >
-                            <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-                              <path d="M5 1.5L3.5 12.5M10.5 1.5L9 12.5M1.5 4.5h11M1 9.5h11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+                          <button class="act" aria-label="Edit post" title="Edit post" onClick={() => setEditing(p.id)}>
+                            <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
+                              <path
+                                d="M10.6 2.9l2.5 2.5M3 13l.6-3 7.6-7.6a1.3 1.3 0 0 1 1.8 0l.7.7a1.3 1.3 0 0 1 0 1.8L6.1 12.4z"
+                                stroke="currentColor"
+                                stroke-width="1.4"
+                                fill="none"
+                                stroke-linejoin="round"
+                                stroke-linecap="round"
+                              />
                             </svg>
                           </button>
                           <button class="act" aria-label="Copy text" title="Copy text" onClick={() => copy(p)}>
@@ -525,17 +537,6 @@ export function App() {
                           </button>
                         </span>
                       </div>
-                      {retag === p.id ? (
-                        <TagMenu
-                          class="below-right"
-                          title="Tags on this post"
-                          tags={tags}
-                          selected={p.tags}
-                          onToggle={(id) => toggleTagOn(p, id)}
-                          onCreate={(name) => createTag(name).then((t) => toggleTagOn(p, t.id), (e) => showToast(message(e)))}
-                          onClose={() => setRetag(null)}
-                        />
-                      ) : null}
                     </article>
                   );
                 })}

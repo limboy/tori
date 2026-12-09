@@ -25,18 +25,26 @@ export function sizeLabel(n: number) {
   return n >= 1e6 ? (n / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1e3)) + " KB";
 }
 
+/** The composer writes new posts and, given `editing`, is a post's edit
+ * form too, in the post's place: the same text, tags and attachments. */
 export function Composer(props: {
   tags: Tag[];
   /** The tag being viewed: new posts get it. */
   viewTag?: Tag;
-  inputRef: Ref<HTMLTextAreaElement>;
-  onPosted: (p: Post) => void;
+  inputRef?: Ref<HTMLTextAreaElement>;
+  onPosted?: (p: Post) => void;
   onCreateTag: (name: string) => Promise<Tag>;
+  /** The post being edited. */
+  editing?: Post;
+  onSaved?: (p: Post) => void;
+  onCancel?: () => void;
 }) {
-  const { tags, viewTag } = props;
-  const [draft, setDraft] = useState("");
-  const [chosen, setChosen] = useState<string[]>(viewTag ? [viewTag.id] : []);
-  const [files, setFiles] = useState<Pending[]>([]);
+  const { tags, viewTag, editing } = props;
+  const [draft, setDraft] = useState(editing?.body ?? "");
+  const [chosen, setChosen] = useState<string[]>(editing ? editing.tags : viewTag ? [viewTag.id] : []);
+  const [files, setFiles] = useState<Pending[]>(() =>
+    (editing?.attachments ?? []).map((a) => ({ key: a.id, name: a.name, preview: a.kind === "image" ? a.url : undefined, att: a })),
+  );
   const [hash, setHash] = useState<Hash | null>(null);
   const [menu, setMenu] = useState(false);
   const [sending, setSending] = useState(false);
@@ -46,7 +54,16 @@ export function Composer(props: {
   const fileInput = useRef<HTMLInputElement>(null);
 
   // Writing in a tag's view files the post there.
-  useEffect(() => setChosen(viewTag ? [viewTag.id] : []), [viewTag?.id]);
+  useEffect(() => {
+    if (!editing) setChosen(viewTag ? [viewTag.id] : []);
+  }, [viewTag?.id]);
+  // The edit form opens with the caret after the text.
+  useEffect(() => {
+    const el = ta.current;
+    if (!editing || !el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, []);
   // Drop tags that were deleted.
   useEffect(() => setChosen((c) => c.filter((id) => tags.some((t) => t.id === id))), [tags]);
 
@@ -121,24 +138,43 @@ export function Composer(props: {
     }
   };
 
+  // Files added here, not yet on any post: what Discard can remove.
+  const isNew = (p: Pending) => !editing?.attachments.some((a) => a.id === p.att?.id);
+  const forget = (p: Pending) => {
+    if (p.preview?.startsWith("blob:")) URL.revokeObjectURL(p.preview);
+    if (p.att && isNew(p)) Files.discard(p.att.id).catch(() => {});
+  };
+
+  // Taking a post's own attachment out keeps it until the edit is saved.
   const remove = (p: Pending) => {
     setFiles((fs) => fs.filter((f) => f.key !== p.key));
-    if (p.preview) URL.revokeObjectURL(p.preview);
-    if (p.att) Files.discard(p.att.id).catch(() => {});
+    forget(p);
+  };
+
+  const cancel = () => {
+    files.forEach(forget);
+    props.onCancel?.();
   };
 
   const send = async () => {
     if (empty || over || busy || sending) return;
     setSending(true);
     setError("");
+    const input = { body: draft, tags: chosen, attachments: ready.map((f) => f.att!.id) };
     try {
-      const post = await Posts.create({ body: draft, tags: chosen, attachments: ready.map((f) => f.att!.id) });
-      files.forEach((f) => f.preview && URL.revokeObjectURL(f.preview));
+      if (editing) {
+        const post = await Posts.update(editing.id, input);
+        files.forEach((f) => f.preview?.startsWith("blob:") && URL.revokeObjectURL(f.preview));
+        props.onSaved?.(post);
+        return;
+      }
+      const post = await Posts.create(input);
+      files.forEach((f) => f.preview?.startsWith("blob:") && URL.revokeObjectURL(f.preview));
       setDraft("");
       setFiles([]);
       setHash(null);
       setChosen(viewTag ? [viewTag.id] : []);
-      props.onPosted(post);
+      props.onPosted?.(post);
     } catch (e) {
       setError(message(e));
     } finally {
@@ -170,6 +206,11 @@ export function Composer(props: {
       setMenu(false);
       return;
     }
+    if (e.key === "Escape" && editing) {
+      e.preventDefault();
+      cancel();
+      return;
+    }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       send();
@@ -196,147 +237,157 @@ export function Composer(props: {
     }
   };
 
-  return (
-    <div class="composer-wrap">
-      <div class="composer-box">
-        {hash && (hashItems.length || hashCreate) ? (
-          <div class="pop above">
-            <div class="pop-hint">{hash.q ? "Enter adds the highlighted tag" : "Pick a tag, or keep typing"}</div>
-            <TagOptions
-              items={hashItems}
-              selected={chosen}
-              hi={hash.hi}
-              create={hashCreate}
-              onPick={finishHash}
-              onCreate={createFromHash}
-              onHover={(i) => setHash({ ...hash, hi: i })}
-            />
+  const box = (
+    <div class={"composer-box" + (editing ? " editing" : "")}>
+      {hash && (hashItems.length || hashCreate) ? (
+        <div class="pop above">
+          <div class="pop-hint">{hash.q ? "Enter adds the highlighted tag" : "Pick a tag, or keep typing"}</div>
+          <TagOptions
+            items={hashItems}
+            selected={chosen}
+            hi={hash.hi}
+            create={hashCreate}
+            onPick={finishHash}
+            onCreate={createFromHash}
+            onHover={(i) => setHash({ ...hash, hi: i })}
+          />
+        </div>
+      ) : null}
+      <div
+        class={"composer" + (drop ? " drop" : "")}
+        onDragOver={(e) => {
+          if (e.dataTransfer?.types.includes("Files")) {
+            e.preventDefault();
+            setDrop(true);
+          }
+        }}
+        onDragLeave={() => setDrop(false)}
+        onDrop={(e) => {
+          setDrop(false);
+          if (e.dataTransfer?.files.length) {
+            e.preventDefault();
+            upload(Array.from(e.dataTransfer.files));
+          }
+        }}
+      >
+        {files.length ? (
+          <div class="attachments">
+            {files.map((f) => (
+              <div key={f.key} class={"att" + (f.preview ? " img" : "") + (f.att || f.error ? "" : " busy")} title={f.error || f.name}>
+                {f.preview ? <img src={f.preview} alt="" /> : null}
+                <span style={{ minWidth: 0 }}>
+                  <span class="file-name" style={{ fontSize: "13px" }}>{f.name}</span>
+                  <span class={f.error ? "err" : "file-meta"}>
+                    {f.error ? "Couldn’t attach" : f.att ? (f.att.kind === "text" ? `${(f.att.text ?? "").split("\n").length} lines` : sizeLabel(f.att.size)) : "Adding…"}
+                  </span>
+                </span>
+                <button class="x" aria-label={`Remove ${f.name}`} onClick={() => remove(f)}>
+                  <svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true">
+                    <path d="M2 2l6 6M8 2l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+                  </svg>
+                </button>
+              </div>
+            ))}
           </div>
         ) : null}
-        <div
-          class={"composer" + (drop ? " drop" : "")}
-          onDragOver={(e) => {
-            if (e.dataTransfer?.types.includes("Files")) {
-              e.preventDefault();
-              setDrop(true);
-            }
+        <label for={editing ? `edit-${editing.id}` : "draft"} class="sr">
+          {editing ? "Edit post" : "New post"}
+        </label>
+        <textarea
+          id={editing ? `edit-${editing.id}` : "draft"}
+          ref={(el) => {
+            ta.current = el;
+            const r = props.inputRef as { current: HTMLTextAreaElement | null } | null;
+            if (r && typeof r === "object") r.current = el;
           }}
-          onDragLeave={() => setDrop(false)}
-          onDrop={(e) => {
-            setDrop(false);
-            if (e.dataTransfer?.files.length) {
-              e.preventDefault();
-              upload(Array.from(e.dataTransfer.files));
-            }
+          rows={1}
+          placeholder={editing ? "Write something, or keep an attachment" : viewTag ? `Post to ${viewTag.name}…` : "What’s on your mind?"}
+          value={draft}
+          onInput={(e) => {
+            setDraft(e.currentTarget.value);
+            setError("");
+            detect(e.currentTarget);
           }}
-        >
-          {files.length ? (
-            <div class="attachments">
-              {files.map((f) => (
-                <div key={f.key} class={"att" + (f.preview ? " img" : "") + (f.att || f.error ? "" : " busy")} title={f.error || f.name}>
-                  {f.preview ? <img src={f.preview} alt="" /> : null}
-                  <span style={{ minWidth: 0 }}>
-                    <span class="file-name" style={{ fontSize: "13px" }}>{f.name}</span>
-                    <span class={f.error ? "err" : "file-meta"}>
-                      {f.error ? "Couldn’t attach" : f.att ? (f.att.kind === "text" ? `${(f.att.text ?? "").split("\n").length} lines` : sizeLabel(f.att.size)) : "Adding…"}
-                    </span>
-                  </span>
-                  <button class="x" aria-label={`Remove ${f.name}`} onClick={() => remove(f)}>
-                    <svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true">
-                      <path d="M2 2l6 6M8 2l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-                    </svg>
-                  </button>
-                </div>
-              ))}
-            </div>
-          ) : null}
-          <label for="draft" class="sr">
-            New post
-          </label>
-          <textarea
-            id="draft"
-            ref={(el) => {
-              ta.current = el;
-              const r = props.inputRef as { current: HTMLTextAreaElement | null } | null;
-              if (r && typeof r === "object") r.current = el;
+          onKeyDown={onKeyDown}
+          onKeyUp={(e) => (e.key === "ArrowLeft" || e.key === "ArrowRight") && detect(e.currentTarget)}
+          onClick={(e) => detect(e.currentTarget)}
+          onBlur={() => setTimeout(() => setHash(null), 120)}
+          onPaste={onPaste}
+        />
+        <div class="tools">
+          <button class="tool square" title="Add photos or files" aria-label="Add photos or files" onClick={() => fileInput.current?.click()}>
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            </svg>
+          </button>
+          <input
+            ref={fileInput}
+            type="file"
+            multiple
+            hidden
+            onChange={(e) => {
+              const list = Array.from(e.currentTarget.files ?? []);
+              e.currentTarget.value = "";
+              upload(list);
             }}
-            rows={1}
-            placeholder={viewTag ? `Post to ${viewTag.name}…` : "What’s on your mind?"}
-            value={draft}
-            onInput={(e) => {
-              setDraft(e.currentTarget.value);
-              setError("");
-              detect(e.currentTarget);
-            }}
-            onKeyDown={onKeyDown}
-            onKeyUp={(e) => (e.key === "ArrowLeft" || e.key === "ArrowRight") && detect(e.currentTarget)}
-            onClick={(e) => detect(e.currentTarget)}
-            onBlur={() => setTimeout(() => setHash(null), 120)}
-            onPaste={onPaste}
           />
-          <div class="tools">
-            <button class="tool square" title="Add photos or files" aria-label="Add photos or files" onClick={() => fileInput.current?.click()}>
-              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          {chosen.map((id) => {
+            const t = byId.get(id);
+            if (!t) return null;
+            return (
+              <span key={id} class="chip">
+                <Tile tag={t} size={24} soft />
+                {t.name}
+                <button aria-label={`Remove tag ${t.name}`} onClick={() => setChosen((c) => c.filter((x) => x !== id))}>
+                  <svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true">
+                    <path d="M2 2l6 6M8 2l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+                  </svg>
+                </button>
+              </span>
+            );
+          })}
+          {/* The menu opens just above the button that opens it. */}
+          <span class="tag-anchor">
+            <button class="tool dashed" aria-expanded={menu} onMouseDown={(e) => menu && e.stopPropagation()} onClick={() => setMenu(!menu)}>
+              <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true">
+                <path d="M5 1.5L3.5 12.5M10.5 1.5L9 12.5M1.5 4.5h11M1 9.5h11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
               </svg>
+              {chosen.length ? "Tag" : "Add tag"}
             </button>
-            <input
-              ref={fileInput}
-              type="file"
-              multiple
-              hidden
-              onChange={(e) => {
-                const list = Array.from(e.currentTarget.files ?? []);
-                e.currentTarget.value = "";
-                upload(list);
-              }}
-            />
-            {chosen.map((id) => {
-              const t = byId.get(id);
-              if (!t) return null;
-              return (
-                <span key={id} class="chip">
-                  <Tile tag={t} size={24} soft />
-                  {t.name}
-                  <button aria-label={`Remove tag ${t.name}`} onClick={() => setChosen((c) => c.filter((x) => x !== id))}>
-                    <svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true">
-                      <path d="M2 2l6 6M8 2l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-                    </svg>
-                  </button>
-                </span>
-              );
-            })}
-            {/* The menu opens just above the button that opens it. */}
-            <span class="tag-anchor">
-              <button class="tool dashed" aria-expanded={menu} onMouseDown={(e) => menu && e.stopPropagation()} onClick={() => setMenu(!menu)}>
-                <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true">
-                  <path d="M5 1.5L3.5 12.5M10.5 1.5L9 12.5M1.5 4.5h11M1 9.5h11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
-                </svg>
-                {chosen.length ? "Tag" : "Add tag"}
+            {menu ? (
+              <TagMenu
+                class="above"
+                title="Tags for this post"
+                tags={tags}
+                selected={chosen}
+                onToggle={(id) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]))}
+                onCreate={(name) => props.onCreateTag(name).then((t) => addTag(t.id), (e) => setError(message(e)))}
+                onClose={() => setMenu(false)}
+              />
+            ) : null}
+          </span>
+          {error ? <span class="err">{error}</span> : null}
+          {draft.length > MAX * 0.9 ? <span class={"counter" + (over ? " over" : "")}>{draft.length} / {MAX}</span> : null}
+          {editing ? (
+            <span class="edit-actions">
+              <button class="tool" title="Cancel (Esc)" onClick={cancel}>
+                Cancel
               </button>
-              {menu ? (
-                <TagMenu
-                  class="above"
-                  title="Tags for this post"
-                  tags={tags}
-                  selected={chosen}
-                  onToggle={(id) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]))}
-                  onCreate={(name) => props.onCreateTag(name).then((t) => addTag(t.id), (e) => setError(message(e)))}
-                  onClose={() => setMenu(false)}
-                />
-              ) : null}
+              <button class="tool primary" title="Save (Enter)" disabled={empty || over || busy || sending} onClick={send}>
+                Save
+              </button>
             </span>
-            {error ? <span class="err">{error}</span> : null}
-            {draft.length > MAX * 0.9 ? <span class={"counter" + (over ? " over" : "")}>{draft.length} / {MAX}</span> : null}
+          ) : (
             <button class="send" aria-label="Post" title="Post (Enter)" disabled={empty || over || busy || sending} onClick={send}>
               <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M8 13V3M3.5 7.5L8 3l4.5 4.5" stroke="currentColor" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
             </button>
-          </div>
+          )}
         </div>
-        <div class="hint">Enter to post · Shift+Enter for a new line · # to tag · Paste or drop images and files</div>
       </div>
+      {editing ? null : <div class="hint">Enter to post · Shift+Enter for a new line · # to tag · Paste or drop images and files</div>}
     </div>
   );
+  return editing ? box : <div class="composer-wrap">{box}</div>;
 }

@@ -20,7 +20,7 @@ Write a line, press Enter, and it's saved. Tags keep it findable later. Everythi
 - Every tag has an emoji, a colour and a live post count in the sidebar.
 - Click a tag to see only its posts. New posts written there get that tag automatically.
 - Drag tags to reorder them. Right-click a tag to rename it or change its icon or colour.
-- Retag any post from its hover menu. Untagged posts have their own view.
+- Edit any post in place from its hover menu: its text, tags and attachments. Untagged posts have their own view.
 
 **Finding and keeping**
 

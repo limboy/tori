@@ -81,7 +81,14 @@
       return { posts: ps.map(({ deleted, ...p }) => p), hasMore: false };
     },
     "Posts.Create": (i) => { const p = post(Date.now(), i.body, i.tags); posts.push(p); emit("posts"); return p; },
-    "Posts.SetTags": (id, t) => { posts.find((p) => p.id === id).tags = t; emit("posts"); },
+    "Posts.Update": (id, i) => {
+      const p = posts.find((p) => p.id === id);
+      const all = [...p.attachments];
+      Object.assign(p, { body: i.body.trim(), tags: i.tags, attachments: i.attachments.map((a) => all.find((x) => x.id === a) ?? { id: a, kind: "text", name: "Pasted text", mime: "text/plain", size: 0, text: "" }) });
+      emit("posts");
+      const { deleted, ...out } = p;
+      return out;
+    },
     "Posts.Delete": (id) => { posts.find((p) => p.id === id).deleted = true; emit("posts"); },
     "Posts.Restore": (id) => { posts.find((p) => p.id === id).deleted = false; emit("posts"); },
     "Files.AddText": (text) => ({ id: "a" + nid++, kind: "text", name: "Pasted text", mime: "text/plain", size: text.length, text }),

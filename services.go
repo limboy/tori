@@ -405,25 +405,53 @@ func setTags(tx *sql.Tx, postID int64, tags []string) error {
 	return nil
 }
 
-// SetTags replaces the tags of a post.
-func (p *Posts) SetTags(id int64, tags []string) error {
+// Update replaces a post's text, tags and attachments with what the edit
+// form sends: Attachments lists, in order, those it keeps and those added
+// while editing. The ones it leaves out go back to being unattached, and
+// Cleanup removes them with their files the next time Tori starts.
+func (p *Posts) Update(id int64, in NewPost) (Post, error) {
 	defer p.s.read()()
+	body := strings.TrimSpace(in.Body)
+	if body == "" && len(in.Attachments) == 0 {
+		return Post{}, errors.New("a post needs some text or an attachment")
+	}
+	if utf8.RuneCountInString(body) > maxBody {
+		return Post{}, fmt.Errorf("posts are %d characters at most", maxBody)
+	}
 	tx, err := p.s.db.Begin()
 	if err != nil {
-		return err
+		return Post{}, err
 	}
 	defer tx.Rollback()
-	if err := setTags(tx, id, tags); err != nil {
-		return err
+	post := Post{ID: id, Body: body, Tags: []string{}, Attachments: []Attachment{}}
+	err = tx.QueryRow(`UPDATE posts SET body = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL RETURNING created_at`,
+		body, nowMs(), id).Scan(&post.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Post{}, errors.New("this post was deleted")
 	}
-	if _, err := tx.Exec(`UPDATE posts SET updated_at = ? WHERE id = ?`, nowMs(), id); err != nil {
-		return err
+	if err != nil {
+		return Post{}, err
+	}
+	if err := setTags(tx, id, in.Tags); err != nil {
+		return Post{}, err
+	}
+	if _, err := tx.Exec(`UPDATE attachments SET post_id = NULL WHERE post_id = ?`, id); err != nil {
+		return Post{}, err
+	}
+	for i, aid := range in.Attachments {
+		if _, err := tx.Exec(`UPDATE attachments SET post_id = ?, position = ? WHERE id = ? AND post_id IS NULL`, id, i, aid); err != nil {
+			return Post{}, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
-		return err
+		return Post{}, err
+	}
+	posts := []Post{post}
+	if err := p.s.fill(posts); err != nil {
+		return Post{}, err
 	}
 	Changed.Broadcast(Change{What: "posts"})
-	return nil
+	return posts[0], nil
 }
 
 // Delete moves a post to the trash, from which Restore brings it back. The

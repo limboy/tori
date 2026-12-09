@@ -140,8 +140,13 @@ export const Posts = {
   list: bind<[Query], FeedPage>("Posts.List", (q: Query) => [q]),
   /** Restore brings back a deleted post. */
   restore: bind<[number], void>("Posts.Restore", (id: number) => [id]),
-  /** SetTags replaces the tags of a post. */
-  setTags: bind<[number, string[]], void>("Posts.SetTags", (id: number, tags: string[]) => [id, tags]),
+  /**
+   * Update replaces a post's text, tags and attachments with what the edit
+   * form sends: Attachments lists, in order, those it keeps and those added
+   * while editing. The ones it leaves out go back to being unattached, and
+   * Cleanup removes them with their files the next time Tori starts.
+   */
+  update: bind<[number, NewPost], Post>("Posts.Update", (id: number, in_: NewPost) => [id, in_]),
 } as const;
 
 /** Tags manages the tag list. */
