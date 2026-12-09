@@ -261,7 +261,8 @@ button.file:hover { border-color: var(--faint); }
 .menu-item.danger.confirm { background: var(--danger); color: light-dark(#ffffff, #1c1c1e); font-weight: 600; }
 .menu-sep { height: 1px; margin: 5px 6px; background: var(--line); }
 
-.toast { position: absolute; left: 50%; top: calc(var(--titlebar) + 4px); transform: translateX(-50%); z-index: 40; background: var(--send); color: var(--send-ink); border-radius: 999px; padding: 5px 5px 5px 18px; display: flex; gap: 12px; align-items: center; font-size: 13px; white-space: nowrap; }
+.toast-anchor { position: relative; height: 0; }
+.toast { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 40; box-shadow: var(--pop-shadow); background: var(--send); color: var(--send-ink); border-radius: 999px; padding: 5px 5px 5px 18px; display: flex; gap: 12px; align-items: center; font-size: 13px; white-space: nowrap; }
 .toast.plain { padding-right: 18px; }
 .toast button { border: 0; background: var(--send-ink); color: var(--send); border-radius: 999px; min-height: 30px; padding: 0 14px; font-weight: 600; }
 

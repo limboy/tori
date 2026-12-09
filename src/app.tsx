@@ -126,7 +126,7 @@ export function App() {
   const showToast = (text: string, undo?: () => void) => {
     clearTimeout(toastTimer.current);
     setToast({ text, undo });
-    toastTimer.current = window.setTimeout(() => setToast(null), undo ? 6000 : 2500);
+    toastTimer.current = window.setTimeout(() => setToast(null), undo ? 3000 : 2500);
   };
 
   const loadTags = useCallback(async () => {
@@ -785,6 +785,16 @@ export function App() {
           </div>
         </div>
 
+        {/* Floats just above the composer, centered on the posts rather than the window. */}
+        <div class="toast-anchor">
+          {toast ? (
+            <div class={"toast" + (toast.undo ? "" : " plain")} role="status">
+              {toast.text}
+              {toast.undo ? <button onClick={toast.undo}>Undo</button> : null}
+            </div>
+          ) : null}
+        </div>
+
         <Composer
           tags={tags}
           viewTag={viewTag}
@@ -830,13 +840,6 @@ export function App() {
           onDelete={editor.tag ? () => deleteTag(editor.tag!) : undefined}
           onClose={() => setEditor(null)}
         />
-      ) : null}
-
-      {toast ? (
-        <div class={"toast" + (toast.undo ? "" : " plain")} role="status">
-          {toast.text}
-          {toast.undo ? <button onClick={toast.undo}>Undo</button> : null}
-        </div>
       ) : null}
 
       {lightbox ? (
