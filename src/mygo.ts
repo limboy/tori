@@ -44,6 +44,16 @@ export interface FeedPage {
   hasMore: boolean;
 }
 
+/** Font is the typeface of posts and the composer. */
+export type Font = "system" | "serif" | "rounded" | "mono";
+
+/** Look is how the app looks: what every window applies. */
+export interface Look {
+  appearance: Appearance;
+  font: Font;
+  fontSize: number;
+}
+
 /** NewPost is what the composer sends. */
 export interface NewPost {
   body: string;
@@ -79,6 +89,8 @@ export interface Query {
 /** SettingsInfo is what the Settings window shows. */
 export interface SettingsInfo {
   appearance: Appearance;
+  font: Font;
+  fontSize: number;
   /** Library is the library's directory, with ~ for the home folder. */
   library: string;
   /** IsDefault reports that the library is in the app's own data folder. */
@@ -173,12 +185,31 @@ export const Settings = {
    * unchanged when the user cancels.
    */
   chooseLibrary: bind<[], SettingsInfo>("Settings.ChooseLibrary", () => []),
+  /**
+   * FitWindow makes the calling window, the Settings window, as tall as its
+   * page, which tells its height as its content changes.
+   * (WindowOptions.FitContent would do this, but didn't resize the window in
+   * mygo v1.0.0-beta.8.)
+   */
+  fitWindow: bind<[number], void>("Settings.FitWindow", (height: number) => [height]),
   /** Get returns the current settings and what the library holds. */
   get: bind<[], SettingsInfo>("Settings.Get", () => []),
+  /**
+   * Look returns the appearance, font and text size, which every window
+   * applies as it opens.
+   */
+  look: bind<[], Look>("Settings.Look", () => []),
   /** RevealLibrary shows the library's folder in Finder. */
   revealLibrary: bind<[], void>("Settings.RevealLibrary", () => []),
   /** SetAppearance makes the app light, dark, or follow the system. */
   setAppearance: bind<[Appearance], void>("Settings.SetAppearance", (a: Appearance) => [a]),
+  /** SetFont sets the typeface of posts and the composer. */
+  setFont: bind<[Font], void>("Settings.SetFont", (f: Font) => [f]),
+  /**
+   * SetFontSize sets the text size of posts and the composer, in pixels,
+   * from 12 to 24.
+   */
+  setFontSize: bind<[number], void>("Settings.SetFontSize", (size: number) => [size]),
   /** UseDefaultLibrary moves the library back into the app's own data folder. */
   useDefaultLibrary: bind<[], SettingsInfo>("Settings.UseDefaultLibrary", () => []),
 } as const;
@@ -189,4 +220,6 @@ export const Settings = {
 export const events = {
   /** Changed is broadcast after every change to the data. */
   toriChanged: event<Change>("tori:changed"),
+  /** LookChanged is broadcast when the appearance, font or text size changes. */
+  toriLook: event<Look>("tori:look"),
 } as const;

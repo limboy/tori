@@ -80,14 +80,21 @@ func TestRelocateMovesAndSwitches(t *testing.T) {
 func TestConfigRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	c := loadConfig(path)
-	if c.get().Appearance != AppearanceSystem {
-		t.Fatalf("default appearance = %q", c.get().Appearance)
+	if l := c.look(); l != (Look{AppearanceSystem, FontSystem, defaultFontSize}) {
+		t.Fatalf("default look = %+v", l)
 	}
-	if err := c.update(func(d *configData) { d.Appearance = AppearanceDark; d.Library = "/x/Tori" }); err != nil {
+	if err := c.update(func(d *configData) {
+		d.Appearance, d.Font, d.FontSize, d.Library = AppearanceDark, FontSerif, 19, "/x/Tori"
+	}); err != nil {
 		t.Fatal(err)
 	}
-	if got := loadConfig(path).get(); got.Appearance != AppearanceDark || got.Library != "/x/Tori" {
+	if got := loadConfig(path).get(); got.Appearance != AppearanceDark || got.Font != FontSerif || got.FontSize != 19 || got.Library != "/x/Tori" {
 		t.Fatalf("reloaded = %+v", got)
+	}
+	// Values a hand-edited file may hold fall back to the defaults.
+	os.WriteFile(path, []byte(`{"font":"comic","fontSize":99}`), 0o644)
+	if l := loadConfig(path).look(); l.Font != FontSystem || l.FontSize != defaultFontSize {
+		t.Fatalf("bad values gave %+v", l)
 	}
 }
 

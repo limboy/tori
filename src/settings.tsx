@@ -1,7 +1,8 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { isCallError } from "mygo-runtime";
-import { Settings, events, type Appearance, type SettingsInfo } from "./mygo";
+import { Settings, events, type Appearance, type Font, type SettingsInfo } from "./mygo";
 import { sizeLabel } from "./composer";
+import { DEFAULT_SIZE, FONTS, FONT_STACKS, MAX_SIZE, MIN_SIZE, applyLook } from "./look";
 
 const message = (e: unknown) => (isCallError(e) || e instanceof Error ? e.message : String(e));
 
@@ -11,7 +12,7 @@ const LOOKS: { id: Appearance; label: string }[] = [
   { id: "dark", label: "Dark" },
 ];
 
-/** The Settings window: appearance and where the library lives. */
+/** The Settings window: appearance, text, and where the library lives. */
 export function SettingsPage() {
   const [info, setInfo] = useState<SettingsInfo | null>(null);
   const [busy, setBusy] = useState(false);
@@ -21,6 +22,20 @@ export function SettingsPage() {
     Settings.get()
       .then(setInfo)
       .catch((e) => setError(message(e)));
+
+  // The window takes the page's height, as the content changes.
+  const page = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = page.current;
+    if (!el) return;
+    let last = 0;
+    const ro = new ResizeObserver(() => {
+      const h = Math.ceil(el.getBoundingClientRect().height);
+      if (h !== last) Settings.fitWindow((last = h)).catch(() => {});
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   useEffect(() => {
     document.title = "Settings";
@@ -40,6 +55,36 @@ export function SettingsPage() {
     }
   };
 
+  // Font and size show at once here; saving follows, one save at a time
+  // with the latest values, so a dragged slider can't end on an older one.
+  // Other windows change as each save broadcasts.
+  const wanted = useRef<{ font: Font; fontSize: number } | null>(null);
+  const saving = useRef(false);
+  const setText = async (font: Font, fontSize: number) => {
+    if (!info) return;
+    setInfo({ ...info, font, fontSize });
+    applyLook({ font, fontSize });
+    wanted.current = { font, fontSize };
+    if (saving.current) return;
+    saving.current = true;
+    try {
+      let saved = { font: info.font, fontSize: info.fontSize };
+      while (wanted.current) {
+        const w = wanted.current;
+        wanted.current = null;
+        if (w.font !== saved.font) await Settings.setFont(w.font);
+        if (w.fontSize !== saved.fontSize) await Settings.setFontSize(w.fontSize);
+        saved = w;
+      }
+    } catch (e) {
+      wanted.current = null;
+      setError(message(e));
+      load();
+    } finally {
+      saving.current = false;
+    }
+  };
+
   const relocate = async (fn: () => Promise<SettingsInfo>) => {
     setBusy(true);
     setError("");
@@ -53,7 +98,7 @@ export function SettingsPage() {
   };
 
   return (
-    <main class="settings">
+    <main class="settings" ref={page}>
       <section>
         <h2>Appearance</h2>
         <div class="looks" role="radiogroup" aria-label="Appearance">
@@ -74,6 +119,60 @@ export function SettingsPage() {
             </button>
           ))}
         </div>
+      </section>
+
+      <section>
+        <h2>Text</h2>
+        <div class="fonts" role="radiogroup" aria-label="Font">
+          {FONTS.map((f) => (
+            <button
+              key={f.id}
+              class="font-choice"
+              role="radio"
+              aria-checked={info?.font === f.id}
+              onClick={() => info && setText(f.id, info.fontSize)}
+            >
+              <span class="font-sample" style={{ fontFamily: FONT_STACKS[f.id] }} aria-hidden="true">
+                Aa
+              </span>
+              <span class="look-label">{f.label}</span>
+            </button>
+          ))}
+        </div>
+        <div class="size-row">
+          <span class="size-a small" aria-hidden="true">
+            A
+          </span>
+          <input
+            type="range"
+            min={MIN_SIZE}
+            max={MAX_SIZE}
+            step={1}
+            value={info?.fontSize ?? DEFAULT_SIZE}
+            aria-label="Text size"
+            aria-valuetext={`${info?.fontSize ?? DEFAULT_SIZE} pixels`}
+            onInput={(e) => info && setText(info.font, Number(e.currentTarget.value))}
+          />
+          <span class="size-a large" aria-hidden="true">
+            A
+          </span>
+          <span class="size-value">{info?.fontSize ?? DEFAULT_SIZE} px</span>
+          {info && info.fontSize !== DEFAULT_SIZE ? (
+            <button class="link-btn" onClick={() => setText(info.font, DEFAULT_SIZE)}>
+              Reset
+            </button>
+          ) : null}
+        </div>
+        <div class="text-preview" aria-label="Preview">
+          <div class="md">
+            <p>
+              The best way to have a good idea is to have lots of ideas. Write them down <strong>before</strong> they
+              get away.
+            </p>
+          </div>
+          <span class="text-preview-meta">Ideas · 9:41</span>
+        </div>
+        <p class="settings-hint">Used for posts and the composer.</p>
       </section>
 
       <section>

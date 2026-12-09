@@ -24,6 +24,34 @@ const (
 	AppearanceDark   Appearance = "dark"
 )
 
+// Font is the typeface of posts and the composer.
+type Font string
+
+// Fonts. The page maps each to a font stack.
+const (
+	FontSystem  Font = "system"
+	FontSerif   Font = "serif"
+	FontRounded Font = "rounded"
+	FontMono    Font = "mono"
+)
+
+// Text sizes of posts and the composer, in CSS pixels.
+const (
+	minFontSize     = 12
+	maxFontSize     = 24
+	defaultFontSize = 16
+)
+
+// Look is how the app looks: what every window applies.
+type Look struct {
+	Appearance Appearance `json:"appearance"`
+	Font       Font       `json:"font"`
+	FontSize   int        `json:"fontSize"`
+}
+
+// LookChanged is broadcast when the appearance, font or text size changes.
+var LookChanged = mygo.NewEvent[Look]("tori:look")
+
 // config is settings.json in the app's user data directory, which stays put
 // when the library moves, so that Tori can find the library again.
 type config struct {
@@ -34,6 +62,8 @@ type config struct {
 
 type configData struct {
 	Appearance Appearance `json:"appearance,omitempty"`
+	Font       Font       `json:"font,omitempty"`
+	FontSize   int        `json:"fontSize,omitempty"`
 	// Library is where the library is, when it is not in the user data
 	// directory.
 	Library string `json:"library,omitempty"`
@@ -49,7 +79,20 @@ func loadConfig(path string) *config {
 	default:
 		c.data.Appearance = AppearanceSystem
 	}
+	switch c.data.Font {
+	case FontSerif, FontRounded, FontMono:
+	default:
+		c.data.Font = FontSystem
+	}
+	if c.data.FontSize < minFontSize || c.data.FontSize > maxFontSize {
+		c.data.FontSize = defaultFontSize
+	}
 	return c
+}
+
+func (c *config) look() Look {
+	d := c.get()
+	return Look{Appearance: d.Appearance, Font: d.Font, FontSize: d.FontSize}
 }
 
 func (c *config) get() configData {
@@ -235,7 +278,7 @@ func within(path, dir string) bool {
 
 // SettingsInfo is what the Settings window shows.
 type SettingsInfo struct {
-	Appearance Appearance `json:"appearance"`
+	Look
 	// Library is the library's directory, with ~ for the home folder.
 	Library string `json:"library"`
 	// IsDefault reports that the library is in the app's own data folder.
@@ -256,9 +299,9 @@ type Settings struct {
 func (st *Settings) Get() (SettingsInfo, error) {
 	defer st.s.read()()
 	info := SettingsInfo{
-		Appearance: st.cfg.get().Appearance,
-		Library:    tilde(st.s.dir),
-		IsDefault:  filepath.Clean(st.s.dir) == filepath.Clean(st.appDir),
+		Look:      st.cfg.look(),
+		Library:   tilde(st.s.dir),
+		IsDefault: filepath.Clean(st.s.dir) == filepath.Clean(st.appDir),
 	}
 	err := st.s.db.QueryRow(`SELECT
 		(SELECT COUNT(*) FROM posts WHERE deleted_at IS NULL),
@@ -291,6 +334,40 @@ func (st *Settings) SetAppearance(a Appearance) error {
 		return err
 	}
 	mygo.Theme.SetSource(mygo.ThemeSource(a))
+	LookChanged.Broadcast(st.cfg.look())
+	return nil
+}
+
+// Look returns the appearance, font and text size, which every window
+// applies as it opens.
+func (st *Settings) Look() Look {
+	return st.cfg.look()
+}
+
+// SetFont sets the typeface of posts and the composer.
+func (st *Settings) SetFont(f Font) error {
+	switch f {
+	case FontSystem, FontSerif, FontRounded, FontMono:
+	default:
+		return fmt.Errorf("unknown font %q", f)
+	}
+	if err := st.cfg.update(func(c *configData) { c.Font = f }); err != nil {
+		return err
+	}
+	LookChanged.Broadcast(st.cfg.look())
+	return nil
+}
+
+// SetFontSize sets the text size of posts and the composer, in pixels,
+// from 12 to 24.
+func (st *Settings) SetFontSize(size int) error {
+	if size < minFontSize || size > maxFontSize {
+		return fmt.Errorf("text size %d is outside %d to %d", size, minFontSize, maxFontSize)
+	}
+	if err := st.cfg.update(func(c *configData) { c.FontSize = size }); err != nil {
+		return err
+	}
+	LookChanged.Broadcast(st.cfg.look())
 	return nil
 }
 
@@ -411,6 +488,18 @@ func tilde(path string) string {
 
 var settingsWindow *mygo.Window
 
+const settingsWidth = 560
+
+// FitWindow makes the calling window, the Settings window, as tall as its
+// page, which tells its height as its content changes.
+// (WindowOptions.FitContent would do this, but didn't resize the window in
+// mygo v1.0.0-beta.8.)
+func (st *Settings) FitWindow(ctx context.Context, height int) {
+	if w := mygo.CallerWindow(ctx); w != nil && height > 0 {
+		w.SetContentSize(settingsWidth, min(height, 1200))
+	}
+}
+
 // openSettings shows the Settings window, opening it the first time.
 // Main thread, as menu clicks are.
 func openSettings() {
@@ -421,8 +510,8 @@ func openSettings() {
 	}
 	settingsWindow = mygo.NewWindow(mygo.WindowOptions{
 		Title:             "Settings",
-		Width:             560,
-		Height:            460,
+		Width:             settingsWidth,
+		Height:            700, // until the page tells its height (FitWindow)
 		DisableResize:     true,
 		DisableMinimize:   true,
 		DisableMaximize:   true,

@@ -23,6 +23,9 @@
   --pop-shadow: 0 10px 32px light-dark(rgba(20, 20, 22, 0.14), rgba(0, 0, 0, 0.5));
   --titlebar: var(--mygo-titlebar-height, 52px);
   --inset-left: var(--mygo-titlebar-inset-left, 0px);
+  /* Posts and the composer: Settings › Text sets these. */
+  --post-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Inter, system-ui, sans-serif;
+  --post-size: 16px;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Inter, system-ui, sans-serif;
   font-size: 15px;
   line-height: 1.5;
@@ -101,12 +104,12 @@ input, textarea { font: inherit; color: inherit; }
 .tag-pill:hover { filter: brightness(0.97); }
 
 /* Post content */
-.md { font-size: 16px; line-height: 1.6; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 10px; }
+.md { font-family: var(--post-font); font-size: var(--post-size); line-height: 1.6; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 10px; }
 .md p { margin: 0; white-space: pre-wrap; }
 .md blockquote { margin: 0; padding: 2px 0 2px 14px; border-left: 3px solid var(--line); color: var(--ink-2); white-space: pre-wrap; }
 .md ul, .md ol { margin: 0; padding-left: 22px; }
-.md pre { margin: 0; padding: 12px 14px; background: var(--side); border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; font: 13.5px/1.55 ui-monospace, Menlo, monospace; }
-.md code { font: 14px ui-monospace, Menlo, monospace; background: var(--code); padding: 1px 5px; border-radius: 5px; }
+.md pre { margin: 0; padding: 12px 14px; background: var(--side); border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; font: 0.85em/1.55 ui-monospace, Menlo, monospace; }
+.md code { font: 0.875em ui-monospace, Menlo, monospace; background: var(--code); padding: 1px 5px; border-radius: 5px; }
 .md pre code { background: none; padding: 0; font-size: inherit; }
 .md a { color: var(--link); text-decoration: none; }
 .md a:hover { text-decoration: underline; }
@@ -131,7 +134,7 @@ button.file:hover { border-color: var(--faint); }
 .composer-box { position: relative; max-width: 744px; margin: 0 auto; }
 .composer { border: 1px solid var(--line); border-radius: 20px; background: var(--card); box-shadow: var(--shadow); padding: 12px 12px 10px 16px; display: flex; flex-direction: column; gap: 8px; }
 .composer.drop { border-color: var(--link); box-shadow: 0 0 0 3px light-dark(rgba(37, 99, 201, 0.15), rgba(122, 167, 255, 0.2)); }
-.composer textarea { width: 100%; border: 0; outline: none; padding: 4px 0; resize: none; font-size: 16px; line-height: 1.5; background: transparent; max-height: 40vh; overflow-y: auto; }
+.composer textarea { width: 100%; border: 0; outline: none; padding: 4px 0; resize: none; font-family: var(--post-font); font-size: var(--post-size); line-height: 1.5; background: transparent; max-height: 40vh; overflow-y: auto; }
 .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .tool { height: 34px; min-width: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 14px; color: var(--muted); }
 .tool:hover { background: var(--hover); color: var(--ink); }
@@ -201,7 +204,10 @@ button.file:hover { border-color: var(--faint); }
 @media (prefers-reduced-motion: reduce) { .post.fresh { animation: none; } }
 
 /* ---- Settings window ---- */
-body.settings-body { background: var(--side); overflow: auto; }
+/* The window takes the page's height (FitContent), so nothing here may
+   claim a height of its own. */
+html.settings-page, html.settings-page body, html.settings-page #app { height: auto; }
+html.settings-page body { background: var(--side); overflow: visible; }
 .settings { padding: 22px 28px 28px; display: flex; flex-direction: column; gap: 26px; }
 .settings section { display: flex; flex-direction: column; gap: 12px; }
 .settings h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); }
@@ -236,3 +242,22 @@ body.settings-body { background: var(--side); overflow: auto; }
 .library-actions { display: flex; align-items: center; gap: 8px; }
 .library-actions .btn { min-height: 32px; padding: 0 14px; font-size: 13px; }
 .library-actions .btn:disabled { opacity: 0.55; }
+
+.fonts { display: flex; gap: 12px; }
+.font-choice { flex: 1; padding: 0; border: 0; background: none; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.font-sample { display: grid; place-items: center; width: 100%; height: 64px; border-radius: 10px; background: var(--card); box-shadow: 0 0 0 1px var(--line); font-size: 26px; color: var(--ink); transition: box-shadow 0.12s; }
+.font-choice:hover .font-sample { box-shadow: 0 0 0 1px var(--faint); }
+.font-choice[aria-checked="true"] .font-sample { box-shadow: 0 0 0 1px var(--side), 0 0 0 3.5px var(--link); }
+.font-choice[aria-checked="true"] .look-label { font-weight: 600; color: var(--ink); }
+
+.size-row { display: flex; align-items: center; gap: 10px; }
+.size-row input[type="range"] { flex: 1; accent-color: var(--link); }
+.size-a { color: var(--muted); line-height: 1; }
+.size-a.small { font-size: 12px; }
+.size-a.large { font-size: 20px; }
+.size-value { width: 40px; text-align: right; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.link-btn { padding: 0; border: 0; background: none; font-size: 13px; color: var(--link); }
+
+.text-preview { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
+.text-preview .md p { margin: 0; }
+.text-preview-meta { font-size: 13px; color: var(--faint); }

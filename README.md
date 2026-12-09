@@ -59,7 +59,7 @@ Tori is local-first: there is no account, no server and no sync service. By defa
 └── attachments/    images and files you added
 ```
 
-Settings (⌘,) can move this library to any folder, for example iCloud Drive to share it between Macs; choosing a folder that already holds a Tori library opens it instead. The same window switches between System, Light and Dark appearance. Settings are kept in `settings.json` in the folder above.
+Settings (⌘,) can move this library to any folder, for example iCloud Drive to share it between Macs; choosing a folder that already holds a Tori library opens it instead. The same window switches between System, Light and Dark appearance, and sets the font (System, Serif, Rounded or Mono) and text size of posts and the composer. Settings are kept in `settings.json` in the folder above.
 
 The development build (`bun run dev`) is named Tori Dev and keeps its own library in `~/Library/Application Support/Tori Dev/`, so trying things out never touches your real timeline.
 
