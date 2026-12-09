@@ -79,11 +79,11 @@ function parse(src: string): Block[] {
 }
 
 const INLINE =
-  /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\s][^*\n]*\*|\[[^\]\n]+\]\((?:https?:\/\/[^\s)]+|tori:\/\/post\/\d+)\)|https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"]|tori:\/\/post\/\d+)/g;
+  /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\s][^*\n]*\*|\[[^\]\n]+\]\((?:https?:\/\/[^\s)]+|tori:\/\/post\/p_[0-9a-zA-Z_-]+)\)|https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"]|tori:\/\/post\/p_[0-9a-zA-Z_-]+)/g;
 
 /** A link to a post opens its thread here; the page never navigates to it. */
-function postLink(href: string, label: ComponentChildren, onOpenPost?: (id: number) => void) {
-  const id = Number(href.slice("tori://post/".length));
+function postLink(href: string, label: ComponentChildren, onOpenPost?: (id: string) => void) {
+  const id = href.slice("tori://post/".length);
   if (!onOpenPost) return label;
   return (
     <a
@@ -100,7 +100,7 @@ function postLink(href: string, label: ComponentChildren, onOpenPost?: (id: numb
   );
 }
 
-function inlineOf(text: string, onOpenPost?: (id: number) => void): ComponentChildren[] {
+function inlineOf(text: string, onOpenPost?: (id: string) => void): ComponentChildren[] {
   const out: ComponentChildren[] = [];
   let last = 0;
   for (const m of text.matchAll(INLINE)) {
@@ -147,7 +147,7 @@ export function Markdown({
 }: {
   text: string;
   onToggle?: (line: number, done: boolean) => void;
-  onOpenPost?: (id: number) => void;
+  onOpenPost?: (id: string) => void;
 }) {
   const inline = (s: string) => inlineOf(s, onOpenPost);
   const blocks = parse(text);

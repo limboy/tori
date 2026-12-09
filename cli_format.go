@@ -57,7 +57,7 @@ func renderText(w io.Writer, v any) error {
 		}
 		return nil
 	case cliThread:
-		fmt.Fprintf(w, "Thread root: #%d\n", x.Root)
+		fmt.Fprintf(w, "Thread root: %s\n", x.Root)
 		for _, p := range x.Posts {
 			fmt.Fprintln(w)
 			renderTextPost(w, p)
@@ -88,7 +88,7 @@ func renderText(w io.Writer, v any) error {
 				}
 				tagPart = "  (" + strings.Join(names, ", ") + ")"
 			}
-			fmt.Fprintf(w, "%s #%d:%d %s%s\n", box, t.PostID, t.Line, t.Text, tagPart)
+			fmt.Fprintf(w, "%s %s:%d %s%s\n", box, t.PostID, t.Line, t.Text, tagPart)
 		}
 		if x.HasMore {
 			fmt.Fprintln(w, "(more tasks matched; pass a higher --limit)")
@@ -117,8 +117,8 @@ func renderText(w io.Writer, v any) error {
 		return nil
 	case cliAttachment:
 		fmt.Fprintf(w, "%s  %s  %s (%s, %s)\n", x.ID, x.Kind, x.Name, x.Mime, formatBytes(x.Size))
-		if x.PostID > 0 {
-			fmt.Fprintf(w, "Post: #%d\n", x.PostID)
+		if x.PostID != "" {
+			fmt.Fprintf(w, "Post: %s\n", x.PostID)
 		}
 		if x.Path != "" {
 			fmt.Fprintf(w, "Path: %s\n", x.Path)
@@ -150,19 +150,19 @@ func renderText(w io.Writer, v any) error {
 }
 
 func renderTextPost(w io.Writer, p cliPost) {
-	header := fmt.Sprintf("#%d · %s", p.ID, p.CreatedAt)
+	header := fmt.Sprintf("%s · %s", p.ID, p.CreatedAt)
 	if p.Deleted {
 		header += " [TRASH]"
 	}
-	if p.ReplyTo > 0 {
-		header += fmt.Sprintf(" · reply to #%d", p.ReplyTo)
-	} else if p.ReplyTo == -1 {
+	if p.ReplyTo == deletedRef {
 		header += " · reply to deleted post"
+	} else if p.ReplyTo != "" {
+		header += fmt.Sprintf(" · reply to %s", p.ReplyTo)
 	}
-	if p.RepostOf > 0 {
-		header += fmt.Sprintf(" · repost of #%d", p.RepostOf)
-	} else if p.RepostOf == -1 {
+	if p.RepostOf == deletedRef {
 		header += " · repost of deleted post"
+	} else if p.RepostOf != "" {
+		header += fmt.Sprintf(" · repost of %s", p.RepostOf)
 	}
 	if len(p.Tags) > 0 {
 		tags := make([]string, len(p.Tags))
@@ -187,7 +187,7 @@ func renderTextPost(w io.Writer, p cliPost) {
 		if refBody == "" && len(p.Ref.Attachments) > 0 {
 			refBody = fmt.Sprintf("[%d attachment(s)]", len(p.Ref.Attachments))
 		}
-		fmt.Fprintf(w, "  > #%d: %s\n", p.Ref.ID, refBody)
+		fmt.Fprintf(w, "  > %s: %s\n", p.Ref.ID, refBody)
 	}
 	for _, a := range p.Attachments {
 		loc := a.Path

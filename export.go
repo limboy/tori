@@ -19,15 +19,15 @@ type exportFile struct {
 }
 
 type exportedPost struct {
-	ID          int64                `json:"id"`
+	ID          string               `json:"id"`
 	Body        string               `json:"body"`
 	CreatedAt   time.Time            `json:"createdAt"`
 	Tags        []string             `json:"tags"`
 	Attachments []exportedAttachment `json:"attachments,omitempty"`
 	// ReplyTo and RepostOf are the IDs of the posts this one replies to or
-	// retweets; -1 for one that was removed for good.
-	ReplyTo  int64 `json:"replyTo,omitempty"`
-	RepostOf int64 `json:"repostOf,omitempty"`
+	// retweets; "deleted" for one that was removed for good.
+	ReplyTo  string `json:"replyTo,omitempty"`
+	RepostOf string `json:"repostOf,omitempty"`
 }
 
 type exportedAttachment struct {
@@ -63,7 +63,7 @@ func (s *Store) writeExport(path string) error {
 	for _, t := range tags {
 		names[t.ID] = t.Name
 	}
-	posts, err := scanPosts(s.db.Query(`SELECT ` + postCols + ` FROM posts p WHERE p.deleted_at IS NULL ORDER BY p.created_at, p.id`))
+	posts, err := scanPosts(s.db.Query(`SELECT ` + postCols + ` FROM posts p WHERE p.deleted_at IS NULL AND p.purged_at IS NULL ORDER BY p.created_at, p.id`))
 	if err != nil {
 		return err
 	}

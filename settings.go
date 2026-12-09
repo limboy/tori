@@ -137,7 +137,7 @@ func isLibrary(dir string) bool {
 func (s *Store) adopt(o *Store) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.db, s.dir, s.files = o.db, o.dir, o.files
+	s.db, s.dir, s.files, s.deviceID = o.db, o.dir, o.files, o.deviceID
 }
 
 // Dir returns the library's directory.
@@ -160,7 +160,7 @@ func (s *Store) relocate(dir string, move bool) error {
 	s.db.Close()
 	reopen := func(cause error) error {
 		if o, err := OpenStore(from); err == nil {
-			s.db, s.files = o.db, o.files
+			s.db, s.files, s.deviceID = o.db, o.files, o.deviceID
 		} else {
 			cause = fmt.Errorf("%w; reopening the library in %s also failed: %v", cause, from, err)
 		}
@@ -185,7 +185,7 @@ func (s *Store) relocate(dir string, move bool) error {
 		// Leftovers are harmless; the next start tries again.
 		fmt.Fprintln(os.Stderr, "cleanup:", err)
 	}
-	s.db, s.dir, s.files = o.db, o.dir, o.files
+	s.db, s.dir, s.files, s.deviceID = o.db, o.dir, o.files, o.deviceID
 	return nil
 }
 
@@ -305,8 +305,8 @@ func (st *Settings) Get() (SettingsInfo, error) {
 		IsDefault: filepath.Clean(st.s.dir) == filepath.Clean(st.appDir),
 	}
 	err := st.s.db.QueryRow(`SELECT
-		(SELECT COUNT(*) FROM posts WHERE deleted_at IS NULL),
-		(SELECT COUNT(*) FROM attachments a JOIN posts p ON p.id = a.post_id WHERE p.deleted_at IS NULL)`).
+		(SELECT COUNT(*) FROM posts WHERE deleted_at IS NULL AND purged_at IS NULL),
+		(SELECT COUNT(*) FROM attachments a JOIN posts p ON p.id = a.post_id WHERE a.deleted_at IS NULL AND p.deleted_at IS NULL AND p.purged_at IS NULL)`).
 		Scan(&info.Posts, &info.Attachments)
 	if err != nil {
 		return info, err

@@ -33,7 +33,7 @@ Write a line, press Enter, and it's saved. Tags keep it findable later. Everythi
 
 - Search across posts and attachment names.
 - Deleted posts go to the Trash for 30 days. Restore them from there, or delete them forever.
-- Copy a post's link (`tori://post/42`) from its hover menu. Paste it into another post, or into any app, and clicking it opens that post's thread in Tori.
+- Copy a post's link (`tori://post/p_...`) from its hover menu. Paste it into another post, or into any app, and clicking it opens that post's thread in Tori.
 - File → Export (⌘E) saves everything as JSON, with a folder of your attachments.
 
 | A tag view, in dark mode | Tagging while you type |
@@ -104,7 +104,7 @@ tori schema                                        # full JSON spec of commands,
 tori info                                          # library location, counts, tags, and look settings
 tori post list --limit 10                          # recent posts with resolved tags, tasks, and file paths
 tori post create "Captured an idea" --tag Ideas    # create a post (use --body or --stdin for '-' lists)
-tori post update 42 --add-tag Decisions            # patch body, tags, or attachments on an existing post
+tori post update p_... --add-tag Decisions          # patch body, tags, or attachments on an existing post
 tori task list                                     # open checklist items across posts
 tori search "architecture" --tag Ideas             # search posts and attachment names
 tori tag list                                      # list all tags with IDs, icons, colors, and counts

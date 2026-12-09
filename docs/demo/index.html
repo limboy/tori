@@ -48,7 +48,7 @@
   const img = (id, name) => ({ id, kind: "image", name, mime: "image/svg+xml", size: 48000, url: `/docs/demo/${name}` });
 
   let nid = 1;
-  const post = (createdAt, body, tagIds, attachments = [], replyTo = 0, repostOf = 0) => ({ id: nid++, createdAt, body, tags: tagIds, attachments, replyTo, repostOf });
+  const post = (createdAt, body, tagIds, attachments = [], replyTo = "", repostOf = "") => ({ id: "p_demo" + String(nid++).padStart(2, "0"), createdAt, body, tags: tagIds, attachments, replyTo, repostOf });
   let posts = [
     post(at(4, 9, 12), "> The best way to have a good idea is to have lots of ideas.\n\nLinus Pauling. Copying this into every notebook I own.", ["reading", "ideas"]),
     post(at(4, 18, 40), "Seed order arrived: three kinds of strawberries, sugar snap peas, and far too many sunflowers.", ["garden"]),
@@ -69,7 +69,7 @@
   posts.unshift({ ...post(at(5, 22, 15), "Draft of a rant about seed catalogues. Nobody needs to read this.", ["garden"]), deleted: true });
 
   const live = () => posts.filter((p) => !p.deleted);
-  const plain = (p) => p.repostOf > 0 && !p.body && !p.attachments.length;
+  const plain = (p) => p.repostOf !== "" && p.repostOf !== "deleted" && !p.body && !p.attachments.length;
   const own = ({ deleted, ...p }) => ({ ...p, replies: live().filter((x) => x.replyTo === p.id).length, quotes: live().filter((x) => x.repostOf === p.id && !plain(x)).length });
   // A post as Posts.List returns it: with the post it replies to or retweets.
   const shown = (p) => {
@@ -83,7 +83,7 @@
   };
   const threadOf = (id) => {
     let root = id;
-    for (let p; (p = posts.find((x) => x.id === root)) && p.replyTo > 0; ) root = p.replyTo;
+    for (let p; (p = posts.find((x) => x.id === root)) && p.replyTo !== "" && p.replyTo !== "deleted"; ) root = p.replyTo;
     const ids = new Set([root]);
     for (let grew = true; grew; ) {
       grew = false;
@@ -98,8 +98,8 @@
   const purge = (gone) => {
     posts = posts.filter((p) => !gone.includes(p));
     for (const p of posts) {
-      if (p.replyTo > 0 && !posts.some((x) => x.id === p.replyTo)) p.replyTo = -1;
-      if (p.repostOf > 0 && !posts.some((x) => x.id === p.repostOf)) p.repostOf = -1;
+      if (p.replyTo !== "" && p.replyTo !== "deleted" && !posts.some((x) => x.id === p.replyTo)) p.replyTo = "deleted";
+      if (p.repostOf !== "" && p.repostOf !== "deleted" && !posts.some((x) => x.id === p.repostOf)) p.repostOf = "deleted";
     }
     emit("posts");
     return true;
@@ -116,7 +116,7 @@
       let ps = (q.view === "trash" ? trashed() : live()).slice().reverse();
       let root;
       if (q.view === "untagged") ps = ps.filter((p) => !p.tags.length);
-      else if (q.view?.startsWith("thread:")) { const ids = threadOf(Number(q.view.slice(7))); ps = ps.filter((p) => ids.has(p.id)); root = [...ids][0]; }
+      else if (q.view?.startsWith("thread:")) { const ids = threadOf(q.view.slice(7)); ps = ps.filter((p) => ids.has(p.id)); root = [...ids][0]; }
       else if (q.view && q.view !== "all" && q.view !== "trash") ps = ps.filter((p) => p.tags.includes(q.view));
       if (q.search) ps = ps.filter((p) => p.body.toLowerCase().includes(q.search.toLowerCase()));
       if (q.from) ps = ps.filter((p) => p.createdAt >= q.from);
@@ -138,7 +138,7 @@
       return out;
     },
     "Posts.Create": (i) => {
-      const p = post(Date.now(), i.body.trim(), i.tags, [], i.replyTo > 0 ? target(i.replyTo) : 0, i.repostOf > 0 ? target(i.repostOf) : 0);
+      const p = post(Date.now(), i.body.trim(), i.tags, [], i.replyTo ? target(i.replyTo) : "", i.repostOf ? target(i.repostOf) : "");
       posts.push(p);
       emit("posts");
       return shown(p);
@@ -163,7 +163,7 @@
     },
     "Posts.DeleteForever": (id) => confirm("Delete this post forever?") && purge(posts.filter((p) => p.deleted && (p.id === id || (p.repostOf === id && plain(p))))),
     "Posts.EmptyTrash": () => trashed().length > 0 && confirm("Empty the trash?") && purge(posts.filter((p) => p.deleted)),
-    "Links.Take": () => 0,
+    "Links.Take": () => "",
     "Files.AddText": (text) => ({ id: "a" + nid++, kind: "text", name: "Pasted text", mime: "text/plain", size: text.length, text }),
     "Files.Discard": () => {},
     "Files.SetSize": () => {},

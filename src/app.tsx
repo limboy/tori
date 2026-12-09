@@ -48,7 +48,7 @@ const TRASH_ICON = "M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4";
 const RESTORE_ICON = "M3 8a5 5 0 1 0 1.5-3.6M3 2.5v2.5h2.5";
 const LINK_ICON = "M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2.2-2.2a2.6 2.6 0 0 0-3.7-3.7l-.9.9M9.2 6.8a2.6 2.6 0 0 0-3.7 0L3.3 9a2.6 2.6 0 0 0 3.7 3.7l.9-.9";
 /** A post's link, to paste in another post or another app. */
-const postURL = (id: number) => `tori://post/${id}`;
+const postURL = (id: string) => `tori://post/${id}`;
 
 function SidebarIcon() {
   return (
@@ -84,7 +84,7 @@ export function App() {
   const [posts, setPosts] = useState<Post[]>([]);
   const [hasMore, setHasMore] = useState(false);
   // The post that started the thread on screen, which may itself be a quote.
-  const [root, setRoot] = useState(0);
+  const [root, setRoot] = useState("");
   const [loaded, setLoaded] = useState(false);
   // The view the posts on screen were loaded for; a new view's come a beat later.
   const [shownView, setShownView] = useState("");
@@ -94,12 +94,12 @@ export function App() {
   const [menu, setMenu] = useState<{ tag: Tag; x: number; y: number } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   // The post whose edit form shows in its place.
-  const [editing, setEditing] = useState<number | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   const [lightbox, setLightbox] = useState<string | null>(null);
   const [openText, setOpenText] = useState<Set<string>>(new Set());
   const [badVideos, setBadVideos] = useState<Set<string>>(new Set());
-  const [fresh, setFresh] = useState<number | null>(null);
+  const [fresh, setFresh] = useState<string | null>(null);
   // The post the composer replies to or retweets.
   const [context, setContext] = useState<Context | null>(null);
   // Where a thread's back button goes.
@@ -115,7 +115,7 @@ export function App() {
   const toBottom = useRef(true);
   const restore = useRef<number | null>(null);
   // The post a thread was opened from, to scroll to once it loads.
-  const focusOn = useRef<number | null>(null);
+  const focusOn = useRef<string | null>(null);
   const seq = useRef(0);
   const loadingOlder = useRef(false);
   const postsRef = useRef(posts);
@@ -146,11 +146,11 @@ export function App() {
   const loadFeed = useCallback(
     async (keep = 0) => {
       const my = ++seq.current;
-      const page = await Posts.list({ view, search: query, from, to, beforeTime: 0, beforeID: 0, limit: Math.max(PAGE, keep) });
+      const page = await Posts.list({ view, search: query, from, to, beforeTime: 0, beforeID: "", limit: Math.max(PAGE, keep) });
       if (my !== seq.current) return;
       setPosts(page.posts.slice().reverse());
       setHasMore(page.hasMore);
-      setRoot(page.root ?? 0);
+      setRoot(page.root ?? "");
       setLoaded(true);
       setShownView(view);
     },
@@ -283,7 +283,7 @@ export function App() {
   };
 
   // A thread: the post that started it and every reply under it.
-  const openThread = (id: number) => {
+  const openThread = (id: string) => {
     if (!thread) setBack(view);
     focusOn.current = id;
     setContext(null);
@@ -410,7 +410,7 @@ export function App() {
   const conversation = thread ? posts.filter((p) => !p.repostOf || p.id === root) : posts;
   // Quotes sit under the post they quote, as replies do: each quoted post,
   // then its quotes. Those whose post is gone come last, with their card.
-  const underQuoted = new Set<number>();
+  const underQuoted = new Set<string>();
   const quoteList: Post[] = [];
   if (shownPart === "quotes") {
     for (const p of conversation) {

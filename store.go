@@ -1,9 +1,7 @@
 package main
 
 import (
-	"crypto/rand"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -18,15 +16,16 @@ import (
 
 // Store is Tori's local database, its library: a SQLite file and a folder
 // of attachments in one directory, the app's user data directory unless
-// Settings moved it. Nothing leaves the machine.
+// Settings moved it.
 //
 // Every call holds mu for reading while it uses db or files, and moving the
 // library holds it for writing while it swaps them.
 type Store struct {
-	mu    sync.RWMutex
-	db    *sql.DB
-	dir   string // the library
-	files string // its attachments folder
+	mu       sync.RWMutex
+	db       *sql.DB
+	dir      string // the library
+	files    string // its attachments folder
+	deviceID string
 }
 
 // read locks the store for a call and returns the unlock, for
@@ -36,68 +35,96 @@ func (s *Store) read() func() {
 	return s.mu.RUnlock
 }
 
-const schemaVersion = 3
+const schemaVersion = 4
 
 const schema = `
+CREATE TABLE IF NOT EXISTS sync_meta (
+	key   TEXT PRIMARY KEY,
+	value TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS tags (
 	id         TEXT PRIMARY KEY,
 	name       TEXT NOT NULL,
 	icon       TEXT NOT NULL,
 	color      TEXT NOT NULL,
-	position   INTEGER NOT NULL,
-	created_at INTEGER NOT NULL
+	position   TEXT NOT NULL,
+	created_at INTEGER NOT NULL,
+	updated_at INTEGER NOT NULL,
+	deleted_at INTEGER,
+	hlc        TEXT NOT NULL DEFAULT '',
+	sync_state INTEGER NOT NULL DEFAULT 1
 );
-CREATE UNIQUE INDEX IF NOT EXISTS tags_name ON tags(name COLLATE NOCASE);
+CREATE UNIQUE INDEX IF NOT EXISTS tags_name ON tags(name COLLATE NOCASE) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS tags_dirty ON tags(sync_state) WHERE sync_state != 0;
 
 CREATE TABLE IF NOT EXISTS posts (
-	id         INTEGER PRIMARY KEY,
+	id         TEXT PRIMARY KEY,
 	body       TEXT NOT NULL,
 	created_at INTEGER NOT NULL,
 	updated_at INTEGER NOT NULL,
 	deleted_at INTEGER,
-	reply_to   INTEGER,
-	repost_of  INTEGER
+	purged_at  INTEGER,
+	reply_to   TEXT,
+	repost_of  TEXT,
+	hlc        TEXT NOT NULL DEFAULT '',
+	sync_state INTEGER NOT NULL DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS posts_created ON posts(created_at, id);
+CREATE INDEX IF NOT EXISTS posts_reply_to ON posts(reply_to) WHERE reply_to IS NOT NULL;
+CREATE INDEX IF NOT EXISTS posts_repost_of ON posts(repost_of) WHERE repost_of IS NOT NULL;
+CREATE INDEX IF NOT EXISTS posts_dirty ON posts(sync_state) WHERE sync_state != 0;
 
 CREATE TABLE IF NOT EXISTS post_tags (
-	post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
-	tag_id  TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+	post_id    TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+	tag_id     TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+	updated_at INTEGER NOT NULL,
+	deleted_at INTEGER,
+	hlc        TEXT NOT NULL DEFAULT '',
+	sync_state INTEGER NOT NULL DEFAULT 1,
 	PRIMARY KEY (post_id, tag_id)
 );
-CREATE INDEX IF NOT EXISTS post_tags_tag ON post_tags(tag_id);
+CREATE INDEX IF NOT EXISTS post_tags_tag ON post_tags(tag_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS post_tags_dirty ON post_tags(sync_state) WHERE sync_state != 0;
 
 CREATE TABLE IF NOT EXISTS attachments (
 	id         TEXT PRIMARY KEY,
-	post_id    INTEGER REFERENCES posts(id) ON DELETE CASCADE,
+	post_id    TEXT REFERENCES posts(id) ON DELETE CASCADE,
 	kind       TEXT NOT NULL,
 	name       TEXT NOT NULL,
 	mime       TEXT NOT NULL,
 	size       INTEGER NOT NULL,
 	file       TEXT NOT NULL DEFAULT '',
+	sha256     TEXT NOT NULL DEFAULT '',
 	text       TEXT NOT NULL DEFAULT '',
+	width      INTEGER NOT NULL DEFAULT 0,
+	height     INTEGER NOT NULL DEFAULT 0,
 	position   INTEGER NOT NULL DEFAULT 0,
-	created_at INTEGER NOT NULL
+	blob_state TEXT NOT NULL DEFAULT '',
+	created_at INTEGER NOT NULL,
+	updated_at INTEGER NOT NULL,
+	deleted_at INTEGER,
+	hlc        TEXT NOT NULL DEFAULT '',
+	sync_state INTEGER NOT NULL DEFAULT 1
 );
-CREATE INDEX IF NOT EXISTS attachments_post ON attachments(post_id);
+CREATE INDEX IF NOT EXISTS attachments_post ON attachments(post_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS attachments_dirty ON attachments(sync_state) WHERE sync_state != 0;
 `
 
-// reply_to and repost_of name the post a post replies to or retweets. They
-// have no foreign key: when that post is removed for good, Cleanup sets
-// them to -1, so the reply or quote shows it is gone rather than turning
-// into a post of its own, and a reused id can't adopt it.
-const schemaV2 = `
-CREATE INDEX IF NOT EXISTS posts_reply_to ON posts(reply_to) WHERE reply_to IS NOT NULL;
-CREATE INDEX IF NOT EXISTS posts_repost_of ON posts(repost_of) WHERE repost_of IS NOT NULL;
-`
+type starterTag struct {
+	ID       string
+	Position string
+	TagInput
+}
 
 // starterTags are created the first time Tori opens, so the sidebar shows
-// what tags are for. They can be renamed or deleted like any other.
-var starterTags = []TagInput{
-	{Name: "Ideas", Icon: "💡", Color: "#7d5bd0"},
-	{Name: "Reading", Icon: "📖", Color: "#5f7fa8"},
-	{Name: "Questions", Icon: "⁉️", Color: "#3f9b5c"},
-	{Name: "Decisions", Icon: "🧭", Color: "#c4473a"},
+// what tags are for. They use deterministic IDs and positions so multiple
+// devices converge cleanly, and can be renamed or deleted like any other.
+var starterTags = []starterTag{
+	{ID: "t_starter_ideas", Position: "a", TagInput: TagInput{Name: "Ideas", Icon: "💡", Color: "#7d5bd0"}},
+	{ID: "t_starter_reading", Position: "b", TagInput: TagInput{Name: "Reading", Icon: "📖", Color: "#5f7fa8"}},
+	{ID: "t_starter_questions", Position: "c", TagInput: TagInput{Name: "Questions", Icon: "⁉️", Color: "#3f9b5c"}},
+	{ID: "t_starter_decisions", Position: "d", TagInput: TagInput{Name: "Decisions", Icon: "🧭", Color: "#c4473a"}},
 }
 
 // OpenStore opens (or creates) the database in dir.
@@ -126,45 +153,51 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
 		return err
 	}
-	if v >= schemaVersion {
+	if v == schemaVersion {
+		var dev string
+		err := s.db.QueryRow(`SELECT value FROM sync_meta WHERE key = 'device_id'`).Scan(&dev)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && dev == "") {
+			dev = newDeviceID()
+			if _, err := s.db.Exec(`INSERT OR REPLACE INTO sync_meta (key, value) VALUES ('device_id', ?)`, dev); err != nil {
+				return err
+			}
+		} else if err != nil {
+			return err
+		}
+		s.deviceID = dev
 		return nil
 	}
+	if v > 0 {
+		return fmt.Errorf("incompatible database schema v%d (expected v%d); remove tori.db to recreate", v, schemaVersion)
+	}
+
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if v == 1 {
-		// Version 1 posts had no replies or retweets.
-		for _, col := range []string{"reply_to", "repost_of"} {
-			if _, err := tx.Exec(`ALTER TABLE posts ADD COLUMN ` + col + ` INTEGER`); err != nil {
-				return err
-			}
-		}
-	}
-	if _, err := tx.Exec(schema + schemaV2); err != nil {
+	if _, err := tx.Exec(schema); err != nil {
 		return err
 	}
-	// Version 3 keeps the frame size of videos, to lay them out before
-	// they load.
-	for _, col := range []string{"width", "height"} {
-		if _, err := tx.Exec(`ALTER TABLE attachments ADD COLUMN ` + col + ` INTEGER NOT NULL DEFAULT 0`); err != nil {
-			return err
-		}
+	deviceID := newDeviceID()
+	if _, err := tx.Exec(`INSERT INTO sync_meta (key, value) VALUES ('device_id', ?)`, deviceID); err != nil {
+		return err
 	}
-	if v == 0 {
-		now := nowMs()
-		for i, t := range starterTags {
-			if _, err := tx.Exec(`INSERT INTO tags (id, name, icon, color, position, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-				newID("t"), t.Name, t.Icon, t.Color, i, now); err != nil {
-				return err
-			}
+	now := nowMs()
+	for _, t := range starterTags {
+		if _, err := tx.Exec(`INSERT INTO tags (id, name, icon, color, position, created_at, updated_at, hlc, sync_state) VALUES (?, ?, ?, ?, ?, ?, 0, ?, 1)`,
+			t.ID, t.Name, t.Icon, t.Color, t.Position, now, starterHLC); err != nil {
+			return err
 		}
 	}
 	if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.deviceID = deviceID
+	return nil
 }
 
 // trashDays is how long the trash keeps a deleted post.
@@ -176,43 +209,167 @@ const trashDays = 30
 func (s *Store) Cleanup() error {
 	cutoff := nowMs() - int64(trashDays*24*time.Hour/time.Millisecond)
 	dayAgo := nowMs() - int64(24*time.Hour/time.Millisecond)
-	if err := s.purge(`deleted_at IS NOT NULL AND deleted_at < ?`, cutoff); err != nil {
+	if err := s.purge(`deleted_at IS NOT NULL AND purged_at IS NULL AND deleted_at < ?`, cutoff); err != nil {
 		return err
 	}
-	files, err := scanFiles(s.db.Query(`SELECT file FROM attachments WHERE file != '' AND post_id IS NULL AND created_at < ?`, dayAgo))
+
+	rows, err := s.db.Query(`SELECT id, file, hlc FROM attachments WHERE post_id IS NULL AND deleted_at IS NULL AND created_at < ?`, dayAgo)
 	if err != nil {
 		return err
 	}
-	if _, err := s.db.Exec(`DELETE FROM attachments WHERE post_id IS NULL AND created_at < ?`, dayAgo); err != nil {
+	var hardIDs, tombIDs, files []string
+	for rows.Next() {
+		var id, file, hlc string
+		if err := rows.Scan(&id, &file, &hlc); err != nil {
+			rows.Close()
+			return err
+		}
+		if file != "" {
+			files = append(files, file)
+		}
+		if hlc == "" {
+			hardIDs = append(hardIDs, id)
+		} else {
+			tombIDs = append(tombIDs, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+
+	if len(hardIDs) == 0 && len(tombIDs) == 0 {
+		return nil
+	}
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	for i := 0; i < len(hardIDs); i += 500 {
+		chunk := hardIDs[i:min(i+500, len(hardIDs))]
+		args := make([]any, len(chunk))
+		for j, id := range chunk {
+			args[j] = id
+		}
+		if _, err := tx.Exec(`DELETE FROM attachments WHERE id IN (`+placeholders(len(args))+`)`, args...); err != nil {
+			return err
+		}
+	}
+
+	if len(tombIDs) > 0 {
+		now := nowMs()
+		hlc, err := nextHLC(tx, s.deviceID, now)
+		if err != nil {
+			return err
+		}
+		for i := 0; i < len(tombIDs); i += 500 {
+			chunk := tombIDs[i:min(i+500, len(tombIDs))]
+			args := make([]any, 0, 3+len(chunk))
+			args = append(args, now, now, hlc)
+			for _, id := range chunk {
+				args = append(args, id)
+			}
+			if _, err := tx.Exec(`UPDATE attachments SET deleted_at = ?, file = '', text = '', blob_state = '', updated_at = ?, hlc = ?, sync_state = 1 WHERE id IN (`+placeholders(len(chunk))+`)`, args...); err != nil {
+				return err
+			}
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
 		return err
 	}
 	s.removeFiles(files)
 	return nil
 }
 
-// purge removes for good the posts that cond, on posts, selects, with
-// their tags, attachments and files. Replies to and quotes of them keep a
-// mark that they had one.
+// purge removes for good the posts that cond, on posts, selects, tombstoning
+// them, their post_tags, attachments and files. Replies to and quotes of them
+// keep a mark that they had one.
 func (s *Store) purge(cond string, args ...any) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	files, err := scanFiles(tx.Query(`SELECT file FROM attachments WHERE file != '' AND
-		post_id IN (SELECT id FROM posts WHERE `+cond+`)`, args...))
+
+	rows, err := tx.Query(`SELECT id FROM posts WHERE purged_at IS NULL AND (`+cond+`)`, args...)
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`DELETE FROM posts WHERE `+cond, args...); err != nil {
-		return err
-	}
-	for _, col := range []string{"reply_to", "repost_of"} {
-		if _, err := tx.Exec(`UPDATE posts SET ` + col + ` = -1 WHERE ` + col + ` > 0 AND
-			NOT EXISTS (SELECT 1 FROM posts o WHERE o.id = posts.` + col + `)`); err != nil {
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
 			return err
 		}
+		ids = append(ids, id)
 	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+
+	if len(ids) == 0 {
+		return nil
+	}
+
+	var files []string
+	for i := 0; i < len(ids); i += 500 {
+		chunk := ids[i:min(i+500, len(ids))]
+		idArgs := make([]any, len(chunk))
+		for j, id := range chunk {
+			idArgs[j] = id
+		}
+		f, err := scanFiles(tx.Query(`SELECT file FROM attachments WHERE file != '' AND deleted_at IS NULL AND post_id IN (`+placeholders(len(idArgs))+`)`, idArgs...))
+		if err != nil {
+			return err
+		}
+		files = append(files, f...)
+	}
+
+	now := nowMs()
+	hlc, err := nextHLC(tx, s.deviceID, now)
+	if err != nil {
+		return err
+	}
+
+	for i := 0; i < len(ids); i += 500 {
+		chunk := ids[i:min(i+500, len(ids))]
+		in := placeholders(len(chunk))
+
+		postArgs := make([]any, 0, 3+len(chunk))
+		postArgs = append(postArgs, now, now, hlc)
+		for _, id := range chunk {
+			postArgs = append(postArgs, id)
+		}
+		if _, err := tx.Exec(`UPDATE posts SET body = '', purged_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id IN (`+in+`)`, postArgs...); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE post_tags SET deleted_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE deleted_at IS NULL AND post_id IN (`+in+`)`, postArgs...); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE attachments SET post_id = NULL, file = '', text = '', blob_state = '', deleted_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE deleted_at IS NULL AND post_id IN (`+in+`)`, postArgs...); err != nil {
+			return err
+		}
+
+		refArgs := make([]any, 0, 3+len(chunk))
+		refArgs = append(refArgs, deletedRef, now, hlc)
+		for _, id := range chunk {
+			refArgs = append(refArgs, id)
+		}
+		for _, col := range []string{"reply_to", "repost_of"} {
+			if _, err := tx.Exec(`UPDATE posts SET `+col+` = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE purged_at IS NULL AND `+col+` IN (`+in+`)`, refArgs...); err != nil {
+				return err
+			}
+		}
+	}
+
 	if err := tx.Commit(); err != nil {
 		return err
 	}
@@ -258,12 +415,6 @@ func (s *Store) dataVersion() (int64, error) {
 }
 
 func nowMs() int64 { return time.Now().UnixMilli() }
-
-func newID(prefix string) string {
-	b := make([]byte, 8)
-	rand.Read(b)
-	return prefix + "_" + hex.EncodeToString(b)
-}
 
 // attachmentURL is where pages load an attachment's file: the tori scheme,
 // which WebView2 serves at http://tori.localhost/ on Windows.

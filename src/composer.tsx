@@ -158,7 +158,7 @@ export function Composer(props: {
   const busy = files.some((f) => !f.att && !f.error);
   const ready = files.filter((f) => f.att);
   // A retweet may say nothing: it brings the post back to the top.
-  const retweet = editing ? !!editing.repostOf : context?.kind === "retweet";
+  const retweet = editing ? !!editing.repostOf && editing.repostOf !== "deleted" : context?.kind === "retweet";
   const empty = !draft.trim() && ready.length === 0 && !retweet;
   const over = draft.length > MAX;
 
@@ -251,8 +251,8 @@ export function Composer(props: {
     body: draft,
     tags: chosen,
     attachments: ready.map((f) => f.att!.id),
-    replyTo: !editing && context?.kind === "reply" ? context.post.id : 0,
-    repostOf: !editing && context?.kind === "retweet" ? context.post.id : 0,
+    replyTo: !editing && context?.kind === "reply" ? context.post.id : "",
+    repostOf: !editing && context?.kind === "retweet" ? context.post.id : "",
   };
     try {
       if (editing) {
@@ -427,7 +427,7 @@ export function Composer(props: {
           rows={1}
           placeholder={
             editing
-              ? editing.repostOf
+              ? editing.repostOf && editing.repostOf !== "deleted"
                 ? "Add a comment, or leave it empty for a plain retweet"
                 : "Write something, or keep an attachment"
               : context?.kind === "reply"

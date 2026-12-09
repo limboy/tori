@@ -2,14 +2,15 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"mime"
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -62,7 +63,7 @@ type Attachment struct {
 
 // Post is one post of the feed.
 type Post struct {
-	ID int64 `json:"id"`
+	ID string `json:"id"`
 	// Body is the post's text, in light Markdown.
 	Body string `json:"body"`
 	// CreatedAt is in milliseconds since the Unix epoch.
@@ -70,9 +71,9 @@ type Post struct {
 	Tags        []string     `json:"tags"`
 	Attachments []Attachment `json:"attachments"`
 	// ReplyTo is the post this one replies to, and RepostOf the post it
-	// retweets: 0 for none, -1 for one that was removed for good.
-	ReplyTo  int64 `json:"replyTo"`
-	RepostOf int64 `json:"repostOf"`
+	// retweets: "" for none, "deleted" for one that was removed for good.
+	ReplyTo  string `json:"replyTo"`
+	RepostOf string `json:"repostOf"`
 	// Ref is the post ReplyTo or RepostOf names, to show with this one. It
 	// is missing when that post was deleted.
 	Ref *Post `json:"ref,omitempty"`
@@ -90,8 +91,8 @@ type NewPost struct {
 	Body        string   `json:"body"`
 	Tags        []string `json:"tags"`
 	Attachments []string `json:"attachments"`
-	ReplyTo     int64    `json:"replyTo"`
-	RepostOf    int64    `json:"repostOf"`
+	ReplyTo     string   `json:"replyTo"`
+	RepostOf    string   `json:"repostOf"`
 }
 
 // Query selects a page of the feed.
@@ -106,10 +107,10 @@ type Query struct {
 	From int64 `json:"from"`
 	To   int64 `json:"to"`
 	// BeforeTime and BeforeID, from the oldest post of the previous page,
-	// ask for older posts; zero asks for the newest.
-	BeforeTime int64 `json:"beforeTime"`
-	BeforeID   int64 `json:"beforeID"`
-	Limit      int   `json:"limit"`
+	// ask for older posts; zero/empty asks for the newest.
+	BeforeTime int64  `json:"beforeTime"`
+	BeforeID   string `json:"beforeID"`
+	Limit      int    `json:"limit"`
 }
 
 // FeedPage is a page of the feed, newest first.
@@ -118,7 +119,7 @@ type FeedPage struct {
 	HasMore bool   `json:"hasMore"`
 	// Root is the post that started a thread, for a thread's view: the
 	// conversation is it and the replies under it, the rest quote them.
-	Root int64 `json:"root,omitempty"`
+	Root string `json:"root,omitempty"`
 }
 
 // Counts are the numbers beside All posts, Untagged and Trash.
@@ -157,8 +158,8 @@ func (s *Store) tags() ([]Tag, error) {
 	rows, err := s.db.Query(`
 		SELECT t.id, t.name, t.icon, t.color,
 			(SELECT COUNT(*) FROM post_tags pt JOIN posts p ON p.id = pt.post_id
-			 WHERE pt.tag_id = t.id AND p.deleted_at IS NULL)
-		FROM tags t ORDER BY t.position, t.created_at`)
+			 WHERE pt.tag_id = t.id AND pt.deleted_at IS NULL AND p.deleted_at IS NULL AND p.purged_at IS NULL)
+		FROM tags t WHERE t.deleted_at IS NULL ORDER BY t.position, t.created_at, t.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -206,14 +207,36 @@ func (t *Tags) Create(in TagInput) (Tag, error) {
 	if err != nil {
 		return Tag{}, err
 	}
-	g := Tag{ID: newID("t"), Name: in.Name, Icon: in.Icon, Color: in.Color}
-	_, err = t.s.db.Exec(`INSERT INTO tags (id, name, icon, color, position, created_at)
-		VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(position), -1) + 1 FROM tags), ?)`,
-		g.ID, g.Name, g.Icon, g.Color, nowMs())
+	tx, err := t.s.db.Begin()
+	if err != nil {
+		return Tag{}, err
+	}
+	defer tx.Rollback()
+
+	var maxPos string
+	if err := tx.QueryRow(`SELECT COALESCE(MAX(position), '') FROM tags WHERE deleted_at IS NULL`).Scan(&maxPos); err != nil {
+		return Tag{}, err
+	}
+	pos, err := posKeyBetween(maxPos, "")
+	if err != nil {
+		return Tag{}, err
+	}
+	now := nowMs()
+	hlc, err := nextHLC(tx, t.s.deviceID, now)
+	if err != nil {
+		return Tag{}, err
+	}
+	g := Tag{ID: newIDAt("t", now), Name: in.Name, Icon: in.Icon, Color: in.Color}
+	_, err = tx.Exec(`INSERT INTO tags (id, name, icon, color, position, created_at, updated_at, hlc, sync_state)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+		g.ID, g.Name, g.Icon, g.Color, pos, now, now, hlc)
 	if isDuplicate(err) {
 		return Tag{}, fmt.Errorf("there is already a tag named %q", in.Name)
 	}
 	if err != nil {
+		return Tag{}, err
+	}
+	if err := tx.Commit(); err != nil {
 		return Tag{}, err
 	}
 	Changed.Broadcast(Change{What: "tags"})
@@ -228,7 +251,19 @@ func (t *Tags) Update(id string, in TagInput) error {
 	if err != nil {
 		return err
 	}
-	res, err := t.s.db.Exec(`UPDATE tags SET name = ?, icon = ?, color = ? WHERE id = ?`, in.Name, in.Icon, in.Color, id)
+	tx, err := t.s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	now := nowMs()
+	hlc, err := nextHLC(tx, t.s.deviceID, now)
+	if err != nil {
+		return err
+	}
+	res, err := tx.Exec(`UPDATE tags SET name = ?, icon = ?, color = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ? AND deleted_at IS NULL`,
+		in.Name, in.Icon, in.Color, now, hlc, id)
 	if isDuplicate(err) {
 		return fmt.Errorf("there is already a tag named %q", in.Name)
 	}
@@ -238,6 +273,9 @@ func (t *Tags) Update(id string, in TagInput) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return errNotFound
 	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
 	Changed.Broadcast(Change{What: "tags"})
 	return nil
 }
@@ -245,7 +283,26 @@ func (t *Tags) Update(id string, in TagInput) error {
 // Delete removes a tag from the list and from its posts. The posts stay.
 func (t *Tags) Delete(id string) error {
 	defer t.s.read()()
-	if _, err := t.s.db.Exec(`DELETE FROM tags WHERE id = ?`, id); err != nil {
+	tx, err := t.s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	now := nowMs()
+	hlc, err := nextHLC(tx, t.s.deviceID, now)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE tags SET deleted_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ? AND deleted_at IS NULL`,
+		now, now, hlc, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE post_tags SET deleted_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE tag_id = ? AND deleted_at IS NULL`,
+		now, now, hlc, id); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
 		return err
 	}
 	Changed.Broadcast(Change{What: "tags"})
@@ -260,8 +317,42 @@ func (t *Tags) Reorder(ids []string) error {
 		return err
 	}
 	defer tx.Rollback()
-	for i, id := range ids {
-		if _, err := tx.Exec(`UPDATE tags SET position = ? WHERE id = ?`, i, id); err != nil {
+
+	rows, err := tx.Query(`SELECT id, position FROM tags WHERE deleted_at IS NULL ORDER BY position, created_at, id`)
+	if err != nil {
+		return err
+	}
+	var current []tagPos
+	for rows.Next() {
+		var tp tagPos
+		if err := rows.Scan(&tp.id, &tp.pos); err != nil {
+			rows.Close()
+			return err
+		}
+		current = append(current, tp)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+
+	updates, err := computeTagReorder(current, ids)
+	if err != nil {
+		return err
+	}
+	if len(updates) == 0 {
+		return nil
+	}
+
+	now := nowMs()
+	hlc, err := nextHLC(tx, t.s.deviceID, now)
+	if err != nil {
+		return err
+	}
+	for id, pos := range updates {
+		if _, err := tx.Exec(`UPDATE tags SET position = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ? AND deleted_at IS NULL`,
+			pos, now, hlc, id); err != nil {
 			return err
 		}
 	}
@@ -283,18 +374,18 @@ func (p *Posts) Counts() (Counts, error) {
 	defer p.s.read()()
 	var c Counts
 	err := p.s.db.QueryRow(`SELECT COUNT(*),
-		COALESCE(SUM(NOT EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = posts.id)), 0),
+		COALESCE(SUM(NOT EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = posts.id AND pt.deleted_at IS NULL)), 0),
 		(SELECT COUNT(*) FROM posts p WHERE `+inTrash+`)
-		FROM posts WHERE deleted_at IS NULL`).Scan(&c.All, &c.Untagged, &c.Trash)
+		FROM posts WHERE deleted_at IS NULL AND purged_at IS NULL`).Scan(&c.All, &c.Untagged, &c.Trash)
 	return c, err
 }
 
 // inTrash selects, of posts as p, those the trash shows: the deleted ones,
 // but for retweets that added nothing to a post that isn't there either.
 // They went with it, and come back or go for good with it.
-const inTrash = `p.deleted_at IS NOT NULL AND NOT (p.repost_of IS NOT NULL AND p.body = ''
-	AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.post_id = p.id)
-	AND NOT EXISTS (SELECT 1 FROM posts o WHERE o.id = p.repost_of AND o.deleted_at IS NULL))`
+const inTrash = `p.deleted_at IS NOT NULL AND p.purged_at IS NULL AND NOT (p.repost_of IS NOT NULL AND p.repost_of != '' AND p.repost_of != 'deleted' AND p.body = ''
+	AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.post_id = p.id AND a.deleted_at IS NULL)
+	AND NOT EXISTS (SELECT 1 FROM posts o WHERE o.id = p.repost_of AND o.deleted_at IS NULL AND o.purged_at IS NULL))`
 
 // List returns a page of posts, newest first.
 func (p *Posts) List(q Query) (FeedPage, error) {
@@ -308,7 +399,7 @@ func (p *Posts) List(q Query) (FeedPage, error) {
 	}
 	if s := strings.TrimSpace(q.Search); s != "" {
 		esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
-		where = append(where, `(p.body LIKE ? ESCAPE '\' OR EXISTS (SELECT 1 FROM attachments a WHERE a.post_id = p.id AND a.name LIKE ? ESCAPE '\'))`)
+		where = append(where, `(p.body LIKE ? ESCAPE '\' OR EXISTS (SELECT 1 FROM attachments a WHERE a.post_id = p.id AND a.deleted_at IS NULL AND a.name LIKE ? ESCAPE '\'))`)
 		args = append(args, "%"+esc+"%", "%"+esc+"%")
 	}
 	if q.From > 0 {
@@ -348,11 +439,11 @@ func (s *Store) viewWhere(view string) ([]string, []any, error) {
 	if view == "trash" {
 		return []string{inTrash}, nil, nil
 	}
-	where := []string{"p.deleted_at IS NULL"}
+	where := []string{"p.deleted_at IS NULL", "p.purged_at IS NULL"}
 	switch view {
 	case "", "all":
 	case "untagged":
-		where = append(where, "NOT EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id)")
+		where = append(where, "NOT EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id AND pt.deleted_at IS NULL)")
 	default:
 		if root, ok, err := s.threadOf(view); ok || err != nil {
 			if err != nil {
@@ -361,12 +452,12 @@ func (s *Store) viewWhere(view string) ([]string, []any, error) {
 			// The post that started it, every reply under it, and every
 			// quote of those; a quote's own replies are its thread, and a
 			// plain retweet adds nothing to show.
-			where = append(where, `p.id IN (WITH RECURSIVE t(id) AS (SELECT ? UNION SELECT c.id FROM posts c JOIN t ON c.reply_to = t.id)
-				SELECT id FROM t UNION SELECT q.id FROM posts q WHERE q.repost_of IN (SELECT id FROM t)
-					AND (q.body <> '' OR EXISTS (SELECT 1 FROM attachments a WHERE a.post_id = q.id)))`)
+			where = append(where, `p.id IN (WITH RECURSIVE t(id) AS (SELECT ? UNION SELECT c.id FROM posts c JOIN t ON c.reply_to = t.id WHERE c.purged_at IS NULL)
+				SELECT id FROM t UNION SELECT q.id FROM posts q WHERE q.repost_of IN (SELECT id FROM t) AND q.purged_at IS NULL
+					AND (q.body <> '' OR EXISTS (SELECT 1 FROM attachments a WHERE a.post_id = q.id AND a.deleted_at IS NULL)))`)
 			return where, []any{root}, nil
 		}
-		where = append(where, "EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id AND pt.tag_id = ?)")
+		where = append(where, "EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id AND pt.tag_id = ? AND pt.deleted_at IS NULL)")
 		return where, []any{view}, nil
 	}
 	return where, nil, nil
@@ -409,7 +500,7 @@ func (p *Posts) Days(view string) ([]DayCount, error) {
 }
 
 // postCols are the columns scanPosts reads, of posts as p.
-const postCols = `p.id, p.body, p.created_at, COALESCE(p.reply_to, 0), COALESCE(p.repost_of, 0)`
+const postCols = `p.id, p.body, p.created_at, COALESCE(p.reply_to, ''), COALESCE(p.repost_of, '')`
 
 // scanPosts reads the rows of a query for postCols.
 func scanPosts(rows *sql.Rows, err error) ([]Post, error) {
@@ -430,31 +521,30 @@ func scanPosts(rows *sql.Rows, err error) ([]Post, error) {
 
 // threadOf is the post that started the thread a "thread:<post ID>" view
 // shows; ok is false for any other view.
-func (s *Store) threadOf(view string) (root int64, ok bool, err error) {
+func (s *Store) threadOf(view string) (root string, ok bool, err error) {
 	id, ok := strings.CutPrefix(view, "thread:")
 	if !ok {
-		return 0, false, nil
+		return "", false, nil
 	}
-	n, err := strconv.ParseInt(id, 10, 64)
-	if err != nil {
-		return 0, true, errors.New("no such thread")
+	if !validPostID(id) {
+		return "", true, errors.New("no such thread")
 	}
-	root, err = s.threadRoot(n)
+	root, err = s.threadRoot(id)
 	return root, true, err
 }
 
 // threadRoot follows replies up from a post to the one that started its
 // thread, through deleted posts too.
-func (s *Store) threadRoot(id int64) (int64, error) {
-	for seen := map[int64]bool{}; !seen[id]; {
+func (s *Store) threadRoot(id string) (string, error) {
+	for seen := map[string]bool{}; !seen[id]; {
 		seen[id] = true
-		var parent int64
-		err := s.db.QueryRow(`SELECT COALESCE(reply_to, 0) FROM posts WHERE id = ?`, id).Scan(&parent)
-		if errors.Is(err, sql.ErrNoRows) || err == nil && parent <= 0 {
+		var parent string
+		err := s.db.QueryRow(`SELECT COALESCE(reply_to, '') FROM posts WHERE id = ? AND purged_at IS NULL`, id).Scan(&parent)
+		if errors.Is(err, sql.ErrNoRows) || err == nil && (parent == "" || parent == deletedRef) {
 			break
 		}
 		if err != nil {
-			return 0, err
+			return "", err
 		}
 		id = parent
 	}
@@ -469,8 +559,8 @@ func (s *Store) fill(posts []Post) error {
 	}
 	var ids []any
 	for _, x := range posts {
-		for _, r := range []int64{x.ReplyTo, x.RepostOf} {
-			if r > 0 {
+		for _, r := range []string{x.ReplyTo, x.RepostOf} {
+			if r != "" && r != deletedRef {
 				ids = append(ids, r)
 			}
 		}
@@ -479,14 +569,14 @@ func (s *Store) fill(posts []Post) error {
 		return nil
 	}
 	refs, err := scanPosts(s.db.Query(`SELECT `+postCols+` FROM posts p
-		WHERE p.deleted_at IS NULL AND p.id IN (`+placeholders(len(ids))+`)`, ids...))
+		WHERE p.deleted_at IS NULL AND p.purged_at IS NULL AND p.id IN (`+placeholders(len(ids))+`)`, ids...))
 	if err != nil {
 		return err
 	}
 	if err := s.fillOwn(refs); err != nil {
 		return err
 	}
-	byID := map[int64]*Post{}
+	byID := map[string]*Post{}
 	for i := range refs {
 		byID[refs[i].ID] = &refs[i]
 	}
@@ -506,20 +596,19 @@ func (s *Store) fillOwn(posts []Post) error {
 		return nil
 	}
 	ids := make([]any, len(posts))
-	at := map[int64]int{}
+	at := map[string]int{}
 	for i, x := range posts {
 		ids[i] = x.ID
 		at[x.ID] = i
 	}
 	in := placeholders(len(ids))
 	rows, err := s.db.Query(`SELECT pt.post_id, pt.tag_id FROM post_tags pt JOIN tags t ON t.id = pt.tag_id
-		WHERE pt.post_id IN (`+in+`) ORDER BY t.position`, ids...)
+		WHERE pt.deleted_at IS NULL AND t.deleted_at IS NULL AND pt.post_id IN (`+in+`) ORDER BY t.position, t.created_at, t.id`, ids...)
 	if err != nil {
 		return err
 	}
 	for rows.Next() {
-		var pid int64
-		var tid string
+		var pid, tid string
 		if err := rows.Scan(&pid, &tid); err != nil {
 			rows.Close()
 			return err
@@ -528,13 +617,13 @@ func (s *Store) fillOwn(posts []Post) error {
 	}
 	rows.Close()
 	rows, err = s.db.Query(`SELECT post_id, id, kind, name, mime, size, file, text, width, height FROM attachments
-		WHERE post_id IN (`+in+`) ORDER BY position`, ids...)
+		WHERE deleted_at IS NULL AND post_id IN (`+in+`) ORDER BY position`, ids...)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var pid int64
+		var pid string
 		var a Attachment
 		var file string
 		if err := rows.Scan(&pid, &a.ID, &a.Kind, &a.Name, &a.Mime, &a.Size, &file, &a.Text, &a.Width, &a.Height); err != nil {
@@ -548,13 +637,13 @@ func (s *Store) fillOwn(posts []Post) error {
 	}
 	rows.Close()
 	rows, err = s.db.Query(`SELECT reply_to, COUNT(*) FROM posts
-		WHERE deleted_at IS NULL AND reply_to IN (`+in+`) GROUP BY reply_to`, ids...)
+		WHERE deleted_at IS NULL AND purged_at IS NULL AND reply_to IN (`+in+`) GROUP BY reply_to`, ids...)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var pid int64
+		var pid string
 		var n int
 		if err := rows.Scan(&pid, &n); err != nil {
 			return err
@@ -566,13 +655,13 @@ func (s *Store) fillOwn(posts []Post) error {
 	}
 	rows.Close()
 	rows, err = s.db.Query(`SELECT repost_of, COUNT(*) FROM posts
-		WHERE deleted_at IS NULL AND repost_of IN (`+in+`) AND NOT `+isPlainRepost+` GROUP BY repost_of`, ids...)
+		WHERE deleted_at IS NULL AND purged_at IS NULL AND repost_of IN (`+in+`) AND NOT `+isPlainRepost+` GROUP BY repost_of`, ids...)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var pid int64
+		var pid string
 		var n int
 		if err := rows.Scan(&pid, &n); err != nil {
 			return err
@@ -583,19 +672,19 @@ func (s *Store) fillOwn(posts []Post) error {
 }
 
 // isPlainRepost says whether a post is a retweet with nothing of its own.
-const isPlainRepost = `(repost_of > 0 AND body = '' AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.post_id = posts.id))`
+const isPlainRepost = `(repost_of IS NOT NULL AND repost_of != '' AND repost_of != 'deleted' AND body = '' AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.post_id = posts.id AND a.deleted_at IS NULL))`
 
 // target checks the post a new post replies to or retweets. A retweet that
 // added nothing stands for the post it retweets, as on Twitter.
-func target(tx *sql.Tx, id int64) (int64, error) {
-	var orig int64
+func target(tx *sql.Tx, id string) (string, error) {
+	var orig string
 	var plain bool
-	err := tx.QueryRow(`SELECT COALESCE(repost_of, 0), `+isPlainRepost+` FROM posts WHERE id = ? AND deleted_at IS NULL`, id).Scan(&orig, &plain)
+	err := tx.QueryRow(`SELECT COALESCE(repost_of, ''), `+isPlainRepost+` FROM posts WHERE id = ? AND deleted_at IS NULL AND purged_at IS NULL`, id).Scan(&orig, &plain)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, errors.New("that post was deleted")
+		return "", errors.New("that post was deleted")
 	}
 	if err != nil {
-		return 0, err
+		return "", err
 	}
 	if plain {
 		return orig, nil
@@ -608,13 +697,13 @@ func target(tx *sql.Tx, id int64) (int64, error) {
 func (p *Posts) Create(in NewPost) (Post, error) {
 	defer p.s.read()()
 	body := strings.TrimSpace(in.Body)
-	if body == "" && len(in.Attachments) == 0 && in.RepostOf <= 0 {
+	if body == "" && len(in.Attachments) == 0 && in.RepostOf == "" {
 		return Post{}, errors.New("a post needs some text or an attachment")
 	}
 	if utf8.RuneCountInString(body) > maxBody {
 		return Post{}, fmt.Errorf("posts are %d characters at most", maxBody)
 	}
-	if in.ReplyTo > 0 && in.RepostOf > 0 {
+	if in.ReplyTo != "" && in.RepostOf != "" {
 		return Post{}, errors.New("a post can reply or retweet, not both")
 	}
 	tx, err := p.s.db.Begin()
@@ -622,33 +711,37 @@ func (p *Posts) Create(in NewPost) (Post, error) {
 		return Post{}, err
 	}
 	defer tx.Rollback()
-	var replyTo, repostOf sql.NullInt64
-	if in.ReplyTo > 0 {
+	var replyTo, repostOf sql.NullString
+	if in.ReplyTo != "" {
 		id, err := target(tx, in.ReplyTo)
 		if err != nil {
 			return Post{}, err
 		}
-		replyTo = sql.NullInt64{Int64: id, Valid: true}
+		replyTo = sql.NullString{String: id, Valid: true}
 	}
-	if in.RepostOf > 0 {
+	if in.RepostOf != "" {
 		id, err := target(tx, in.RepostOf)
 		if err != nil {
 			return Post{}, err
 		}
-		repostOf = sql.NullInt64{Int64: id, Valid: true}
+		repostOf = sql.NullString{String: id, Valid: true}
 	}
 	now := nowMs()
-	res, err := tx.Exec(`INSERT INTO posts (body, created_at, updated_at, reply_to, repost_of) VALUES (?, ?, ?, ?, ?)`,
-		body, now, now, replyTo, repostOf)
+	id := newIDAt("p", now)
+	hlc, err := nextHLC(tx, p.s.deviceID, now)
 	if err != nil {
 		return Post{}, err
 	}
-	id, _ := res.LastInsertId()
-	if err := setTags(tx, id, in.Tags); err != nil {
+	if _, err := tx.Exec(`INSERT INTO posts (id, body, created_at, updated_at, reply_to, repost_of, hlc, sync_state) VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
+		id, body, now, now, replyTo, repostOf, hlc); err != nil {
+		return Post{}, err
+	}
+	if err := setTags(tx, id, in.Tags, now, hlc); err != nil {
 		return Post{}, err
 	}
 	for i, aid := range in.Attachments {
-		if _, err := tx.Exec(`UPDATE attachments SET post_id = ?, position = ? WHERE id = ? AND post_id IS NULL`, id, i, aid); err != nil {
+		if _, err := tx.Exec(`UPDATE attachments SET post_id = ?, position = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ? AND post_id IS NULL AND deleted_at IS NULL`,
+			id, i, now, hlc, aid); err != nil {
 			return Post{}, err
 		}
 	}
@@ -656,7 +749,7 @@ func (p *Posts) Create(in NewPost) (Post, error) {
 		return Post{}, err
 	}
 	posts := []Post{{ID: id, Body: body, CreatedAt: now, Tags: []string{}, Attachments: []Attachment{},
-		ReplyTo: replyTo.Int64, RepostOf: repostOf.Int64}}
+		ReplyTo: replyTo.String, RepostOf: repostOf.String}}
 	if err := p.s.fill(posts); err != nil {
 		return Post{}, err
 	}
@@ -664,13 +757,81 @@ func (p *Posts) Create(in NewPost) (Post, error) {
 	return posts[0], nil
 }
 
-func setTags(tx *sql.Tx, postID int64, tags []string) error {
-	if _, err := tx.Exec(`DELETE FROM post_tags WHERE post_id = ?`, postID); err != nil {
+func setTags(tx *sql.Tx, postID string, tags []string, now int64, hlc string) error {
+	rows, err := tx.Query(`SELECT tag_id FROM post_tags WHERE post_id = ? AND deleted_at IS NULL`, postID)
+	if err != nil {
 		return err
 	}
-	for _, t := range tags {
-		if _, err := tx.Exec(`INSERT OR IGNORE INTO post_tags (post_id, tag_id) SELECT ?, id FROM tags WHERE id = ?`, postID, t); err != nil {
+	existing := map[string]bool{}
+	for rows.Next() {
+		var tid string
+		if err := rows.Scan(&tid); err != nil {
+			rows.Close()
 			return err
+		}
+		existing[tid] = true
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+
+	valid := map[string]bool{}
+	if len(tags) > 0 {
+		seenIn := map[string]bool{}
+		var args []any
+		for _, t := range tags {
+			if t != "" && !seenIn[t] {
+				seenIn[t] = true
+				args = append(args, t)
+			}
+		}
+		for i := 0; i < len(args); i += 500 {
+			chunk := args[i:min(i+500, len(args))]
+			r, err := tx.Query(`SELECT id FROM tags WHERE deleted_at IS NULL AND id IN (`+placeholders(len(chunk))+`)`, chunk...)
+			if err != nil {
+				return err
+			}
+			for r.Next() {
+				var tid string
+				if err := r.Scan(&tid); err != nil {
+					r.Close()
+					return err
+				}
+				valid[tid] = true
+			}
+			if err := r.Err(); err != nil {
+				r.Close()
+				return err
+			}
+			r.Close()
+		}
+	}
+
+	desired := map[string]bool{}
+	for _, t := range tags {
+		if valid[t] {
+			desired[t] = true
+		}
+	}
+
+	for tid := range existing {
+		if !desired[tid] {
+			if _, err := tx.Exec(`UPDATE post_tags SET deleted_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE post_id = ? AND tag_id = ?`,
+				now, now, hlc, postID, tid); err != nil {
+				return err
+			}
+		}
+	}
+	for tid := range desired {
+		if !existing[tid] {
+			if _, err := tx.Exec(`INSERT INTO post_tags (post_id, tag_id, updated_at, deleted_at, hlc, sync_state)
+				VALUES (?, ?, ?, NULL, ?, 1)
+				ON CONFLICT(post_id, tag_id) DO UPDATE SET deleted_at = NULL, updated_at = excluded.updated_at, hlc = excluded.hlc, sync_state = 1`,
+				postID, tid, now, hlc); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -680,7 +841,7 @@ func setTags(tx *sql.Tx, postID int64, tags []string) error {
 // form sends: Attachments lists, in order, those it keeps and those added
 // while editing. The ones it leaves out go back to being unattached, and
 // Cleanup removes them with their files the next time Tori starts.
-func (p *Posts) Update(id int64, in NewPost) (Post, error) {
+func (p *Posts) Update(id string, in NewPost) (Post, error) {
 	defer p.s.read()()
 	body := strings.TrimSpace(in.Body)
 	if utf8.RuneCountInString(body) > maxBody {
@@ -691,10 +852,15 @@ func (p *Posts) Update(id int64, in NewPost) (Post, error) {
 		return Post{}, err
 	}
 	defer tx.Rollback()
+	now := nowMs()
+	hlc, err := nextHLC(tx, p.s.deviceID, now)
+	if err != nil {
+		return Post{}, err
+	}
 	post := Post{ID: id, Body: body, Tags: []string{}, Attachments: []Attachment{}}
-	err = tx.QueryRow(`UPDATE posts SET body = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL
-		RETURNING created_at, COALESCE(reply_to, 0), COALESCE(repost_of, 0)`,
-		body, nowMs(), id).Scan(&post.CreatedAt, &post.ReplyTo, &post.RepostOf)
+	err = tx.QueryRow(`UPDATE posts SET body = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ? AND deleted_at IS NULL AND purged_at IS NULL
+		RETURNING created_at, COALESCE(reply_to, ''), COALESCE(repost_of, '')`,
+		body, now, hlc, id).Scan(&post.CreatedAt, &post.ReplyTo, &post.RepostOf)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Post{}, errors.New("this post was deleted")
 	}
@@ -702,20 +868,100 @@ func (p *Posts) Update(id int64, in NewPost) (Post, error) {
 		return Post{}, err
 	}
 	// A retweet may be left with nothing of its own; any other post can't.
-	if body == "" && len(in.Attachments) == 0 && post.RepostOf <= 0 {
+	if body == "" && len(in.Attachments) == 0 && (post.RepostOf == "" || post.RepostOf == deletedRef) {
 		return Post{}, errors.New("a post needs some text or an attachment")
 	}
-	if err := setTags(tx, id, in.Tags); err != nil {
+	if err := setTags(tx, id, in.Tags, now, hlc); err != nil {
 		return Post{}, err
 	}
-	if _, err := tx.Exec(`UPDATE attachments SET post_id = NULL WHERE post_id = ?`, id); err != nil {
+
+	// Load current attachments on this post.
+	rows, err := tx.Query(`SELECT id, position FROM attachments WHERE post_id = ? AND deleted_at IS NULL`, id)
+	if err != nil {
 		return Post{}, err
 	}
-	for i, aid := range in.Attachments {
-		if _, err := tx.Exec(`UPDATE attachments SET post_id = ?, position = ? WHERE id = ? AND post_id IS NULL`, id, i, aid); err != nil {
+	currentPos := map[string]int{}
+	for rows.Next() {
+		var aid string
+		var pos int
+		if err := rows.Scan(&aid, &pos); err != nil {
+			rows.Close()
+			return Post{}, err
+		}
+		currentPos[aid] = pos
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return Post{}, err
+	}
+	rows.Close()
+
+	// Filter incoming attachment IDs to those already on this post or unattached.
+	var desired []string
+	desiredSet := map[string]bool{}
+	if len(in.Attachments) > 0 {
+		var toCheck []any
+		seenIn := map[string]bool{}
+		for _, aid := range in.Attachments {
+			if aid == "" || seenIn[aid] {
+				continue
+			}
+			seenIn[aid] = true
+			if _, ok := currentPos[aid]; !ok {
+				toCheck = append(toCheck, aid)
+			}
+		}
+		attachable := map[string]bool{}
+		for i := 0; i < len(toCheck); i += 500 {
+			chunk := toCheck[i:min(i+500, len(toCheck))]
+			r, err := tx.Query(`SELECT id FROM attachments WHERE post_id IS NULL AND deleted_at IS NULL AND id IN (`+placeholders(len(chunk))+`)`, chunk...)
+			if err != nil {
+				return Post{}, err
+			}
+			for r.Next() {
+				var aid string
+				if err := r.Scan(&aid); err != nil {
+					r.Close()
+					return Post{}, err
+				}
+				attachable[aid] = true
+			}
+			if err := r.Err(); err != nil {
+				r.Close()
+				return Post{}, err
+			}
+			r.Close()
+		}
+		for _, aid := range in.Attachments {
+			if desiredSet[aid] {
+				continue
+			}
+			if _, ok := currentPos[aid]; ok || attachable[aid] {
+				desiredSet[aid] = true
+				desired = append(desired, aid)
+			}
+		}
+	}
+
+	for aid := range currentPos {
+		if !desiredSet[aid] {
+			if _, err := tx.Exec(`UPDATE attachments SET post_id = NULL, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ?`,
+				now, hlc, aid); err != nil {
+				return Post{}, err
+			}
+		}
+	}
+	for i, aid := range desired {
+		oldPos, wasAttached := currentPos[aid]
+		if wasAttached && oldPos == i {
+			continue
+		}
+		if _, err := tx.Exec(`UPDATE attachments SET post_id = ?, position = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ? AND (post_id IS NULL OR post_id = ?) AND deleted_at IS NULL`,
+			id, i, now, hlc, aid, id); err != nil {
 			return Post{}, err
 		}
 	}
+
 	if err := tx.Commit(); err != nil {
 		return Post{}, err
 	}
@@ -733,7 +979,7 @@ var taskRe = regexp.MustCompile(`^(\s*(?:[-*•]|\d+[.)])\s+\[)[ xX](\](?:\s|$))
 
 // SetTask ticks or unticks the task on a line of a post's text, counting
 // from 0, as the post shows it.
-func (p *Posts) SetTask(id int64, line int, done bool) (Post, error) {
+func (p *Posts) SetTask(id string, line int, done bool) (Post, error) {
 	defer p.s.read()()
 	tx, err := p.s.db.Begin()
 	if err != nil {
@@ -741,7 +987,7 @@ func (p *Posts) SetTask(id int64, line int, done bool) (Post, error) {
 	}
 	defer tx.Rollback()
 	var body string
-	err = tx.QueryRow(`SELECT body FROM posts WHERE id = ? AND deleted_at IS NULL`, id).Scan(&body)
+	err = tx.QueryRow(`SELECT body FROM posts WHERE id = ? AND deleted_at IS NULL AND purged_at IS NULL`, id).Scan(&body)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Post{}, errors.New("this post was deleted")
 	}
@@ -757,10 +1003,15 @@ func (p *Posts) SetTask(id int64, line int, done bool) (Post, error) {
 		mark = "x"
 	}
 	lines[line] = taskRe.ReplaceAllString(lines[line], "${1}"+mark+"${2}")
+	now := nowMs()
+	hlc, err := nextHLC(tx, p.s.deviceID, now)
+	if err != nil {
+		return Post{}, err
+	}
 	post := Post{ID: id, Body: strings.Join(lines, "\n"), Tags: []string{}, Attachments: []Attachment{}}
-	if err := tx.QueryRow(`UPDATE posts SET body = ?, updated_at = ? WHERE id = ?
-		RETURNING created_at, COALESCE(reply_to, 0), COALESCE(repost_of, 0)`,
-		post.Body, nowMs(), id).Scan(&post.CreatedAt, &post.ReplyTo, &post.RepostOf); err != nil {
+	if err := tx.QueryRow(`UPDATE posts SET body = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ?
+		RETURNING created_at, COALESCE(reply_to, ''), COALESCE(repost_of, '')`,
+		post.Body, now, hlc, id).Scan(&post.CreatedAt, &post.ReplyTo, &post.RepostOf); err != nil {
 		return Post{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -778,7 +1029,7 @@ func (p *Posts) SetTask(id int64, line int, done bool) (Post, error) {
 // trash keeps it for 30 days (trashDays), until Tori starts after that. Retweets
 // of the post that added nothing go with it; quotes and replies stay, and
 // show it was deleted.
-func (p *Posts) Delete(id int64) error {
+func (p *Posts) Delete(id string) error {
 	defer p.s.read()()
 	tx, err := p.s.db.Begin()
 	if err != nil {
@@ -786,10 +1037,16 @@ func (p *Posts) Delete(id int64) error {
 	}
 	defer tx.Rollback()
 	now := nowMs()
-	if _, err := tx.Exec(`UPDATE posts SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL`, now, id); err != nil {
+	hlc, err := nextHLC(tx, p.s.deviceID, now)
+	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`UPDATE posts SET deleted_at = ? WHERE repost_of = ? AND deleted_at IS NULL AND `+isPlainRepost, now, id); err != nil {
+	if _, err := tx.Exec(`UPDATE posts SET deleted_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ? AND deleted_at IS NULL AND purged_at IS NULL`,
+		now, now, hlc, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE posts SET deleted_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE repost_of = ? AND deleted_at IS NULL AND purged_at IS NULL AND `+isPlainRepost,
+		now, now, hlc, id); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -800,14 +1057,30 @@ func (p *Posts) Delete(id int64) error {
 }
 
 // Restore brings back a deleted post, and the retweets deleted with it.
-func (p *Posts) Restore(id int64) error {
+func (p *Posts) Restore(id string) error {
 	defer p.s.read()()
-	var at sql.NullInt64
-	if err := p.s.db.QueryRow(`SELECT deleted_at FROM posts WHERE id = ?`, id).Scan(&at); err != nil {
+	tx, err := p.s.db.Begin()
+	if err != nil {
 		return err
 	}
-	if _, err := p.s.db.Exec(`UPDATE posts SET deleted_at = NULL WHERE id = ? OR (repost_of = ? AND deleted_at = ? AND `+isPlainRepost+`)`,
-		id, id, at); err != nil {
+	defer tx.Rollback()
+	var at sql.NullInt64
+	if err := tx.QueryRow(`SELECT deleted_at FROM posts WHERE id = ? AND purged_at IS NULL`, id).Scan(&at); err != nil {
+		return err
+	}
+	if !at.Valid {
+		return nil
+	}
+	now := nowMs()
+	hlc, err := nextHLC(tx, p.s.deviceID, now)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE posts SET deleted_at = NULL, updated_at = ?, hlc = ?, sync_state = 1 WHERE purged_at IS NULL AND (id = ? OR (repost_of = ? AND deleted_at = ? AND `+isPlainRepost+`))`,
+		now, hlc, id, id, at); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
 		return err
 	}
 	Changed.Broadcast(Change{What: "posts"})
@@ -816,7 +1089,7 @@ func (p *Posts) Restore(id int64) error {
 
 // DeleteForever removes a post in the trash for good, with the retweets
 // that went with it, after asking.
-func (p *Posts) DeleteForever(ctx context.Context, id int64) (bool, error) {
+func (p *Posts) DeleteForever(ctx context.Context, id string) (bool, error) {
 	res, err := mygo.Dialog.Message(mygo.MessageOptions{
 		Parent:  mygo.CallerWindow(ctx),
 		Type:    mygo.MessageWarning,
@@ -831,9 +1104,9 @@ func (p *Posts) DeleteForever(ctx context.Context, id int64) (bool, error) {
 }
 
 // purge is DeleteForever once asked.
-func (p *Posts) purge(id int64) error {
+func (p *Posts) purge(id string) error {
 	defer p.s.read()()
-	err := p.s.purge(`deleted_at IS NOT NULL AND (id = ? OR (repost_of = ? AND `+isPlainRepost+`))`, id, id)
+	err := p.s.purge(`deleted_at IS NOT NULL AND purged_at IS NULL AND (id = ? OR (repost_of = ? AND `+isPlainRepost+`))`, id, id)
 	if err != nil {
 		return err
 	}
@@ -866,7 +1139,7 @@ func (p *Posts) EmptyTrash(ctx context.Context) (bool, error) {
 // emptyTrash is EmptyTrash once asked.
 func (p *Posts) emptyTrash() error {
 	defer p.s.read()()
-	if err := p.s.purge(`deleted_at IS NOT NULL`); err != nil {
+	if err := p.s.purge(`deleted_at IS NOT NULL AND purged_at IS NULL`); err != nil {
 		return err
 	}
 	Changed.Broadcast(Change{What: "posts"})
@@ -900,14 +1173,17 @@ func (f *Files) Add(name string, mimeType string, data []byte) (Attachment, erro
 	if strings.HasPrefix(mimeType, "image/") {
 		kind = KindImage
 	}
-	id := newID("a")
+	now := nowMs()
+	id := newIDAt("a", now)
 	file := id + ext
+	sum := sha256.Sum256(data)
+	hash := hex.EncodeToString(sum[:])
 	if err := os.WriteFile(filepath.Join(f.s.files, file), data, 0o644); err != nil {
 		return Attachment{}, err
 	}
 	a := Attachment{ID: id, Kind: kind, Name: name, Mime: mimeType, Size: int64(len(data)), URL: attachmentURL(file)}
-	if _, err := f.s.db.Exec(`INSERT INTO attachments (id, kind, name, mime, size, file, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		a.ID, a.Kind, a.Name, a.Mime, a.Size, file, nowMs()); err != nil {
+	if _, err := f.s.db.Exec(`INSERT INTO attachments (id, kind, name, mime, size, file, sha256, blob_state, created_at, updated_at, hlc, sync_state) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, '', 0)`,
+		a.ID, a.Kind, a.Name, a.Mime, a.Size, file, hash, now, now); err != nil {
 		os.Remove(filepath.Join(f.s.files, file))
 		return Attachment{}, err
 	}
@@ -920,9 +1196,10 @@ func (f *Files) AddText(text string) (Attachment, error) {
 	if len(text) > maxUpload {
 		return Attachment{}, errors.New("the pasted text is too long")
 	}
-	a := Attachment{ID: newID("a"), Kind: KindText, Name: "Pasted text", Mime: "text/plain", Size: int64(len(text)), Text: text}
-	_, err := f.s.db.Exec(`INSERT INTO attachments (id, kind, name, mime, size, text, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		a.ID, a.Kind, a.Name, a.Mime, a.Size, a.Text, nowMs())
+	now := nowMs()
+	a := Attachment{ID: newIDAt("a", now), Kind: KindText, Name: "Pasted text", Mime: "text/plain", Size: int64(len(text)), Text: text}
+	_, err := f.s.db.Exec(`INSERT INTO attachments (id, kind, name, mime, size, text, sha256, blob_state, created_at, updated_at, hlc, sync_state) VALUES (?, ?, ?, ?, ?, ?, '', '', ?, ?, '', 0)`,
+		a.ID, a.Kind, a.Name, a.Mime, a.Size, a.Text, now, now)
 	return a, err
 }
 
@@ -930,7 +1207,7 @@ func (f *Files) AddText(text string) (Attachment, error) {
 func (f *Files) Open(id string) error {
 	defer f.s.read()()
 	var file string
-	if err := f.s.db.QueryRow(`SELECT file FROM attachments WHERE id = ?`, id).Scan(&file); err != nil {
+	if err := f.s.db.QueryRow(`SELECT file FROM attachments WHERE id = ? AND deleted_at IS NULL`, id).Scan(&file); err != nil {
 		return err
 	}
 	if file == "" {
@@ -946,22 +1223,70 @@ func (f *Files) SetSize(id string, width, height int) error {
 	if width <= 0 || height <= 0 || width > 1<<15 || height > 1<<15 {
 		return errors.New("that isn't a video's size")
 	}
-	_, err := f.s.db.Exec(`UPDATE attachments SET width = ?, height = ? WHERE id = ?`, width, height, id)
-	return err
-}
-
-// Discard removes an attachment the user took out of the composer.
-func (f *Files) Discard(id string) error {
-	defer f.s.read()()
-	var file string
-	err := f.s.db.QueryRow(`SELECT file FROM attachments WHERE id = ? AND post_id IS NULL`, id).Scan(&file)
+	tx, err := f.s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var postID sql.NullString
+	err = tx.QueryRow(`SELECT post_id FROM attachments WHERE id = ? AND deleted_at IS NULL`, id).Scan(&postID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if _, err := f.s.db.Exec(`DELETE FROM attachments WHERE id = ?`, id); err != nil {
+	now := nowMs()
+	if postID.Valid {
+		hlc, err := nextHLC(tx, f.s.deviceID, now)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE attachments SET width = ?, height = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ? AND deleted_at IS NULL`,
+			width, height, now, hlc, id); err != nil {
+			return err
+		}
+	} else {
+		if _, err := tx.Exec(`UPDATE attachments SET width = ?, height = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`,
+			width, height, now, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// Discard removes an attachment the user took out of the composer.
+func (f *Files) Discard(id string) error {
+	defer f.s.read()()
+	tx, err := f.s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var file, hlc string
+	err = tx.QueryRow(`SELECT file, hlc FROM attachments WHERE id = ? AND post_id IS NULL AND deleted_at IS NULL`, id).Scan(&file, &hlc)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if hlc == "" {
+		if _, err := tx.Exec(`DELETE FROM attachments WHERE id = ?`, id); err != nil {
+			return err
+		}
+	} else {
+		now := nowMs()
+		next, err := nextHLC(tx, f.s.deviceID, now)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE attachments SET deleted_at = ?, file = '', text = '', blob_state = '', updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ?`,
+			now, now, next, id); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
 		return err
 	}
 	if file != "" {

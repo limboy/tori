@@ -68,7 +68,7 @@ export interface FeedPage {
    * Root is the post that started a thread, for a thread's view: the
    * conversation is it and the replies under it, the rest quote them.
    */
-  root?: number;
+  root?: string;
 }
 
 /** Font is the typeface of posts and the composer. */
@@ -91,13 +91,13 @@ export interface NewPost {
   body: string;
   tags: string[];
   attachments: string[];
-  replyTo: number;
-  repostOf: number;
+  replyTo: string;
+  repostOf: string;
 }
 
 /** Post is one post of the feed. */
 export interface Post {
-  id: number;
+  id: string;
   /** Body is the post's text, in light Markdown. */
   body: string;
   /** CreatedAt is in milliseconds since the Unix epoch. */
@@ -106,10 +106,10 @@ export interface Post {
   attachments: Attachment[];
   /**
    * ReplyTo is the post this one replies to, and RepostOf the post it
-   * retweets: 0 for none, -1 for one that was removed for good.
+   * retweets: "" for none, "deleted" for one that was removed for good.
    */
-  replyTo: number;
-  repostOf: number;
+  replyTo: string;
+  repostOf: string;
   /**
    * Ref is the post ReplyTo or RepostOf names, to show with this one. It
    * is missing when that post was deleted.
@@ -125,7 +125,7 @@ export interface Post {
 
 /** PostLink asks a window to show a post's thread. */
 export interface PostLink {
-  id: number;
+  id: string;
 }
 
 /** Query selects a page of the feed. */
@@ -145,10 +145,10 @@ export interface Query {
   to: number;
   /**
    * BeforeTime and BeforeID, from the oldest post of the previous page,
-   * ask for older posts; zero asks for the newest.
+   * ask for older posts; zero/empty asks for the newest.
    */
   beforeTime: number;
-  beforeID: number;
+  beforeID: string;
   limit: number;
 }
 
@@ -211,30 +211,30 @@ export const Posts = {
    * of the post that added nothing go with it; quotes and replies stay, and
    * show it was deleted.
    */
-  delete: bind<[number], void>("Posts.Delete", (id: number) => [id]),
+  delete: bind<[string], void>("Posts.Delete", (id: string) => [id]),
   /**
    * DeleteForever removes a post in the trash for good, with the retweets
    * that went with it, after asking.
    */
-  deleteForever: bind<[number], boolean>("Posts.DeleteForever", (id: number) => [id]),
+  deleteForever: bind<[string], boolean>("Posts.DeleteForever", (id: string) => [id]),
   /** EmptyTrash removes every post in the trash for good, after asking. */
   emptyTrash: bind<[], boolean>("Posts.EmptyTrash", () => []),
   /** List returns a page of posts, newest first. */
   list: bind<[Query], FeedPage>("Posts.List", (q: Query) => [q]),
   /** Restore brings back a deleted post, and the retweets deleted with it. */
-  restore: bind<[number], void>("Posts.Restore", (id: number) => [id]),
+  restore: bind<[string], void>("Posts.Restore", (id: string) => [id]),
   /**
    * SetTask ticks or unticks the task on a line of a post's text, counting
    * from 0, as the post shows it.
    */
-  setTask: bind<[number, number, boolean], Post>("Posts.SetTask", (id: number, line: number, done: boolean) => [id, line, done]),
+  setTask: bind<[string, number, boolean], Post>("Posts.SetTask", (id: string, line: number, done: boolean) => [id, line, done]),
   /**
    * Update replaces a post's text, tags and attachments with what the edit
    * form sends: Attachments lists, in order, those it keeps and those added
    * while editing. The ones it leaves out go back to being unattached, and
    * Cleanup removes them with their files the next time Tori starts.
    */
-  update: bind<[number, NewPost], Post>("Posts.Update", (id: number, in_: NewPost) => [id, in_]),
+  update: bind<[string, NewPost], Post>("Posts.Update", (id: string, in_: NewPost) => [id, in_]),
 } as const;
 
 /** Tags manages the tag list. */
@@ -321,10 +321,10 @@ export const Settings = {
 /** Links hands windows the post links they were opened for. */
 export const Links = {
   /**
-   * Take returns the post the calling window was opened to show, or 0. From
+   * Take returns the post the calling window was opened to show, or "". From
    * then on the window gets post links as OpenPost events.
    */
-  take: bind<[], number>("Links.Take", () => []),
+  take: bind<[], string>("Links.Take", () => []),
 } as const;
 
 // ---- Events ----

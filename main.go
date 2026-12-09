@@ -96,7 +96,7 @@ func main() {
 			{Role: mygo.RoleQuit},
 		}}
 		file := []*mygo.MenuItem{
-			{Label: "New Window", Accelerator: "CmdOrCtrl+Shift+N", Click: func(*mygo.MenuItem, *mygo.Window) { openWindow(0) }},
+			{Label: "New Window", Accelerator: "CmdOrCtrl+Shift+N", Click: func(*mygo.MenuItem, *mygo.Window) { openWindow("") }},
 			{Label: "Export…", Accelerator: "CmdOrCtrl+E", Click: func(_ *mygo.MenuItem, w *mygo.Window) { go store.export(w) }},
 			mygo.Separator(),
 			{Role: mygo.RoleClose},
@@ -118,7 +118,7 @@ func main() {
 	app.OnWindowAllClosed(func() {})
 	app.OnActivate(func(hasVisibleWindows bool) {
 		if !hasVisibleWindows {
-			openWindow(0)
+			openWindow("")
 		}
 	})
 	if err := app.Run(); err != nil {
@@ -126,8 +126,8 @@ func main() {
 	}
 }
 
-// openWindow opens a main window, on the thread of a post when post isn't 0.
-func openWindow(post int64) {
+// openWindow opens a main window, on the thread of a post when post isn't "".
+func openWindow(post string) {
 	w := mygo.NewWindow(mygo.WindowOptions{
 		Title:          "Tori",
 		Width:          1120,

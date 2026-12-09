@@ -42,12 +42,12 @@ type cliAttachment struct {
 	Text      string         `json:"text,omitempty"`
 	Width     int            `json:"width,omitempty"`
 	Height    int            `json:"height,omitempty"`
-	PostID    int64          `json:"postId,omitempty"`
+	PostID    string         `json:"postId,omitempty"`
 	CreatedAt string         `json:"createdAt,omitempty"`
 }
 
 type cliPost struct {
-	ID          int64           `json:"id"`
+	ID          string          `json:"id"`
 	URL         string          `json:"url"`
 	Body        string          `json:"body"`
 	CreatedAt   string          `json:"createdAt"`
@@ -58,8 +58,8 @@ type cliPost struct {
 	Tags        []cliTagRef     `json:"tags"`
 	Attachments []cliAttachment `json:"attachments"`
 	Tasks       []cliTask       `json:"tasks,omitempty"`
-	ReplyTo     int64           `json:"replyTo,omitempty"`
-	RepostOf    int64           `json:"repostOf,omitempty"`
+	ReplyTo     string          `json:"replyTo,omitempty"`
+	RepostOf    string          `json:"repostOf,omitempty"`
 	Ref         *cliPost        `json:"ref,omitempty"`
 	Replies     int             `json:"replies"`
 	Quotes      int             `json:"quotes"`
@@ -72,14 +72,14 @@ type cliFeedPage struct {
 }
 
 type cliThread struct {
-	Root       int64     `json:"root"`
+	Root       string    `json:"root"`
 	Posts      []cliPost `json:"posts"`
 	HasMore    bool      `json:"hasMore"`
 	NextCursor string    `json:"nextCursor,omitempty"`
 }
 
 type cliTaskItem struct {
-	PostID    int64       `json:"postId"`
+	PostID    string      `json:"postId"`
 	PostURL   string      `json:"postUrl"`
 	CreatedAt string      `json:"createdAt"`
 	Tags      []cliTagRef `json:"tags"`
@@ -179,7 +179,7 @@ func cliRegistry() []*cliCmdDef {
 			Summary:  "Open the Tori app or a specific post thread in the GUI",
 			Args:     []cliArgDef{{Name: "id", Required: false, Description: "Optional post ID or tori://post/<id> link"}},
 			NoStore:  true,
-			Examples: []string{"tori open", "tori open 42", "tori open tori://post/42"},
+			Examples: []string{"tori open", "tori open p_01j...", "tori open tori://post/p_01j..."},
 			Run:      runOpenCmd,
 		},
 		{
@@ -222,7 +222,7 @@ func cliRegistry() []*cliCmdDef {
 			Path:     []string{"post", "get"},
 			Summary:  "Fetch a single post by ID (including trashed posts)",
 			Args:     []cliArgDef{{Name: "id", Required: true, Description: "Post ID or tori://post/<id>"}},
-			Examples: []string{"tori post get 42", "tori post get tori://post/42"},
+			Examples: []string{"tori post get p_01j...", "tori post get tori://post/p_01j..."},
 			Run:      runPostGetCmd,
 		},
 		{
@@ -233,7 +233,7 @@ func cliRegistry() []*cliCmdDef {
 				{Name: "limit", Short: "n", Type: "int", Default: 200, Description: "Maximum posts to return (1-200)"},
 				{Name: "cursor", Type: "string", Description: "Pagination cursor from previous response (nextCursor)"},
 			},
-			Examples: []string{"tori post thread 42"},
+			Examples: []string{"tori post thread p_01j..."},
 			Run:      runPostThreadCmd,
 		},
 		{
@@ -259,7 +259,7 @@ func cliRegistry() []*cliCmdDef {
 				`tori post create "Captured an idea" --tag Ideas`,
 				`tori post create --body "- [ ] Buy milk" --tag Reading`,
 				`tori post create "Check this chart" --attach ./chart.png`,
-				`tori post create "Follow-up" --reply-to 42`,
+				`tori post create "Follow-up" --reply-to p_01j...`,
 			},
 			Run: runPostCreateCmd,
 		},
@@ -286,7 +286,7 @@ func cliRegistry() []*cliCmdDef {
 				{Name: "clear-attachments", Type: "bool", Description: "Remove all existing attachments from the post"},
 			},
 			Mutates:  true,
-			Examples: []string{`tori post update 42 --add-tag Decisions`, `tori post update 42 --body "Revised thought"`},
+			Examples: []string{`tori post update p_01j... --add-tag Decisions`, `tori post update p_01j... --body "Revised thought"`},
 			Run:      runPostUpdateCmd,
 		},
 		{
@@ -300,7 +300,7 @@ func cliRegistry() []*cliCmdDef {
 				{Name: "toggle", Type: "bool", Description: "Toggle the task state"},
 			},
 			Mutates:  true,
-			Examples: []string{"tori post task 42 --line 1 --done", "tori post task 42 --line 1 --toggle"},
+			Examples: []string{"tori post task p_01j... --line 1 --done", "tori post task p_01j... --line 1 --toggle"},
 			Run:      runPostTaskCmd,
 		},
 		{
@@ -309,7 +309,7 @@ func cliRegistry() []*cliCmdDef {
 			Summary:  "Move a post (and its plain retweets) to the trash",
 			Args:     []cliArgDef{{Name: "id", Required: true, Description: "Post ID or tori://post/<id>"}},
 			Mutates:  true,
-			Examples: []string{"tori post delete 42"},
+			Examples: []string{"tori post delete p_01j..."},
 			Run:      runPostDeleteCmd,
 		},
 		{
@@ -317,7 +317,7 @@ func cliRegistry() []*cliCmdDef {
 			Summary:  "Restore a deleted post from the trash",
 			Args:     []cliArgDef{{Name: "id", Required: true, Description: "Post ID or tori://post/<id>"}},
 			Mutates:  true,
-			Examples: []string{"tori post restore 42"},
+			Examples: []string{"tori post restore p_01j..."},
 			Run:      runPostRestoreCmd,
 		},
 		{
@@ -329,7 +329,7 @@ func cliRegistry() []*cliCmdDef {
 			},
 			Mutates:     true,
 			Destructive: true,
-			Examples:    []string{"tori post purge 42 --yes"},
+			Examples:    []string{"tori post purge p_01j... --yes"},
 			Run:         runPostPurgeCmd,
 		},
 		// ---- task ----
@@ -360,7 +360,7 @@ func cliRegistry() []*cliCmdDef {
 				{Name: "toggle", Type: "bool", Description: "Toggle the task state"},
 			},
 			Mutates:  true,
-			Examples: []string{"tori task set 42 --line 1 --done"},
+			Examples: []string{"tori task set p_01j... --line 1 --done"},
 			Run:      runPostTaskCmd,
 		},
 		// ---- tag ----
@@ -436,7 +436,7 @@ func cliRegistry() []*cliCmdDef {
 			Summary:  "Restore a post from the trash",
 			Args:     []cliArgDef{{Name: "id", Required: true, Description: "Post ID or tori://post/<id>"}},
 			Mutates:  true,
-			Examples: []string{"tori trash restore 42"},
+			Examples: []string{"tori trash restore p_01j..."},
 			Run:      runPostRestoreCmd,
 		},
 		{
@@ -448,7 +448,7 @@ func cliRegistry() []*cliCmdDef {
 			},
 			Mutates:     true,
 			Destructive: true,
-			Examples:    []string{"tori trash purge 42 --yes"},
+			Examples:    []string{"tori trash purge p_01j... --yes"},
 			Run:         runPostPurgeCmd,
 		},
 		{
@@ -585,33 +585,31 @@ func parseTasks(body string) []cliTask {
 	return out
 }
 
-func parsePostID(raw string) (int64, error) {
+func parsePostID(raw string) (string, error) {
 	s := strings.TrimSpace(raw)
 	if id, ok := postLinkID(s); ok {
 		return id, nil
 	}
-	id, err := strconv.ParseInt(s, 10, 64)
-	if err != nil || id <= 0 {
-		return 0, usageErr("invalid post id %q (expected positive integer or tori://post/<id>)", raw)
+	if validPostID(s) {
+		return s, nil
 	}
-	return id, nil
+	return "", usageErr("invalid post id %q (expected post id like p_... or tori://post/<id>)", raw)
 }
 
-func parseCursor(raw string) (int64, int64, error) {
+func parseCursor(raw string) (int64, string, error) {
 	a, b, ok := strings.Cut(strings.TrimSpace(raw), ":")
 	if !ok || a == "" || b == "" {
-		return 0, 0, usageErr("invalid cursor %q (expected <ms>:<id>)", raw)
+		return 0, "", usageErr("invalid cursor %q (expected <ms>:<id>)", raw)
 	}
 	ms, err1 := strconv.ParseInt(a, 10, 64)
-	id, err2 := strconv.ParseInt(b, 10, 64)
-	if err1 != nil || err2 != nil || ms <= 0 || id <= 0 {
-		return 0, 0, usageErr("invalid cursor %q (expected <ms>:<id>)", raw)
+	if err1 != nil || ms <= 0 || !validPostID(b) {
+		return 0, "", usageErr("invalid cursor %q (expected <ms>:<id>)", raw)
 	}
-	return ms, id, nil
+	return ms, b, nil
 }
 
-func formatCursor(ms, id int64) string {
-	return strconv.FormatInt(ms, 10) + ":" + strconv.FormatInt(id, 10)
+func formatCursor(ms int64, id string) string {
+	return strconv.FormatInt(ms, 10) + ":" + id
 }
 
 func parseTimeBound(raw string, endOfDay bool, now time.Time) (int64, error) {
@@ -758,9 +756,12 @@ func resolveTag(store *Store, tags *[]Tag, selector string, createMissing bool) 
 }
 
 func rollbackTags(store *Store, ids []string) {
-	tags := &Tags{store}
+	if len(ids) == 0 {
+		return
+	}
+	defer store.read()()
 	for _, id := range ids {
-		_ = tags.Delete(id)
+		_, _ = store.db.Exec(`DELETE FROM tags WHERE id = ?`, id)
 	}
 }
 
@@ -853,9 +854,9 @@ type postMeta struct {
 	deletedAt sql.NullInt64
 }
 
-func fetchPostByID(store *Store, id int64) (Post, bool, bool, error) {
+func fetchPostByID(store *Store, id string) (Post, bool, bool, error) {
 	defer store.read()()
-	posts, err := scanPosts(store.db.Query(`SELECT `+postCols+` FROM posts p WHERE p.id = ?`, id))
+	posts, err := scanPosts(store.db.Query(`SELECT `+postCols+` FROM posts p WHERE p.id = ? AND p.purged_at IS NULL`, id))
 	if err != nil {
 		return Post{}, false, false, err
 	}
@@ -863,7 +864,7 @@ func fetchPostByID(store *Store, id int64) (Post, bool, bool, error) {
 		return Post{}, false, false, nil
 	}
 	var deletedAt sql.NullInt64
-	if err := store.db.QueryRow(`SELECT deleted_at FROM posts WHERE id = ?`, id).Scan(&deletedAt); err != nil {
+	if err := store.db.QueryRow(`SELECT deleted_at FROM posts WHERE id = ? AND purged_at IS NULL`, id).Scan(&deletedAt); err != nil {
 		return Post{}, false, false, err
 	}
 	if err := store.fill(posts); err != nil {
@@ -884,9 +885,9 @@ func enrichPosts(store *Store, posts []Post) ([]cliPost, error) {
 	}
 
 	var idArgs []any
-	seen := map[int64]bool{}
-	addID := func(id int64) {
-		if id > 0 && !seen[id] {
+	seen := map[string]bool{}
+	addID := func(id string) {
+		if id != "" && id != deletedRef && !seen[id] {
 			seen[id] = true
 			idArgs = append(idArgs, id)
 		}
@@ -898,7 +899,7 @@ func enrichPosts(store *Store, posts []Post) ([]cliPost, error) {
 		}
 	}
 
-	metas := map[int64]postMeta{}
+	metas := map[string]postMeta{}
 	for i := 0; i < len(idArgs); i += 500 {
 		chunk := idArgs[i:min(i+500, len(idArgs))]
 		rows, err := store.db.Query(`SELECT id, updated_at, deleted_at FROM posts WHERE id IN (`+placeholders(len(chunk))+`)`, chunk...)
@@ -906,7 +907,7 @@ func enrichPosts(store *Store, posts []Post) ([]cliPost, error) {
 			return nil, err
 		}
 		for rows.Next() {
-			var id int64
+			var id string
 			var m postMeta
 			if err := rows.Scan(&id, &m.updatedAt, &m.deletedAt); err != nil {
 				rows.Close()
@@ -929,10 +930,10 @@ func enrichPosts(store *Store, posts []Post) ([]cliPost, error) {
 	return out, nil
 }
 
-func toCLIPost(p Post, metas map[int64]postMeta, tagMap map[string]cliTagRef, filesDir string) cliPost {
+func toCLIPost(p Post, metas map[string]postMeta, tagMap map[string]cliTagRef, filesDir string) cliPost {
 	cp := cliPost{
 		ID:          p.ID,
-		URL:         fmt.Sprintf("tori://post/%d", p.ID),
+		URL:         "tori://post/" + p.ID,
 		Body:        p.Body,
 		CreatedAt:   time.UnixMilli(p.CreatedAt).Local().Format(time.RFC3339),
 		CreatedAtMs: p.CreatedAt,
@@ -961,7 +962,7 @@ func toCLIPost(p Post, metas map[int64]postMeta, tagMap map[string]cliTagRef, fi
 		}
 	}
 	for _, a := range p.Attachments {
-		cp.Attachments = append(cp.Attachments, toCLIAttachment(a, filesDir, 0, 0))
+		cp.Attachments = append(cp.Attachments, toCLIAttachment(a, filesDir, "", 0))
 	}
 	if p.Ref != nil {
 		ref := toCLIPost(*p.Ref, metas, tagMap, filesDir)
@@ -970,7 +971,7 @@ func toCLIPost(p Post, metas map[int64]postMeta, tagMap map[string]cliTagRef, fi
 	return cp
 }
 
-func toCLIAttachment(a Attachment, filesDir string, postID, createdAtMs int64) cliAttachment {
+func toCLIAttachment(a Attachment, filesDir string, postID string, createdAtMs int64) cliAttachment {
 	ca := cliAttachment{
 		ID:     a.ID,
 		Kind:   a.Kind,
@@ -994,8 +995,8 @@ func toCLIAttachment(a Attachment, filesDir string, postID, createdAtMs int64) c
 
 func validateExistingAttachmentID(store *Store, id string) error {
 	defer store.read()()
-	var postID sql.NullInt64
-	err := store.db.QueryRow(`SELECT post_id FROM attachments WHERE id = ?`, id).Scan(&postID)
+	var postID sql.NullString
+	err := store.db.QueryRow(`SELECT post_id FROM attachments WHERE id = ? AND deleted_at IS NULL`, id).Scan(&postID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return notFoundErr("attachment %q not found", id)
 	}
@@ -1003,7 +1004,7 @@ func validateExistingAttachmentID(store *Store, id string) error {
 		return err
 	}
 	if postID.Valid {
-		return conflictErr("attachment %q is already attached to post %d", id, postID.Int64)
+		return conflictErr("attachment %q is already attached to post %s", id, postID.String)
 	}
 	return nil
 }
@@ -1070,16 +1071,16 @@ func (u *uploadedBatch) rollback() {
 	}
 }
 
-func checkActiveTargetPost(store *Store, id int64) error {
+func checkActiveTargetPost(store *Store, id string) error {
 	_, exists, deleted, err := fetchPostByID(store, id)
 	if err != nil {
 		return err
 	}
 	if !exists {
-		return notFoundErr("target post %d not found", id)
+		return notFoundErr("target post %s not found", id)
 	}
 	if deleted {
-		return notFoundErr("target post %d was deleted", id)
+		return notFoundErr("target post %s was deleted", id)
 	}
 	return nil
 }
@@ -1221,7 +1222,8 @@ func queryPostList(ctx *cliCtx, p *parsedArgs, forcedView string) (any, error) {
 		return nil, err
 	}
 
-	var beforeTime, beforeID int64
+	var beforeTime int64
+	var beforeID string
 	if p.has("cursor") {
 		beforeTime, beforeID, err = parseCursor(p.str("cursor"))
 		if err != nil {
@@ -1270,7 +1272,7 @@ func runPostGetCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 		return nil, err
 	}
 	if !exists {
-		return nil, notFoundErr("post %d not found", id)
+		return nil, notFoundErr("post %s not found", id)
 	}
 	enriched, err := enrichPosts(ctx.store, []Post{post})
 	if err != nil {
@@ -1292,7 +1294,7 @@ func runPostThreadCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 		return nil, err
 	}
 	if !exists {
-		return nil, notFoundErr("post %d not found", id)
+		return nil, notFoundErr("post %s not found", id)
 	}
 
 	limit := 200
@@ -1303,7 +1305,8 @@ func runPostThreadCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 		}
 	}
 
-	var beforeTime, beforeID int64
+	var beforeTime int64
+	var beforeID string
 	if p.has("cursor") {
 		beforeTime, beforeID, err = parseCursor(p.str("cursor"))
 		if err != nil {
@@ -1312,7 +1315,7 @@ func runPostThreadCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 	}
 
 	page, err := (&Posts{ctx.store}).List(Query{
-		View:       "thread:" + strconv.FormatInt(id, 10),
+		View:       "thread:" + id,
 		BeforeTime: beforeTime,
 		BeforeID:   beforeID,
 		Limit:      limit,
@@ -1350,7 +1353,7 @@ func runPostCreateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 		return nil, err
 	}
 
-	var replyTo, repostOf int64
+	var replyTo, repostOf string
 	if p.has("reply-to") {
 		replyTo, err = parsePostID(p.str("reply-to"))
 		if err != nil {
@@ -1363,7 +1366,7 @@ func runPostCreateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 			return nil, err
 		}
 	}
-	if replyTo > 0 && repostOf > 0 {
+	if replyTo != "" && repostOf != "" {
 		return nil, usageErr("a post can specify --reply-to or --repost-of, not both")
 	}
 
@@ -1373,19 +1376,19 @@ func runPostCreateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 	attachIDs := p.list("attach-id")
 
 	trimmedBody := strings.TrimSpace(body)
-	if trimmedBody == "" && len(attachFiles) == 0 && len(attachTexts) == 0 && len(attachTextFiles) == 0 && len(attachIDs) == 0 && repostOf <= 0 {
+	if trimmedBody == "" && len(attachFiles) == 0 && len(attachTexts) == 0 && len(attachTextFiles) == 0 && len(attachIDs) == 0 && repostOf == "" {
 		return nil, usageErr("a post needs some text, an attachment, or --repost-of")
 	}
 	if len([]rune(trimmedBody)) > maxBody {
 		return nil, usageErr("posts are %d characters at most", maxBody)
 	}
 
-	if replyTo > 0 {
+	if replyTo != "" {
 		if err := checkActiveTargetPost(ctx.store, replyTo); err != nil {
 			return nil, err
 		}
 	}
-	if repostOf > 0 {
+	if repostOf != "" {
 		if err := checkActiveTargetPost(ctx.store, repostOf); err != nil {
 			return nil, err
 		}
@@ -1507,10 +1510,10 @@ func runPostUpdateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 		return nil, err
 	}
 	if !exists {
-		return nil, notFoundErr("post %d not found", id)
+		return nil, notFoundErr("post %s not found", id)
 	}
 	if deleted {
-		return nil, usageErr("post %d is in the trash; restore it before updating", id)
+		return nil, usageErr("post %s is in the trash; restore it before updating", id)
 	}
 
 	nextBody := existing.Body
@@ -1537,7 +1540,7 @@ func runPostUpdateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 		removeAttSet := map[string]bool{}
 		for _, aid := range p.list("remove-attach") {
 			if !existingAttSet[aid] {
-				return nil, notFoundErr("attachment %q is not on post %d", aid, id)
+				return nil, notFoundErr("attachment %q is not on post %s", aid, id)
 			}
 			removeAttSet[aid] = true
 		}
@@ -1687,16 +1690,16 @@ func runPostTaskCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 		return nil, err
 	}
 	if !exists {
-		return nil, notFoundErr("post %d not found", id)
+		return nil, notFoundErr("post %s not found", id)
 	}
 	if deleted {
-		return nil, usageErr("post %d is in the trash; restore it before updating tasks", id)
+		return nil, usageErr("post %s is in the trash; restore it before updating tasks", id)
 	}
 
 	tasks := parseTasks(existing.Body)
 	idx := slices.IndexFunc(tasks, func(t cliTask) bool { return t.Line == line })
 	if idx < 0 {
-		return nil, usageErr("line %d of post %d is not a checklist task", line, id)
+		return nil, usageErr("line %d of post %s is not a checklist task", line, id)
 	}
 
 	var targetDone bool
@@ -1709,7 +1712,7 @@ func runPostTaskCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 	updated, err := (&Posts{ctx.store}).SetTask(id, line, targetDone)
 	if err != nil {
 		if strings.Contains(err.Error(), "this post changed") {
-			return nil, usageErr("line %d of post %d is not a checklist task", line, id)
+			return nil, usageErr("line %d of post %s is not a checklist task", line, id)
 		}
 		return nil, err
 	}
@@ -1733,7 +1736,7 @@ func runPostDeleteCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 		return nil, err
 	}
 	if !exists {
-		return nil, notFoundErr("post %d not found", id)
+		return nil, notFoundErr("post %s not found", id)
 	}
 	if deleted {
 		return map[string]any{"id": id, "deleted": true, "alreadyDeleted": true}, nil
@@ -1757,10 +1760,10 @@ func runPostRestoreCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 		return nil, err
 	}
 	if !exists {
-		return nil, notFoundErr("post %d not found", id)
+		return nil, notFoundErr("post %s not found", id)
 	}
 	if !deleted {
-		return nil, usageErr("post %d is not in the trash", id)
+		return nil, usageErr("post %s is not in the trash", id)
 	}
 	if err := (&Posts{ctx.store}).Restore(id); err != nil {
 		return nil, err
@@ -1792,10 +1795,10 @@ func runPostPurgeCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 		return nil, err
 	}
 	if !exists {
-		return nil, notFoundErr("post %d not found", id)
+		return nil, notFoundErr("post %s not found", id)
 	}
 	if !deleted {
-		return nil, usageErr("post %d must be in the trash before purging (run 'tori post delete %d' first)", id, id)
+		return nil, usageErr("post %s must be in the trash before purging (run 'tori post delete %s' first)", id, id)
 	}
 	if err := (&Posts{ctx.store}).purge(id); err != nil {
 		return nil, err
@@ -1849,6 +1852,7 @@ func runTaskListCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 
 	where := []string{
 		"p.deleted_at IS NULL",
+		"p.purged_at IS NULL",
 		"(p.body LIKE '%[ ]%' OR p.body LIKE '%[x]%' OR p.body LIKE '%[X]%')",
 	}
 	var args []any
@@ -1857,12 +1861,12 @@ func runTaskListCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		where = append(where, "EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id AND pt.tag_id = ?)")
+		where = append(where, "EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id AND pt.tag_id = ? AND pt.deleted_at IS NULL)")
 		args = append(args, tag.ID)
 	}
 	if s := strings.TrimSpace(p.str("search")); s != "" {
 		esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
-		where = append(where, `(p.body LIKE ? ESCAPE '\' OR EXISTS (SELECT 1 FROM attachments a WHERE a.post_id = p.id AND a.name LIKE ? ESCAPE '\'))`)
+		where = append(where, `(p.body LIKE ? ESCAPE '\' OR EXISTS (SELECT 1 FROM attachments a WHERE a.post_id = p.id AND a.deleted_at IS NULL AND a.name LIKE ? ESCAPE '\'))`)
 		args = append(args, "%"+esc+"%", "%"+esc+"%")
 	}
 	if fromMs > 0 {
@@ -1875,7 +1879,7 @@ func runTaskListCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 	}
 
 	type rawPost struct {
-		id        int64
+		id        string
 		body      string
 		createdAt int64
 	}
@@ -1906,7 +1910,7 @@ func runTaskListCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 	}
 
 	// Load tags for posts that actually hold matching tasks.
-	postTags := map[int64][]cliTagRef{}
+	postTags := map[string][]cliTagRef{}
 	if len(matched) > 0 {
 		if err := func() error {
 			defer ctx.store.read()()
@@ -1918,15 +1922,14 @@ func runTaskListCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 				}
 				rows, err := ctx.store.db.Query(
 					`SELECT pt.post_id, pt.tag_id FROM post_tags pt JOIN tags t ON t.id = pt.tag_id
-					 WHERE pt.post_id IN (`+placeholders(len(ids))+`) ORDER BY t.position`,
+					 WHERE pt.deleted_at IS NULL AND t.deleted_at IS NULL AND pt.post_id IN (`+placeholders(len(ids))+`) ORDER BY t.position, t.created_at, t.id`,
 					ids...,
 				)
 				if err != nil {
 					return err
 				}
 				for rows.Next() {
-					var pid int64
-					var tid string
+					var pid, tid string
 					if err := rows.Scan(&pid, &tid); err != nil {
 						rows.Close()
 						return err
@@ -1972,7 +1975,7 @@ func runTaskListCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 			}
 			items = append(items, cliTaskItem{
 				PostID:    r.id,
-				PostURL:   fmt.Sprintf("tori://post/%d", r.id),
+				PostURL:   "tori://post/" + r.id,
 				CreatedAt: time.UnixMilli(r.createdAt).Local().Format(time.RFC3339),
 				Tags:      tags,
 				Line:      t.Line,
@@ -2152,7 +2155,7 @@ func runAttachmentGetCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 	var (
 		a         Attachment
 		file      string
-		postID    sql.NullInt64
+		postID    sql.NullString
 		createdAt int64
 		filesDir  string
 		err       error
@@ -2161,7 +2164,7 @@ func runAttachmentGetCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 		defer ctx.store.read()()
 		filesDir = ctx.store.files
 		err = ctx.store.db.QueryRow(
-			`SELECT id, kind, name, mime, size, file, text, width, height, post_id, created_at FROM attachments WHERE id = ?`,
+			`SELECT id, kind, name, mime, size, file, text, width, height, post_id, created_at FROM attachments WHERE id = ? AND deleted_at IS NULL`,
 			id,
 		).Scan(&a.ID, &a.Kind, &a.Name, &a.Mime, &a.Size, &file, &a.Text, &a.Width, &a.Height, &postID, &createdAt)
 	}()
@@ -2172,7 +2175,7 @@ func runAttachmentGetCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 		return nil, err
 	}
 	a.URL = attachmentURL(file)
-	return toCLIAttachment(a, filesDir, postID.Int64, createdAt), nil
+	return toCLIAttachment(a, filesDir, postID.String, createdAt), nil
 }
 
 func runAttachmentAddCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
@@ -2191,7 +2194,7 @@ func runAttachmentAddCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return toCLIAttachment(a, ctx.store.files, 0, 0), nil
+	return toCLIAttachment(a, ctx.store.files, "", 0), nil
 }
 
 func runAttachmentAddTextCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
@@ -2212,7 +2215,7 @@ func runAttachmentAddTextCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return toCLIAttachment(a, ctx.store.files, 0, 0), nil
+	return toCLIAttachment(a, ctx.store.files, "", 0), nil
 }
 
 func runAttachmentDiscardCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
@@ -2333,7 +2336,7 @@ func runExportCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 		if err != nil {
 			return nil, nil, err
 		}
-		posts, err := scanPosts(ctx.store.db.Query(`SELECT ` + postCols + ` FROM posts p WHERE p.deleted_at IS NULL ORDER BY p.created_at, p.id`))
+		posts, err := scanPosts(ctx.store.db.Query(`SELECT ` + postCols + ` FROM posts p WHERE p.deleted_at IS NULL AND p.purged_at IS NULL ORDER BY p.created_at, p.id`))
 		if err != nil {
 			return nil, nil, err
 		}
@@ -2369,7 +2372,7 @@ func runOpenCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		target = fmt.Sprintf("tori://post/%d", id)
+		target = "tori://post/" + id
 	}
 
 	var cmd *exec.Cmd
