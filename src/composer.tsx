@@ -213,17 +213,6 @@ export function Composer(props: {
             />
           </div>
         ) : null}
-        {menu ? (
-          <TagMenu
-            class="above"
-            title="Tags for this post"
-            tags={tags}
-            selected={chosen}
-            onToggle={(id) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]))}
-            onCreate={(name) => props.onCreateTag(name).then((t) => addTag(t.id), (e) => setError(message(e)))}
-            onClose={() => setMenu(false)}
-          />
-        ) : null}
         <div
           class={"composer" + (drop ? " drop" : "")}
           onDragOver={(e) => {
@@ -317,12 +306,26 @@ export function Composer(props: {
                 </span>
               );
             })}
-            <button class="tool dashed" aria-expanded={menu} onMouseDown={(e) => menu && e.stopPropagation()} onClick={() => setMenu(!menu)}>
-              <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true">
-                <path d="M5 1.5L3.5 12.5M10.5 1.5L9 12.5M1.5 4.5h11M1 9.5h11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
-              </svg>
-              {chosen.length ? "Tag" : "Add tag"}
-            </button>
+            {/* The menu opens just above the button that opens it. */}
+            <span class="tag-anchor">
+              <button class="tool dashed" aria-expanded={menu} onMouseDown={(e) => menu && e.stopPropagation()} onClick={() => setMenu(!menu)}>
+                <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true">
+                  <path d="M5 1.5L3.5 12.5M10.5 1.5L9 12.5M1.5 4.5h11M1 9.5h11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+                </svg>
+                {chosen.length ? "Tag" : "Add tag"}
+              </button>
+              {menu ? (
+                <TagMenu
+                  class="above"
+                  title="Tags for this post"
+                  tags={tags}
+                  selected={chosen}
+                  onToggle={(id) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]))}
+                  onCreate={(name) => props.onCreateTag(name).then((t) => addTag(t.id), (e) => setError(message(e)))}
+                  onClose={() => setMenu(false)}
+                />
+              ) : null}
+            </span>
             {error ? <span class="err">{error}</span> : null}
             {draft.length > MAX * 0.9 ? <span class={"counter" + (over ? " over" : "")}>{draft.length} / {MAX}</span> : null}
             <button class="send" aria-label="Post" title="Post (Enter)" disabled={empty || over || busy || sending} onClick={send}>

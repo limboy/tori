@@ -139,6 +139,7 @@ button.file:hover { border-color: var(--faint); }
 .tool:hover { background: var(--hover); color: var(--ink); }
 .tool.dashed { border-style: dashed; }
 .tool.square { padding: 0; width: 30px; }
+.tag-anchor { position: relative; display: inline-flex; }
 .chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 2px 0 4px; border-radius: 8px; background: var(--chip); font-size: 13px; font-weight: 500; }
 .chip button { width: 24px; height: 26px; border: 0; background: transparent; display: grid; place-items: center; padding: 0; color: var(--faint); }
 .chip button:hover { color: var(--ink); }
