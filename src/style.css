@@ -215,7 +215,12 @@ html.settings-page {
   font-size: 13px;
 }
 html.settings-page, html.settings-page body, html.settings-page #app { height: auto; }
-html.settings-page body { background: var(--set-bg); overflow: visible; }
+/* The page is exactly as tall as the window, so it never scrolls: no
+   rubber-banding, and no scrolling as a drag selects past an edge. */
+html.settings-page, html.settings-page body { overflow: hidden; overscroll-behavior: none; }
+html.settings-page body { background: var(--set-bg); -webkit-user-select: none; user-select: none; }
+/* Controls keep the arrow, as AppKit's do. */
+html.settings-page button { cursor: default; }
 .settings { display: flex; flex-direction: column; padding-bottom: 22px; }
 
 .set-toolbar { --app-region: drag; display: flex; flex-direction: column; align-items: center; border-bottom: 1px solid var(--group-line); padding-bottom: 6px; }
