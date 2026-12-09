@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo"
@@ -93,6 +94,10 @@ type Query struct {
 	// thread that post is part of, from the post that started it.
 	View   string `json:"view"`
 	Search string `json:"search"`
+	// From and To, in milliseconds since the Unix epoch, keep posts written
+	// at or after From and before To; zero leaves that end open.
+	From int64 `json:"from"`
+	To   int64 `json:"to"`
 	// BeforeTime and BeforeID, from the oldest post of the previous page,
 	// ask for older posts; zero asks for the newest.
 	BeforeTime int64 `json:"beforeTime"`
@@ -277,33 +282,22 @@ func (p *Posts) List(q Query) (FeedPage, error) {
 	if q.Limit <= 0 || q.Limit > 200 {
 		q.Limit = 50
 	}
-	where := []string{"p.deleted_at IS NULL"}
-	args := []any{}
-	switch q.View {
-	case "", "all":
-	case "untagged":
-		where = append(where, "NOT EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id)")
-	default:
-		if id, ok := strings.CutPrefix(q.View, "thread:"); ok {
-			n, err := strconv.ParseInt(id, 10, 64)
-			if err != nil {
-				return FeedPage{}, errors.New("no such thread")
-			}
-			root, err := p.s.threadRoot(n)
-			if err != nil {
-				return FeedPage{}, err
-			}
-			where = append(where, `p.id IN (WITH RECURSIVE t(id) AS (SELECT ? UNION SELECT c.id FROM posts c JOIN t ON c.reply_to = t.id) SELECT id FROM t)`)
-			args = append(args, root)
-			break
-		}
-		where = append(where, "EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id AND pt.tag_id = ?)")
-		args = append(args, q.View)
+	where, args, err := p.s.viewWhere(q.View)
+	if err != nil {
+		return FeedPage{}, err
 	}
 	if s := strings.TrimSpace(q.Search); s != "" {
 		esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 		where = append(where, `(p.body LIKE ? ESCAPE '\' OR EXISTS (SELECT 1 FROM attachments a WHERE a.post_id = p.id AND a.name LIKE ? ESCAPE '\'))`)
 		args = append(args, "%"+esc+"%", "%"+esc+"%")
+	}
+	if q.From > 0 {
+		where = append(where, "p.created_at >= ?")
+		args = append(args, q.From)
+	}
+	if q.To > 0 {
+		where = append(where, "p.created_at < ?")
+		args = append(args, q.To)
 	}
 	if q.BeforeTime > 0 {
 		where = append(where, "(p.created_at < ? OR (p.created_at = ? AND p.id < ?))")
@@ -323,6 +317,69 @@ func (p *Posts) List(q Query) (FeedPage, error) {
 		return FeedPage{}, err
 	}
 	return page, nil
+}
+
+// viewWhere is the condition, on posts as p, that selects a view's posts:
+// "all", "untagged", a tag's ID, or "thread:<post ID>".
+func (s *Store) viewWhere(view string) ([]string, []any, error) {
+	where := []string{"p.deleted_at IS NULL"}
+	switch view {
+	case "", "all":
+	case "untagged":
+		where = append(where, "NOT EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id)")
+	default:
+		if id, ok := strings.CutPrefix(view, "thread:"); ok {
+			n, err := strconv.ParseInt(id, 10, 64)
+			if err != nil {
+				return nil, nil, errors.New("no such thread")
+			}
+			root, err := s.threadRoot(n)
+			if err != nil {
+				return nil, nil, err
+			}
+			where = append(where, `p.id IN (WITH RECURSIVE t(id) AS (SELECT ? UNION SELECT c.id FROM posts c JOIN t ON c.reply_to = t.id) SELECT id FROM t)`)
+			return where, []any{root}, nil
+		}
+		where = append(where, "EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id AND pt.tag_id = ?)")
+		return where, []any{view}, nil
+	}
+	return where, nil, nil
+}
+
+// DayCount is how many posts were written on a day.
+type DayCount struct {
+	// Day is the date in local time, as "2006-01-02".
+	Day   string `json:"day"`
+	Count int    `json:"count"`
+}
+
+// Days counts a view's posts by the day they were written, in local time,
+// oldest first, for the sidebar's activity heatmap.
+func (p *Posts) Days(view string) ([]DayCount, error) {
+	defer p.s.read()()
+	where, args, err := p.s.viewWhere(view)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := p.s.db.Query(`SELECT p.created_at FROM posts p WHERE `+strings.Join(where, " AND ")+` ORDER BY p.created_at`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	days := []DayCount{}
+	for rows.Next() {
+		var ms int64
+		if err := rows.Scan(&ms); err != nil {
+			return nil, err
+		}
+		day := time.UnixMilli(ms).Local().Format(time.DateOnly)
+		if n := len(days); n > 0 && days[n-1].Day == day {
+			days[n-1].Count++
+		} else {
+			days = append(days, DayCount{Day: day, Count: 1})
+		}
+	}
+	return days, rows.Err()
 }
 
 // postCols are the columns scanPosts reads, of posts as p.

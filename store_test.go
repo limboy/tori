@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func openTest(t *testing.T) (*Posts, *Tags, *Files) {
@@ -85,6 +86,35 @@ func TestPostsByTagSearchAndPaging(t *testing.T) {
 	found, _ := posts.List(Query{View: "all", Search: "post c"})
 	if len(found.Posts) != 1 {
 		t.Fatalf("search found %d posts, want 1", len(found.Posts))
+	}
+	// From is inclusive and To exclusive.
+	all, _ := posts.List(Query{View: "all"})
+	newest, oldest := all.Posts[0].CreatedAt, all.Posts[len(all.Posts)-1].CreatedAt
+	for _, c := range []struct {
+		from, to int64
+		want     int
+	}{
+		{oldest, 0, 7},
+		{newest + 1, 0, 0},
+		{0, newest + 1, 7},
+		{0, oldest, 0},
+		{oldest, newest + 1, 7},
+	} {
+		got, _ := posts.List(Query{View: "all", From: c.from, To: c.to})
+		if len(got.Posts) != c.want {
+			t.Fatalf("from %d to %d found %d posts, want %d", c.from, c.to, len(got.Posts), c.want)
+		}
+	}
+	days, err := posts.Days(reading.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := 0
+	for _, d := range days {
+		sum += d.Count
+	}
+	if sum != 4 || days[len(days)-1].Day != time.UnixMilli(newest).Local().Format(time.DateOnly) {
+		t.Fatalf("days = %+v", days)
 	}
 	pct, _ := posts.List(Query{View: "all", Search: "%"})
 	if len(pct.Posts) != 0 {

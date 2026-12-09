@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isCallError } from "mygo-runtime";
-import { Files, Posts, Tags, events, type Counts, type Post, type Tag, type TagInput } from "./mygo";
+import { Files, Posts, Tags, events, type Counts, type DayCount, type Post, type Tag, type TagInput } from "./mygo";
 import { Markdown } from "./markdown";
 import { COLORS, TagEditor, TagPill, Tile } from "./tags";
 import { Composer, Glyph, REPLY_ICON, RETWEET_ICON, isVideo, sizeLabel, snippet, type Context } from "./composer";
 import { Video } from "./video";
+import { ANY_TIME, Heatmap, bounds, inRange, isAnyTime, rangeLabel, rangePhrase, type Range } from "./dates";
 
 const PAGE = 50;
 const message = (e: unknown) => (isCallError(e) || e instanceof Error ? e.message : String(e));
@@ -68,6 +69,8 @@ export function App() {
   const [view, setView] = useState("all");
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
+  const [range, setRange] = useState<Range>(ANY_TIME);
+  const [days, setDays] = useState<DayCount[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -106,6 +109,9 @@ export function App() {
   const byId = useMemo(() => new Map(tags.map((t) => [t.id, t])), [tags]);
   const viewTag = byId.get(view);
   const thread = view.startsWith("thread:");
+  // A thread shows all of itself, whatever the date range.
+  const dated = !thread && !isAnyTime(range);
+  const { from, to } = dated ? bounds(range) : { from: 0, to: 0 };
 
   const showToast = (text: string, undo?: () => void) => {
     clearTimeout(toastTimer.current);
@@ -122,14 +128,14 @@ export function App() {
   const loadFeed = useCallback(
     async (keep = 0) => {
       const my = ++seq.current;
-      const page = await Posts.list({ view, search: query, beforeTime: 0, beforeID: 0, limit: Math.max(PAGE, keep) });
+      const page = await Posts.list({ view, search: query, from, to, beforeTime: 0, beforeID: 0, limit: Math.max(PAGE, keep) });
       if (my !== seq.current) return;
       setPosts(page.posts.slice().reverse());
       setHasMore(page.hasMore);
       setLoaded(true);
       setShownView(view);
     },
-    [view, query],
+    [view, query, from, to],
   );
 
   const loadOlder = async () => {
@@ -138,7 +144,7 @@ export function App() {
     loadingOlder.current = true;
     const my = seq.current;
     try {
-      const page = await Posts.list({ view, search: query, beforeTime: oldest.createdAt, beforeID: oldest.id, limit: PAGE });
+      const page = await Posts.list({ view, search: query, from, to, beforeTime: oldest.createdAt, beforeID: oldest.id, limit: PAGE });
       if (my !== seq.current) return;
       const el = feed.current;
       restore.current = el ? el.scrollHeight - el.scrollTop : null;
@@ -159,6 +165,7 @@ export function App() {
         setView("all");
         setSearch("");
         setQuery("");
+        setRange(ANY_TIME);
         toBottom.current = true;
         loadFeedRef.current();
       } else loadFeedRef.current(postsRef.current.length);
@@ -166,6 +173,21 @@ export function App() {
   }, []);
   const loadFeedRef = useRef(loadFeed);
   loadFeedRef.current = loadFeed;
+
+  // The heatmap follows the tag on screen; a thread shows everything's.
+  const heatView = thread ? "all" : view;
+  const loadDays = useCallback(async () => {
+    const d = await Posts.days(heatView);
+    if (heatView === heatViewRef.current) setDays(d);
+  }, [heatView]);
+  const heatViewRef = useRef(heatView);
+  heatViewRef.current = heatView;
+  const loadDaysRef = useRef(loadDays);
+  loadDaysRef.current = loadDays;
+  useEffect(() => {
+    loadDays();
+  }, [loadDays]);
+  useEffect(() => events.toriChanged.on(() => loadDaysRef.current()), []);
 
   useEffect(() => {
     toBottom.current = true;
@@ -416,7 +438,15 @@ export function App() {
       </button>
     );
   };
-  const sub = query ? `${posts.length}${hasMore ? "+" : ""} matching “${query}”` : `${total} ${total === 1 ? "post" : "posts"}`;
+  const shown = `${posts.length}${hasMore ? "+" : ""}`;
+  const sub =
+    query && dated
+      ? `${shown} matching “${query}” · ${rangeLabel(range)}`
+      : query
+        ? `${shown} matching “${query}”`
+        : dated
+          ? `${shown} ${posts.length === 1 && !hasMore ? "post" : "posts"} · ${rangeLabel(range)}`
+          : `${total} ${total === 1 ? "post" : "posts"}`;
 
   return (
     <div class="app">
@@ -498,6 +528,7 @@ export function App() {
               </button>
             ) : null}
           </div>
+          <Heatmap days={days} range={range} onChange={setRange} />
         </div>
       </aside>
       {narrow ? <button class={"side-scrim" + (side ? "" : " closed")} aria-label="Close sidebar" tabIndex={side ? 0 : -1} onClick={() => setSide(false)} /> : null}
@@ -545,11 +576,17 @@ export function App() {
               <div class="empty">
                 {query ? (
                   <>
-                    <strong>No posts match “{query}”</strong>Try fewer words, or another tag.
+                    <strong>No posts match “{query}”</strong>
+                    {dated ? "Try fewer words, or another date." : "Try fewer words, or another tag."}
                   </>
                 ) : thread ? (
                   <>
                     <strong>This thread is gone</strong>Its posts were deleted.
+                  </>
+                ) : dated ? (
+                  <>
+                    <strong>Nothing written {rangePhrase(range)}</strong>
+                    Pick another date, or clear it.
                   </>
                 ) : viewTag ? (
                   <>
@@ -678,6 +715,8 @@ export function App() {
             toBottom.current = true;
             setFresh(p.id);
             if (query) setSearch("");
+            // A post the date filter would hide clears it.
+            if (dated && !inRange(range, p.createdAt)) setRange(ANY_TIME);
             if (thread && p.replyTo) return;
             if (thread) setView(back);
             else if (view !== "all" && view !== "untagged" && !p.tags.includes(view)) setView("all");

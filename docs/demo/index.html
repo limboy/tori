@@ -101,7 +101,23 @@
       else if (q.view?.startsWith("thread:")) { const ids = threadOf(Number(q.view.slice(7))); ps = ps.filter((p) => ids.has(p.id)); }
       else if (q.view && q.view !== "all") ps = ps.filter((p) => p.tags.includes(q.view));
       if (q.search) ps = ps.filter((p) => p.body.toLowerCase().includes(q.search.toLowerCase()));
+      if (q.from) ps = ps.filter((p) => p.createdAt >= q.from);
+      if (q.to) ps = ps.filter((p) => p.createdAt < q.to);
       return { posts: ps.map(shown), hasMore: false };
+    },
+    "Posts.Days": (view) => {
+      let ps = live();
+      if (view === "untagged") ps = ps.filter((p) => !p.tags.length);
+      else if (view && view !== "all") ps = ps.filter((p) => p.tags.includes(view));
+      const pad = (n) => String(n).padStart(2, "0");
+      const out = [];
+      for (const p of ps.slice().sort((a, b) => a.createdAt - b.createdAt)) {
+        const d = new Date(p.createdAt);
+        const day = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+        if (out.length && out[out.length - 1].day === day) out[out.length - 1].count++;
+        else out.push({ day, count: 1 });
+      }
+      return out;
     },
     "Posts.Create": (i) => {
       const p = post(Date.now(), i.body.trim(), i.tags, [], i.replyTo > 0 ? target(i.replyTo) : 0, i.repostOf > 0 ? target(i.repostOf) : 0);

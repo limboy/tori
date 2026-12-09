@@ -38,6 +38,13 @@ export interface Counts {
   untagged: number;
 }
 
+/** DayCount is how many posts were written on a day. */
+export interface DayCount {
+  /** Day is the date in local time, as "2006-01-02". */
+  day: string;
+  count: number;
+}
+
 /** FeedPage is a page of the feed, newest first. */
 export interface FeedPage {
   posts: Post[];
@@ -101,6 +108,12 @@ export interface Query {
   view: string;
   search: string;
   /**
+   * From and To, in milliseconds since the Unix epoch, keep posts written
+   * at or after From and before To; zero leaves that end open.
+   */
+  from: number;
+  to: number;
+  /**
    * BeforeTime and BeforeID, from the oldest post of the previous page,
    * ask for older posts; zero asks for the newest.
    */
@@ -154,6 +167,11 @@ export const Posts = {
    * added.
    */
   create: bind<[NewPost], Post>("Posts.Create", (in_: NewPost) => [in_]),
+  /**
+   * Days counts a view's posts by the day they were written, in local time,
+   * oldest first, for the sidebar's activity heatmap.
+   */
+  days: bind<[string], DayCount[]>("Posts.Days", (view: string) => [view]),
   /**
    * Delete moves a post to the trash, from which Restore brings it back. The
    * trash empties itself an hour later, the next time Tori starts. Retweets
