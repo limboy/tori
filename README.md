@@ -79,7 +79,9 @@ Tori includes a headless CLI inside the same binary, reading and writing your lo
 
 ### Installation
 
-Symlink the binary inside `Tori.app`:
+From the Tori app, choose **Tori → Install Command Line Tool…** (or open **Settings → CLI** and click **Install**).
+
+Or symlink the binary manually:
 
 ```bash
 ln -sf /Applications/Tori.app/Contents/MacOS/Tori /usr/local/bin/tori

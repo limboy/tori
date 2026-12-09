@@ -1,7 +1,7 @@
 import type { JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { isCallError } from "mygo-runtime";
-import { Settings, events, type Appearance, type Font, type SettingsInfo } from "./mygo";
+import { Settings, events, type Appearance, type CLIStatus, type Font, type SettingsInfo } from "./mygo";
 import { sizeLabel } from "./composer";
 import { DEFAULT_SIZE, FONTS, FONT_STACKS, MAX_SIZE, MIN_SIZE, applyLook } from "./look";
 
@@ -13,7 +13,7 @@ const LOOKS: { id: Appearance; label: string }[] = [
   { id: "dark", label: "Dark" },
 ];
 
-type Pane = "appearance" | "library";
+type Pane = "appearance" | "library" | "cli";
 
 const PANES: { id: Pane; label: string; icon: JSX.Element }[] = [
   {
@@ -42,14 +42,35 @@ const PANES: { id: Pane; label: string; icon: JSX.Element }[] = [
       </svg>
     ),
   },
+  {
+    id: "cli",
+    label: "CLI",
+    icon: (
+      <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
+        <rect x="2.8" y="4" width="16.4" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.5" />
+        <path
+          d="M6.8 8.8l3.2 2.4-3.2 2.4M11.4 13.6h4"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+    ),
+  },
 ];
 
-/** The Settings window: appearance, text, and where the library lives. */
+/** The Settings window: appearance, text, library, and CLI. */
 export function SettingsPage() {
   const [tab, setTab] = useState<Pane>("appearance");
   const [info, setInfo] = useState<SettingsInfo | null>(null);
+  const [cli, setCli] = useState<CLIStatus | null>(null);
   const [busy, setBusy] = useState(false);
+  const [cliBusy, setCliBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
+  const copyTimer = useRef<number | undefined>(undefined);
 
   const load = () =>
     Settings.get()
@@ -84,6 +105,17 @@ export function SettingsPage() {
     load();
     // Counts change as posts come and go in the main window.
     return events.toriChanged.on(load);
+  }, []);
+
+  useEffect(() => {
+    Settings.cliStatus()
+      .then(setCli)
+      .catch(() => {});
+    const off = events.toriCli.on(setCli);
+    return () => {
+      off();
+      clearTimeout(copyTimer.current);
+    };
   }, []);
 
   const setLook = async (a: Appearance) => {
@@ -139,7 +171,46 @@ export function SettingsPage() {
     }
   };
 
+  const runCLIAction = async (fn: () => Promise<CLIStatus>) => {
+    setCliBusy(true);
+    setError("");
+    try {
+      setCli(await fn());
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setCliBusy(false);
+    }
+  };
+
+  const copyCommand = () => {
+    navigator.clipboard?.writeText("tori schema").catch(() => {});
+    clearTimeout(copyTimer.current);
+    setCopied(true);
+    copyTimer.current = window.setTimeout(() => setCopied(false), 1500);
+  };
+
   const pane = PANES.find((p) => p.id === tab)!;
+  const cliState = cli?.state;
+  const cliBadge =
+    cliState === "installed"
+      ? { label: "Installed", cls: "badge ok" }
+      : cliState === "outdated"
+        ? { label: "Update Available", cls: "badge warn" }
+        : cliState === "conflict"
+          ? { label: "Conflict", cls: "badge warn" }
+          : cliState === "not_installed"
+            ? { label: "Not Installed", cls: "badge" }
+            : null;
+  const cliDesc = !cli
+    ? " "
+    : cli.state === "installed"
+      ? `Linked at ${cli.path}`
+      : cli.state === "outdated"
+        ? `Currently points to ${cli.target ?? "another copy of Tori"}`
+        : cli.state === "conflict"
+          ? `${cli.path} already exists and does not belong to Tori`
+          : `Installs a link at ${cli.path}`;
 
   return (
     <main class="settings" ref={page}>
@@ -152,7 +223,10 @@ export function SettingsPage() {
               class="set-tab"
               role="tab"
               aria-selected={tab === p.id}
-              onClick={() => setTab(p.id)}
+              onClick={() => {
+                setTab(p.id);
+                setError("");
+              }}
             >
               {p.icon}
               <span>{p.label}</span>
@@ -245,7 +319,7 @@ export function SettingsPage() {
           </div>
           <p class="set-foot">Font and text size are used for posts and the composer.</p>
         </div>
-      ) : (
+      ) : tab === "library" ? (
         <div class="set-body" role="tabpanel" aria-label="Library">
           <div class="group">
             <div class="set-row">
@@ -289,6 +363,70 @@ export function SettingsPage() {
           <p class="set-foot">
             To use a library on more than one Mac, move it into a synced folder such as iCloud Drive, then choose
             that folder on the other Mac.
+          </p>
+        </div>
+      ) : (
+        <div class="set-body" role="tabpanel" aria-label="CLI">
+          <div class="group">
+            <div class="set-row">
+              <span class="cli-icon" aria-hidden="true">
+                <svg width="28" height="24" viewBox="0 0 28 24">
+                  <rect x="1.5" y="2" width="25" height="20" rx="4.5" fill="light-dark(#2c2c30, #3a3a40)" />
+                  <path
+                    d="M7 8.5l4 3.5-4 3.5M13.5 15.5h5.5"
+                    fill="none"
+                    stroke="#ffffff"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </span>
+              <span class="set-text">
+                <span class="library-path">
+                  <code class="code-inline">tori</code>
+                  {cliBadge ? <span class={cliBadge.cls}>{cliBadge.label}</span> : null}
+                </span>
+                <span class="set-desc" title={cli?.path}>
+                  {cliDesc}
+                </span>
+              </span>
+              {cliState === "not_installed" ? (
+                <button class="push" disabled={cliBusy} onClick={() => runCLIAction(Settings.installCLI)}>
+                  {cliBusy ? "Installing…" : "Install"}
+                </button>
+              ) : null}
+              {cliState === "outdated" ? (
+                <>
+                  <button class="push" disabled={cliBusy} onClick={() => runCLIAction(Settings.uninstallCLI)}>
+                    Uninstall
+                  </button>
+                  <button class="push" disabled={cliBusy} onClick={() => runCLIAction(Settings.installCLI)}>
+                    {cliBusy ? "Updating…" : "Update"}
+                  </button>
+                </>
+              ) : null}
+              {cliState === "installed" ? (
+                <button class="push" disabled={cliBusy} onClick={() => runCLIAction(Settings.uninstallCLI)}>
+                  {cliBusy ? "Removing…" : "Uninstall"}
+                </button>
+              ) : null}
+            </div>
+            <div class="set-row">
+              <span class="set-text">
+                <span class="set-label">AI agents</span>
+                <span class="set-desc">
+                  Outputs JSON by default. Point an agent at <code class="code-inline">tori schema</code> for the full command list.
+                </span>
+              </span>
+              <button class="push" onClick={copyCommand}>
+                {copied ? "Copied" : "Copy Command"}
+              </button>
+            </div>
+          </div>
+          {error ? <p class="settings-error">{error}</p> : null}
+          <p class="set-foot">
+            Installing into <code class="code-inline">/usr/local/bin</code> may ask for your administrator password. Changes made with the CLI appear in open Tori windows right away.
           </p>
         </div>
       )}

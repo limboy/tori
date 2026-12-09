@@ -79,11 +79,13 @@ func main() {
 		startLibraryWatch(store)
 
 		settings := &mygo.MenuItem{Label: "Settings…", Accelerator: "CmdOrCtrl+,", Click: func(*mygo.MenuItem, *mygo.Window) { openSettings() }}
+		installCLI := &mygo.MenuItem{Label: "Install Command Line Tool…", Click: func(_ *mygo.MenuItem, w *mygo.Window) { go installCLIDialog(w) }}
 		appMenu := &mygo.MenuItem{Role: mygo.RoleAppMenu, Submenu: []*mygo.MenuItem{
 			{Role: mygo.RoleAbout},
 			updater.MenuItem(),
 			mygo.Separator(),
 			settings,
+			installCLI,
 			mygo.Separator(),
 			{Role: mygo.RoleServices},
 			mygo.Separator(),
@@ -103,7 +105,7 @@ func main() {
 		if runtime.GOOS != "darwin" {
 			// No app menu elsewhere: Settings goes in File.
 			items = nil
-			file = append([]*mygo.MenuItem{settings, updater.MenuItem(), mygo.Separator()}, file...)
+			file = append([]*mygo.MenuItem{settings, installCLI, updater.MenuItem(), mygo.Separator()}, file...)
 		}
 		app.SetMenu(mygo.NewMenu(append(items,
 			&mygo.MenuItem{Label: "File", Submenu: file},

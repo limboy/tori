@@ -29,6 +29,17 @@ export interface Attachment {
 /** AttachmentKind says how an attachment is shown. */
 export type AttachmentKind = "image" | "file" | "text";
 
+/** CLIState describes whether the tori command line tool is installed. */
+export type CLIState = "not_installed" | "installed" | "outdated" | "conflict";
+
+/** CLIStatus reports the state of the tori command line link. */
+export interface CLIStatus {
+  state: CLIState;
+  path: string;
+  target?: string;
+  exe: string;
+}
+
 /** Change tells every window what changed, so that it reloads. */
 export interface Change {
   /** "posts" or "tags" */
@@ -265,6 +276,8 @@ export const Files = {
 
 /** Settings changes the appearance and where the library is. */
 export const Settings = {
+  /** CLIStatus reports whether the tori command line link is installed. */
+  cliStatus: bind<[], CLIStatus>("Settings.CLIStatus", () => []),
   /**
    * ChooseLibrary asks for a folder and moves the library there; a folder
    * that already holds a library is opened instead, which suits a folder that
@@ -281,6 +294,8 @@ export const Settings = {
   fitWindow: bind<[number], void>("Settings.FitWindow", (height: number) => [height]),
   /** Get returns the current settings and what the library holds. */
   get: bind<[], SettingsInfo>("Settings.Get", () => []),
+  /** InstallCLI creates or updates the tori command line link. */
+  installCLI: bind<[], CLIStatus>("Settings.InstallCLI", () => []),
   /**
    * Look returns the appearance, font and text size, which every window
    * applies as it opens.
@@ -297,6 +312,8 @@ export const Settings = {
    * from 12 to 24.
    */
   setFontSize: bind<[number], void>("Settings.SetFontSize", (size: number) => [size]),
+  /** UninstallCLI removes the tori command line link if it belongs to Tori. */
+  uninstallCLI: bind<[], CLIStatus>("Settings.UninstallCLI", () => []),
   /** UseDefaultLibrary moves the library back into the app's own data folder. */
   useDefaultLibrary: bind<[], SettingsInfo>("Settings.UseDefaultLibrary", () => []),
 } as const;
@@ -314,6 +331,8 @@ export const Links = {
 
 /** Events sent by the Go side. Subscribe with `events.name.on(listener)`. */
 export const events = {
+  /** CLIChanged is broadcast when the command line tool is installed or removed. */
+  toriCli: event<CLIStatus>("tori:cli"),
   /** OpenPost is sent to the window that shows a post link. */
   toriOpenPost: event<PostLink>("tori:open-post"),
   /** Changed is broadcast after every change to the data. */
