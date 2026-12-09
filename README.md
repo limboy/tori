@@ -14,6 +14,7 @@ Write a line, press Enter, and it's saved. Tags keep it findable later. Everythi
 - Type `#` to tag as you write. Pick an existing tag or create a new one without leaving the keyboard.
 - Paste or drop images and files. Very long pastes become a text attachment instead of filling the post.
 - Light Markdown: **bold**, *italic*, `code`, quotes, lists, code blocks and links.
+- Checklists: write `- [ ] milk` and tick the box right in the timeline.
 
 **Replies and retweets**
 
@@ -31,7 +32,8 @@ Write a line, press Enter, and it's saved. Tags keep it findable later. Everythi
 **Finding and keeping**
 
 - Search across posts and attachment names.
-- Deleting a post can be undone.
+- Deleted posts go to the Trash for 30 days. Restore them from there, or delete them forever.
+- Copy a post's link (`tori://post/42`) from its hover menu. Paste it into another post, or into any app, and clicking it opens that post's thread in Tori.
 - File → Export (⌘E) saves everything as JSON, with a folder of your attachments.
 
 | A tag view, in dark mode | Tagging while you type |
@@ -69,7 +71,7 @@ Settings (⌘,) can move this library to any folder, for example iCloud Drive to
 
 The development build (`bun run dev`) is named Tori Dev and keeps its own library in `~/Library/Application Support/Tori Dev/`, so trying things out never touches your real timeline.
 
-Deleted posts stay recoverable for an hour and are removed for good the next time Tori starts.
+Deleted posts stay in the Trash for 30 days and are removed for good the next time Tori starts after that. Emptying the Trash removes them at once.
 
 ## Development
 

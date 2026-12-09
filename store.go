@@ -160,46 +160,80 @@ func (s *Store) migrate() error {
 	return tx.Commit()
 }
 
-// Cleanup removes posts deleted more than an hour ago, attachments that were
-// added to the composer but never posted, and their files. It runs when a
-// library opens, before any call can reach it, so it takes no lock.
+// trashDays is how long the trash keeps a deleted post.
+const trashDays = 30
+
+// Cleanup removes posts deleted more than trashDays ago, attachments that
+// were added to the composer but never posted, and their files. It runs
+// when a library opens, before any call can reach it, so it takes no lock.
 func (s *Store) Cleanup() error {
-	hourAgo := nowMs() - int64(time.Hour/time.Millisecond)
+	cutoff := nowMs() - int64(trashDays*24*time.Hour/time.Millisecond)
 	dayAgo := nowMs() - int64(24*time.Hour/time.Millisecond)
-	rows, err := s.db.Query(`SELECT file FROM attachments WHERE file != '' AND (
-		post_id IN (SELECT id FROM posts WHERE deleted_at IS NOT NULL AND deleted_at < ?)
-		OR (post_id IS NULL AND created_at < ?))`, hourAgo, dayAgo)
-	if err != nil {
+	if err := s.purge(`deleted_at IS NOT NULL AND deleted_at < ?`, cutoff); err != nil {
 		return err
 	}
-	var files []string
-	for rows.Next() {
-		var f string
-		if err := rows.Scan(&f); err != nil {
-			rows.Close()
-			return err
-		}
-		files = append(files, f)
-	}
-	rows.Close()
-	// Replies to and quotes of the posts going for good keep a mark that
-	// they had one.
-	for _, col := range []string{"reply_to", "repost_of"} {
-		if _, err := s.db.Exec(`UPDATE posts SET `+col+` = -1 WHERE `+col+` IN
-			(SELECT id FROM posts WHERE deleted_at IS NOT NULL AND deleted_at < ?)`, hourAgo); err != nil {
-			return err
-		}
-	}
-	if _, err := s.db.Exec(`DELETE FROM posts WHERE deleted_at IS NOT NULL AND deleted_at < ?`, hourAgo); err != nil {
+	files, err := scanFiles(s.db.Query(`SELECT file FROM attachments WHERE file != '' AND post_id IS NULL AND created_at < ?`, dayAgo))
+	if err != nil {
 		return err
 	}
 	if _, err := s.db.Exec(`DELETE FROM attachments WHERE post_id IS NULL AND created_at < ?`, dayAgo); err != nil {
 		return err
 	}
+	s.removeFiles(files)
+	return nil
+}
+
+// purge removes for good the posts that cond, on posts, selects, with
+// their tags, attachments and files. Replies to and quotes of them keep a
+// mark that they had one.
+func (s *Store) purge(cond string, args ...any) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	files, err := scanFiles(tx.Query(`SELECT file FROM attachments WHERE file != '' AND
+		post_id IN (SELECT id FROM posts WHERE `+cond+`)`, args...))
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM posts WHERE `+cond, args...); err != nil {
+		return err
+	}
+	for _, col := range []string{"reply_to", "repost_of"} {
+		if _, err := tx.Exec(`UPDATE posts SET ` + col + ` = -1 WHERE ` + col + ` > 0 AND
+			NOT EXISTS (SELECT 1 FROM posts o WHERE o.id = posts.` + col + `)`); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.removeFiles(files)
+	return nil
+}
+
+// scanFiles reads a query for attachment files.
+func scanFiles(rows *sql.Rows, err error) ([]string, error) {
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var files []string
+	for rows.Next() {
+		var f string
+		if err := rows.Scan(&f); err != nil {
+			return nil, err
+		}
+		files = append(files, f)
+	}
+	return files, rows.Err()
+}
+
+func (s *Store) removeFiles(files []string) {
 	for _, f := range files {
 		os.Remove(filepath.Join(s.files, f))
 	}
-	return nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }

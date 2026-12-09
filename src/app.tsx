@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isCallError } from "mygo-runtime";
-import { Files, Posts, Tags, events, type Counts, type DayCount, type Post, type Tag, type TagInput } from "./mygo";
+import { Files, Links, Posts, Tags, events, type Counts, type DayCount, type Post, type Tag, type TagInput } from "./mygo";
 import { Markdown } from "./markdown";
 import { COLORS, TagContextMenu, TagEditor, TagPill, Tile } from "./tags";
 import { Composer, Glyph, REPLY_ICON, RETWEET_ICON, isVideo, sizeLabel, snippet, type Context } from "./composer";
@@ -43,6 +43,11 @@ const countLabel = (p: Post) =>
 
 const ALL_ICON = "M3 4.5h10M3 8h10M3 11.5h6";
 const UNTAGGED_ICON = "M3 3h5.5l4.5 4.5-5.5 5.5L3 8.5zM6 6h.01";
+const TRASH_ICON = "M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4";
+const RESTORE_ICON = "M3 8a5 5 0 1 0 1.5-3.6M3 2.5v2.5h2.5";
+const LINK_ICON = "M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2.2-2.2a2.6 2.6 0 0 0-3.7-3.7l-.9.9M9.2 6.8a2.6 2.6 0 0 0-3.7 0L3.3 9a2.6 2.6 0 0 0 3.7 3.7l.9-.9";
+/** A post's link, to paste in another post or another app. */
+const postURL = (id: number) => `tori://post/${id}`;
 
 function SidebarIcon() {
   return (
@@ -69,7 +74,7 @@ function FixedRow(props: { name: string; path: string; color: string; count: num
 
 export function App() {
   const [tags, setTags] = useState<Tag[]>([]);
-  const [counts, setCounts] = useState<Counts>({ all: 0, untagged: 0 });
+  const [counts, setCounts] = useState<Counts>({ all: 0, untagged: 0, trash: 0 });
   const [view, setView] = useState("all");
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
@@ -119,6 +124,8 @@ export function App() {
   const byId = useMemo(() => new Map(tags.map((t) => [t.id, t])), [tags]);
   const viewTag = byId.get(view);
   const thread = view.startsWith("thread:");
+  // The trash shows deleted posts, to restore or delete for good, and no composer.
+  const trash = view === "trash";
   // A thread shows all of itself, whatever the date range.
   const dated = !thread && !isAnyTime(range);
   const { from, to } = dated ? bounds(range) : { from: 0, to: 0 };
@@ -284,6 +291,15 @@ export function App() {
     setView(`thread:${id}`);
   };
 
+  // Post links, from other apps or a window's first load, open the post's thread.
+  const openThreadRef = useRef(openThread);
+  openThreadRef.current = openThread;
+  useEffect(() => {
+    const off = events.toriOpenPost.on((l) => openThreadRef.current(l.id));
+    Links.take().then((id) => id && openThreadRef.current(id));
+    return off;
+  }, []);
+
   const answer = (kind: Context["kind"], p: Post) => {
     // Answering a plain retweet answers the post it retweets.
     const post = isPlain(p) && p.ref ? p.ref : p;
@@ -333,10 +349,44 @@ export function App() {
     try {
       await Posts.delete(p.id);
       if (context?.post.id === p.id) setContext(null);
-      showToast(isPlain(p) ? "Retweet removed" : "Post deleted", () => {
+      showToast(isPlain(p) ? "Retweet removed" : "Moved to Trash", () => {
         Posts.restore(p.id);
         setToast(null);
       });
+    } catch (e) {
+      showToast(message(e));
+    }
+  };
+
+  const copyLink = async (p: Post) => {
+    try {
+      await navigator.clipboard.writeText(postURL(p.id));
+      showToast("Link copied");
+    } catch {
+      showToast("Couldn’t copy");
+    }
+  };
+
+  const restorePost = async (p: Post) => {
+    try {
+      await Posts.restore(p.id);
+      showToast(isPlain(p) ? "Retweet restored" : "Post restored");
+    } catch (e) {
+      showToast(message(e));
+    }
+  };
+
+  const deleteForever = async (p: Post) => {
+    try {
+      if (await Posts.deleteForever(p.id)) showToast("Deleted forever");
+    } catch (e) {
+      showToast(message(e));
+    }
+  };
+
+  const emptyTrash = async () => {
+    try {
+      if (await Posts.emptyTrash()) showToast("Trash emptied");
     } catch (e) {
       showToast(message(e));
     }
@@ -395,22 +445,29 @@ export function App() {
     else groups.push({ key: k, label: dayLabel(p.createdAt), items: [p] });
   }
 
-  const title = thread ? "Thread" : viewTag ? viewTag.name : view === "untagged" ? "Untagged" : "All posts";
-  const total = thread ? posts.length : viewTag ? viewTag.count : view === "untagged" ? counts.untagged : counts.all;
+  const title = thread ? "Thread" : trash ? "Trash" : viewTag ? viewTag.name : view === "untagged" ? "Untagged" : "All posts";
+  const total = thread ? posts.length : trash ? counts.trash : viewTag ? viewTag.count : view === "untagged" ? counts.untagged : counts.all;
   const before = new Map(visible.map((p, i) => [p.id, visible[i - 1]?.id]));
   // In a thread, new posts carry on from its latest reply: its quotes are
   // shown, but a reply to a quote would start a thread of its own.
   const last = thread ? conversation[conversation.length - 1] : undefined;
   const composerContext = context ?? (thread && shownView === view && last ? { kind: "reply" as const, post: last } : null);
 
-  // A post's text and attachments.
+  // Ticking a task saves at once; the checkbox has already moved.
+  const toggleTask = (p: Post, line: number, done: boolean) =>
+    Posts.setTask(p.id, line, done).catch((e) => {
+      showToast(message(e));
+      loadFeedRef.current(postsRef.current.length);
+    });
+
+  // A post's text and attachments; its tasks can be ticked unless it is in the trash.
   const content = (p: Post) => {
     const imgs = p.attachments.filter((a) => a.kind === "image");
     const videos = p.attachments.filter((a) => a.url && !badVideos.has(a.id) && isVideo(a));
     const others = p.attachments.filter((a) => a.kind !== "image" && !videos.includes(a));
     return (
       <>
-        {p.body ? <Markdown text={p.body} /> : null}
+        {p.body ? <Markdown text={p.body} onToggle={trash ? undefined : (line, done) => toggleTask(p, line, done)} onOpenPost={openThread} /> : null}
         {imgs.length ? (
           <div class={"images" + (imgs.length === 1 ? " one" : "")}>
             {imgs.map((a) => (
@@ -528,6 +585,7 @@ export function App() {
           <div class="list">
             <FixedRow name="All posts" path={ALL_ICON} color="#2b2b30" count={counts.all} current={view === "all"} onClick={() => go("all")} />
             <FixedRow name="Untagged" path={UNTAGGED_ICON} color="#8e8e93" count={counts.untagged} current={view === "untagged"} onClick={() => go("untagged")} />
+            <FixedRow name="Trash" path={TRASH_ICON} color="#636366" count={counts.trash} current={trash} onClick={() => go("trash")} />
           </div>
           <div class="list">
             <div class="list-head">
@@ -620,6 +678,11 @@ export function App() {
               Edit tag
             </button>
           ) : null}
+          {trash && counts.trash ? (
+            <button class="ghost" onClick={emptyTrash}>
+              Empty Trash
+            </button>
+          ) : null}
         </header>
 
         <div
@@ -645,6 +708,10 @@ export function App() {
                   <>
                     <strong>No posts match “{query}”</strong>
                     {dated ? "Try fewer words, or another date." : "Try fewer words, or another tag."}
+                  </>
+                ) : trash && !dated ? (
+                  <>
+                    <strong>Trash is empty</strong>Deleted posts stay here for 30 days.
                   </>
                 ) : thread ? (
                   <>
@@ -724,16 +791,23 @@ export function App() {
                           const t = byId.get(id);
                           return t ? <TagPill key={id} tag={t} onClick={() => go(id)} /> : null;
                         })}
-                        <button
-                          class="time"
-                          title={`${new Date(p.createdAt).toLocaleString()} · Open the thread`}
-                          onClick={() => openThread(src ? src.id : p.id)}
-                        >
-                          {thread && dayKey(p.createdAt) !== dayKey(Date.now()) ? `${dayLabel(p.createdAt)} · ` : ""}
-                          {clock(p.createdAt)}
-                        </button>
+                        {trash ? (
+                          // A deleted post's thread doesn't show it.
+                          <span class="time" title={new Date(p.createdAt).toLocaleString()}>
+                            {clock(p.createdAt)}
+                          </span>
+                        ) : (
+                          <button
+                            class="time"
+                            title={`${new Date(p.createdAt).toLocaleString()} · Open the thread`}
+                            onClick={() => openThread(src ? src.id : p.id)}
+                          >
+                            {thread && dayKey(p.createdAt) !== dayKey(Date.now()) ? `${dayLabel(p.createdAt)} · ` : ""}
+                            {clock(p.createdAt)}
+                          </button>
+                        )}
                         {stats ? (
-                          thread ? (
+                          thread || trash ? (
                             <span class="stats">{stats}</span>
                           ) : (
                             <button class="replies-link" onClick={() => openThread(src!.id)}>
@@ -741,41 +815,58 @@ export function App() {
                             </button>
                           )
                         ) : null}
-                        <span class="acts">
-                          {plain && !p.ref ? null : (
-                            <>
-                              <button class="act" aria-label="Reply" title="Reply" onClick={() => answer("reply", p)}>
-                                <Glyph d={REPLY_ICON} />
+                        {trash ? (
+                          <span class="acts">
+                            <button class="act" title="Put back in the timeline" onClick={() => restorePost(p)}>
+                              <Glyph d={RESTORE_ICON} />
+                              Restore
+                            </button>
+                            <button class="act danger" title="Delete forever" onClick={() => deleteForever(p)}>
+                              Delete Forever
+                            </button>
+                          </span>
+                        ) : (
+                          <span class="acts">
+                            {plain && !p.ref ? null : (
+                              <>
+                                <button class="act" aria-label="Reply" title="Reply" onClick={() => answer("reply", p)}>
+                                  <Glyph d={REPLY_ICON} />
+                                </button>
+                                <button class="act" aria-label="Retweet" title="Retweet" onClick={() => answer("retweet", p)}>
+                                  <Glyph d={RETWEET_ICON} />
+                                </button>
+                              </>
+                            )}
+                            <button class="act" aria-label="Edit post" title="Edit post" onClick={() => setEditing(p.id)}>
+                              <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
+                                <path
+                                  d="M10.6 2.9l2.5 2.5M3 13l.6-3 7.6-7.6a1.3 1.3 0 0 1 1.8 0l.7.7a1.3 1.3 0 0 1 0 1.8L6.1 12.4z"
+                                  stroke="currentColor"
+                                  stroke-width="1.4"
+                                  fill="none"
+                                  stroke-linejoin="round"
+                                  stroke-linecap="round"
+                                />
+                              </svg>
+                            </button>
+                            {src ? (
+                              <button class="act" aria-label="Copy link" title="Copy link to this post" onClick={() => copyLink(src)}>
+                                <Glyph d={LINK_ICON} />
                               </button>
-                              <button class="act" aria-label="Retweet" title="Retweet" onClick={() => answer("retweet", p)}>
-                                <Glyph d={RETWEET_ICON} />
-                              </button>
-                            </>
-                          )}
-                          <button class="act" aria-label="Edit post" title="Edit post" onClick={() => setEditing(p.id)}>
-                            <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
-                              <path
-                                d="M10.6 2.9l2.5 2.5M3 13l.6-3 7.6-7.6a1.3 1.3 0 0 1 1.8 0l.7.7a1.3 1.3 0 0 1 0 1.8L6.1 12.4z"
-                                stroke="currentColor"
-                                stroke-width="1.4"
-                                fill="none"
-                                stroke-linejoin="round"
-                                stroke-linecap="round"
-                              />
-                            </svg>
-                          </button>
-                          <button class="act" aria-label="Copy text" title="Copy text" onClick={() => copy(p)}>
-                            <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
-                              <rect x="5" y="5" width="9" height="9" rx="2" stroke="currentColor" stroke-width="1.4" fill="none" />
-                              <path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5" stroke="currentColor" stroke-width="1.4" fill="none" />
-                            </svg>
-                          </button>
-                          <button class="act" aria-label="Delete post" title="Delete post" onClick={() => removePost(p)}>
-                            <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
-                              <path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round" stroke-linecap="round" />
-                            </svg>
-                          </button>
-                        </span>
+                            ) : null}
+                            <button class="act" aria-label="Copy text" title="Copy text" onClick={() => copy(p)}>
+                              <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
+                                <rect x="5" y="5" width="9" height="9" rx="2" stroke="currentColor" stroke-width="1.4" fill="none" />
+                                <path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5" stroke="currentColor" stroke-width="1.4" fill="none" />
+                              </svg>
+                            </button>
+                            <button class="act" aria-label="Delete post" title="Delete post" onClick={() => removePost(p)}>
+                              <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
+                                <path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+                              </svg>
+                            </button>
+                          </span>
+                        )}
                       </div>
                     </article>
                   );
@@ -795,26 +886,29 @@ export function App() {
           ) : null}
         </div>
 
-        <Composer
-          tags={tags}
-          viewTag={viewTag}
-          inputRef={draftRef}
-          onCreateTag={createTag}
-          context={composerContext}
-          onClearContext={context ? () => setContext(null) : undefined}
-          onPosted={(p) => {
-            toBottom.current = true;
-            setFresh(p.id);
-            if (query) setSearch("");
-            // A post the date filter would hide clears it.
-            if (dated && !inRange(range, p.createdAt)) setRange(ANY_TIME);
-            // A reply or quote from a thread stays in it, on the part it went to.
-            if (thread && (p.replyTo || (p.repostOf && !isPlain(p)))) return setPart(p.repostOf ? "quotes" : "replies");
-            if (thread) setView(back);
-            else if (view !== "all" && view !== "untagged" && !p.tags.includes(view)) setView("all");
-            else if (view === "untagged" && p.tags.length) setView("all");
-          }}
-        />
+        {/* Hidden rather than gone in the trash, so a draft survives a look in it. */}
+        <div class="composer-slot" hidden={trash}>
+          <Composer
+            tags={tags}
+            viewTag={viewTag}
+            inputRef={draftRef}
+            onCreateTag={createTag}
+            context={composerContext}
+            onClearContext={context ? () => setContext(null) : undefined}
+            onPosted={(p) => {
+              toBottom.current = true;
+              setFresh(p.id);
+              if (query) setSearch("");
+              // A post the date filter would hide clears it.
+              if (dated && !inRange(range, p.createdAt)) setRange(ANY_TIME);
+              // A reply or quote from a thread stays in it, on the part it went to.
+              if (thread && (p.replyTo || (p.repostOf && !isPlain(p)))) return setPart(p.repostOf ? "quotes" : "replies");
+              if (thread) setView(back);
+              else if (view !== "all" && view !== "untagged" && !p.tags.includes(view)) setView("all");
+              else if (view === "untagged" && p.tags.length) setView("all");
+            }}
+          />
+        </div>
       </main>
 
       {menu && byId.has(menu.tag.id) ? (

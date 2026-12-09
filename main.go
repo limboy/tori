@@ -48,6 +48,11 @@ func main() {
 	mygo.Bind(&Tags{store})
 	mygo.Bind(&Files{store})
 	mygo.Bind(&Settings{s: store, cfg: cfg, appDir: appDir})
+	mygo.Bind(&Links{})
+
+	// Post links, tori://post/<id>, open the post's thread; registered
+	// before Run to get the link Tori was started with.
+	app.OnOpenURL(openPostLink)
 
 	// Attachments are served from the tori scheme, tori://localhost/<file>,
 	// out of the library's attachments folder, which Settings can move.
@@ -84,7 +89,7 @@ func main() {
 			{Role: mygo.RoleQuit},
 		}}
 		file := []*mygo.MenuItem{
-			{Label: "New Window", Accelerator: "CmdOrCtrl+Shift+N", Click: func(*mygo.MenuItem, *mygo.Window) { openWindow() }},
+			{Label: "New Window", Accelerator: "CmdOrCtrl+Shift+N", Click: func(*mygo.MenuItem, *mygo.Window) { openWindow(0) }},
 			{Label: "Export…", Accelerator: "CmdOrCtrl+E", Click: func(_ *mygo.MenuItem, w *mygo.Window) { go store.export(w) }},
 			mygo.Separator(),
 			{Role: mygo.RoleClose},
@@ -101,12 +106,12 @@ func main() {
 			&mygo.MenuItem{Role: mygo.RoleViewMenu},
 			&mygo.MenuItem{Role: mygo.RoleWindowMenu},
 		)))
-		openWindow()
+		mainsReady()
 	})
 	app.OnWindowAllClosed(func() {})
 	app.OnActivate(func(hasVisibleWindows bool) {
 		if !hasVisibleWindows {
-			openWindow()
+			openWindow(0)
 		}
 	})
 	if err := app.Run(); err != nil {
@@ -114,8 +119,9 @@ func main() {
 	}
 }
 
-func openWindow() {
-	mygo.NewWindow(mygo.WindowOptions{
+// openWindow opens a main window, on the thread of a post when post isn't 0.
+func openWindow(post int64) {
+	w := mygo.NewWindow(mygo.WindowOptions{
 		Title:          "Tori",
 		Width:          1120,
 		Height:         760,
@@ -130,6 +136,7 @@ func openWindow() {
 		StateKey:             "main",
 		URL:                  "/",
 	})
+	trackMain(w, post)
 }
 
 // openLibrary opens the library where the settings say it is. When that

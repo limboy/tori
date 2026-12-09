@@ -1,18 +1,22 @@
-// A small Markdown renderer for posts: paragraphs, > quotes, - and 1. lists,
-// ``` code blocks, and inline **bold**, *italic*, `code` and links. It builds
+// A small Markdown renderer for posts: paragraphs, > quotes, - and 1. lists
+// with - [ ] tasks, ``` code blocks, and inline **bold**, *italic*, `code`
+// and links, among them links to posts, tori://post/<id>. It builds
 // elements, never HTML strings, so a post can't inject markup.
 import type { ComponentChildren } from "preact";
+
+/** A list item; a task's has done, and the line of the body it is on. */
+type Item = { text: string; done?: boolean; line: number };
 
 type Block =
   | { t: "p"; text: string }
   | { t: "quote"; text: string }
-  | { t: "ul" | "ol"; items: string[] }
+  | { t: "ul" | "ol"; items: Item[] }
   | { t: "code"; text: string };
 
 function parse(src: string): Block[] {
   const out: Block[] = [];
   let para: string[] | null = null;
-  let list: { t: "ul" | "ol"; items: string[] } | null = null;
+  let list: { t: "ul" | "ol"; items: Item[] } | null = null;
   let code: string[] | null = null;
   const endPara = () => {
     if (para) out.push({ t: "p", text: para.join("\n") });
@@ -22,7 +26,9 @@ function parse(src: string): Block[] {
     if (list) out.push(list);
     list = null;
   };
-  for (const line of src.split("\n")) {
+  const lines = src.split("\n");
+  for (let n = 0; n < lines.length; n++) {
+    const line = lines[n]!;
     if (code) {
       if (line.trim().startsWith("```")) {
         out.push({ t: "code", text: code.join("\n") });
@@ -53,7 +59,9 @@ function parse(src: string): Block[] {
         endList();
         list = { t, items: [] };
       }
-      list.items.push(li[3] ?? "");
+      const text = li[3] ?? "";
+      const task = /^\[([ xX])\](?:\s+(.*))?$/.exec(text);
+      list.items.push(task ? { text: task[2] ?? "", done: task[1] !== " ", line: n } : { text, line: n });
       continue;
     }
     if (!line.trim()) {
@@ -70,9 +78,29 @@ function parse(src: string): Block[] {
   return out;
 }
 
-const INLINE = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\s][^*\n]*\*|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g;
+const INLINE =
+  /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\s][^*\n]*\*|\[[^\]\n]+\]\((?:https?:\/\/[^\s)]+|tori:\/\/post\/\d+)\)|https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"]|tori:\/\/post\/\d+)/g;
 
-function inline(text: string): ComponentChildren[] {
+/** A link to a post opens its thread here; the page never navigates to it. */
+function postLink(href: string, label: ComponentChildren, onOpenPost?: (id: number) => void) {
+  const id = Number(href.slice("tori://post/".length));
+  if (!onOpenPost) return label;
+  return (
+    <a
+      href={href}
+      class="post-link"
+      title="Open the post"
+      onClick={(e) => {
+        e.preventDefault();
+        onOpenPost(id);
+      }}
+    >
+      {label}
+    </a>
+  );
+}
+
+function inlineOf(text: string, onOpenPost?: (id: number) => void): ComponentChildren[] {
   const out: ComponentChildren[] = [];
   let last = 0;
   for (const m of text.matchAll(INLINE)) {
@@ -84,11 +112,15 @@ function inline(text: string): ComponentChildren[] {
     else if (s.startsWith("*")) out.push(<em>{s.slice(1, -1)}</em>);
     else if (s.startsWith("[")) {
       const lm = /^\[([^\]]+)\]\((.+)\)$/.exec(s);
-      out.push(
-        <a href={lm?.[2]} target="_blank" rel="noreferrer">
-          {lm?.[1]}
-        </a>,
-      );
+      if (lm?.[2]?.startsWith("tori:")) out.push(postLink(lm[2], lm[1], onOpenPost));
+      else
+        out.push(
+          <a href={lm?.[2]} target="_blank" rel="noreferrer">
+            {lm?.[1]}
+          </a>,
+        );
+    } else if (s.startsWith("tori:")) {
+      out.push(postLink(s, s, onOpenPost));
     } else {
       const shown = s.replace(/^https?:\/\/(www\.)?/, "");
       out.push(
@@ -103,7 +135,21 @@ function inline(text: string): ComponentChildren[] {
   return out;
 }
 
-export function Markdown({ text }: { text: string }) {
+/**
+ * Post text. With onToggle, tasks can be ticked: it gets the line of the
+ * body the task is on and whether it is now done. onOpenPost opens the post
+ * a post link names.
+ */
+export function Markdown({
+  text,
+  onToggle,
+  onOpenPost,
+}: {
+  text: string;
+  onToggle?: (line: number, done: boolean) => void;
+  onOpenPost?: (id: number) => void;
+}) {
+  const inline = (s: string) => inlineOf(s, onOpenPost);
   const blocks = parse(text);
   if (!blocks.length) return null;
   return (
@@ -121,9 +167,30 @@ export function Markdown({ text }: { text: string }) {
               </pre>
             );
           case "ul":
-            return <ul key={i}>{b.items.map((it, j) => <li key={j}>{inline(it)}</li>)}</ul>;
-          case "ol":
-            return <ol key={i}>{b.items.map((it, j) => <li key={j}>{inline(it)}</li>)}</ol>;
+          case "ol": {
+            const List = b.t;
+            const tasks = b.items.every((it) => it.done !== undefined);
+            return (
+              <List key={i} class={tasks ? "tasks" : undefined}>
+                {b.items.map((it) =>
+                  it.done === undefined ? (
+                    <li key={it.line}>{inline(it.text)}</li>
+                  ) : (
+                    <li key={it.line} class={"task" + (it.done ? " done" : "")}>
+                      <input
+                        type="checkbox"
+                        checked={it.done}
+                        disabled={!onToggle}
+                        aria-label={it.text || "Task"}
+                        onChange={(e) => onToggle?.(it.line, e.currentTarget.checked)}
+                      />
+                      <span>{inline(it.text)}</span>
+                    </li>
+                  ),
+                )}
+              </List>
+            );
+          }
         }
       })}
     </div>

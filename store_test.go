@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -383,5 +384,95 @@ func TestMigrateFromV1(t *testing.T) {
 	}
 	if _, err := posts.Create(NewPost{Body: "new reply", ReplyTo: page.Posts[0].ID}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSetTask(t *testing.T) {
+	posts, _, _ := openTest(t)
+	p, _ := posts.Create(NewPost{Body: "groceries\n- [ ] milk\n- [x] eggs\n1. [ ] bread\nnot - [ ] a task"})
+	got, err := posts.SetTask(p.ID, 1, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err = posts.SetTask(p.ID, 2, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err = posts.SetTask(p.ID, 3, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "groceries\n- [x] milk\n- [ ] eggs\n1. [x] bread\nnot - [ ] a task"; got.Body != want {
+		t.Fatalf("body = %q, want %q", got.Body, want)
+	}
+	for _, line := range []int{0, 4, 5, -1} {
+		if _, err := posts.SetTask(p.ID, line, true); err == nil {
+			t.Fatalf("line %d is no task and should be refused", line)
+		}
+	}
+	posts.Delete(p.ID)
+	if _, err := posts.SetTask(p.ID, 1, false); err == nil {
+		t.Fatal("a deleted post's tasks should be refused")
+	}
+}
+
+func TestTrash(t *testing.T) {
+	posts, _, files := openTest(t)
+	att, _ := files.Add("a.txt", "text/plain", []byte("hi"))
+	kept, _ := posts.Create(NewPost{Body: "kept"})
+	gone, _ := posts.Create(NewPost{Body: "gone", Attachments: []string{att.ID}})
+	rt, _ := posts.Create(NewPost{RepostOf: gone.ID})
+	reply, _ := posts.Create(NewPost{Body: "reply", ReplyTo: gone.ID})
+	posts.Delete(gone.ID)
+
+	// The trash shows the post, not the retweet that went with it.
+	page, _ := posts.List(Query{View: "trash"})
+	if len(page.Posts) != 1 || page.Posts[0].ID != gone.ID {
+		t.Fatalf("trash = %+v", page.Posts)
+	}
+	if c, _ := posts.Counts(); c.All != 2 || c.Trash != 1 {
+		t.Fatalf("counts = %+v", c)
+	}
+	if d, _ := posts.Days("trash"); len(d) != 1 || d[0].Count != 1 {
+		t.Fatalf("trash days = %+v", d)
+	}
+
+	// Cleanup keeps what was deleted within trashDays.
+	if err := posts.s.Cleanup(); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := posts.Counts(); c.Trash != 1 {
+		t.Fatalf("cleanup emptied a fresh trash: %+v", c)
+	}
+
+	if err := posts.purge(gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	posts.s.db.QueryRow(`SELECT COUNT(*) FROM posts WHERE id IN (?, ?)`, gone.ID, rt.ID).Scan(&n)
+	if n != 0 {
+		t.Fatal("the post and its retweet should be gone for good")
+	}
+	if _, err := os.Stat(filepath.Join(posts.s.files, att.ID+".txt")); !os.IsNotExist(err) {
+		t.Fatalf("attachment file left behind: %v", err)
+	}
+	page, _ = posts.List(Query{})
+	if len(page.Posts) != 2 || page.Posts[0].ID != reply.ID || page.Posts[0].ReplyTo != -1 || page.Posts[1].ID != kept.ID {
+		t.Fatalf("after deleting forever = %+v", page.Posts)
+	}
+
+	// A retweet removed on its own shows in the trash, and empties with it.
+	other, _ := posts.Create(NewPost{Body: "other"})
+	rt2, _ := posts.Create(NewPost{RepostOf: other.ID})
+	posts.Delete(rt2.ID)
+	posts.Delete(kept.ID)
+	if c, _ := posts.Counts(); c.Trash != 2 {
+		t.Fatalf("counts = %+v", c)
+	}
+	if err := posts.emptyTrash(); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := posts.Counts(); c.Trash != 0 || c.All != 2 {
+		t.Fatalf("after emptying = %+v", c)
 	}
 }

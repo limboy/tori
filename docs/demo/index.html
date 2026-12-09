@@ -8,7 +8,7 @@
   Tori's real UI on made-up data, for the README screenshots.
   With the dev server running (`bun run dev:web`), open
   http://localhost:5173/docs/demo/ or run docs/demo/screenshots.sh.
-  Query parameters: ?dark  ?view=<tag name>  ?compose  ?editor
+  Query parameters: ?dark  ?view=<tag or Trash>  ?compose  ?editor
 -->
 <link rel="stylesheet" href="/src/style.css" />
 <style>
@@ -59,10 +59,14 @@
       { id: "a2", kind: "file", name: "local-first-software.pdf", mime: "application/pdf", size: 2202009 },
     ]),
     post(at(1, 21, 20), "Decided: no likes, no follower counts. This timeline is for future me.\n\n- one timeline\n- tags instead of folders\n- export is always one keystroke away", ["decisions"]),
+    post(at(1, 19, 2), "Fence for the strawberry bed, this weekend:\n\n- [x] measure the bed\n- [x] buy posts\n- [ ] chicken wire, 1.2 m\n- [ ] borrow the post driver", ["garden", "silkies"]),
     post(at(0, 7, 48), "Idea: a tag view that is just a calendar heatmap. How often I think about something, at a glance.", ["ideas"]),
     post(at(0, 9, 20), "Started *The Overstory* on the train. Forty pages in and I already look at the street trees differently.", ["reading"]),
     post(at(0, 10, 2), "What would a `someday` tag look like if it nagged me once a month? Maybe that is a feature, maybe that is a reminder app.", ["ideas", "questions"]),
   ];
+
+  // One deleted post, for the trash.
+  posts.unshift({ ...post(at(5, 22, 15), "Draft of a rant about seed catalogues. Nobody needs to read this.", ["garden"]), deleted: true });
 
   const live = () => posts.filter((p) => !p.deleted);
   const plain = (p) => p.repostOf > 0 && !p.body && !p.attachments.length;
@@ -89,6 +93,17 @@
     for (const p of posts) if (ids.has(p.repostOf) && !plain(p)) ids.add(p.id);
     return ids;
   };
+  // The trash: deleted posts, but for plain retweets that went with theirs.
+  const trashed = () => posts.filter((p) => p.deleted && !(plain(p) && !live().some((x) => x.id === p.repostOf)));
+  const purge = (gone) => {
+    posts = posts.filter((p) => !gone.includes(p));
+    for (const p of posts) {
+      if (p.replyTo > 0 && !posts.some((x) => x.id === p.replyTo)) p.replyTo = -1;
+      if (p.repostOf > 0 && !posts.some((x) => x.id === p.repostOf)) p.repostOf = -1;
+    }
+    emit("posts");
+    return true;
+  };
   const emit = (what) => (listeners["tori:changed"] || []).forEach((f) => f({ what }));
   const api = {
     "Tags.List": () => tags.map((t) => ({ ...t, count: live().filter((p) => p.tags.includes(t.id)).length })),
@@ -96,22 +111,22 @@
     "Tags.Update": (id, i) => { Object.assign(tags.find((t) => t.id === id), i); emit("tags"); },
     "Tags.Delete": (id) => { tags.splice(tags.findIndex((t) => t.id === id), 1); posts.forEach((p) => (p.tags = p.tags.filter((x) => x !== id))); emit("tags"); },
     "Tags.Reorder": (ids) => { tags.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)); emit("tags"); },
-    "Posts.Counts": () => ({ all: live().length, untagged: live().filter((p) => !p.tags.length).length }),
+    "Posts.Counts": () => ({ all: live().length, untagged: live().filter((p) => !p.tags.length).length, trash: trashed().length }),
     "Posts.List": (q) => {
-      let ps = live().slice().reverse();
+      let ps = (q.view === "trash" ? trashed() : live()).slice().reverse();
       let root;
       if (q.view === "untagged") ps = ps.filter((p) => !p.tags.length);
       else if (q.view?.startsWith("thread:")) { const ids = threadOf(Number(q.view.slice(7))); ps = ps.filter((p) => ids.has(p.id)); root = [...ids][0]; }
-      else if (q.view && q.view !== "all") ps = ps.filter((p) => p.tags.includes(q.view));
+      else if (q.view && q.view !== "all" && q.view !== "trash") ps = ps.filter((p) => p.tags.includes(q.view));
       if (q.search) ps = ps.filter((p) => p.body.toLowerCase().includes(q.search.toLowerCase()));
       if (q.from) ps = ps.filter((p) => p.createdAt >= q.from);
       if (q.to) ps = ps.filter((p) => p.createdAt < q.to);
       return { posts: ps.map(shown), hasMore: false, root };
     },
     "Posts.Days": (view) => {
-      let ps = live();
+      let ps = view === "trash" ? trashed() : live();
       if (view === "untagged") ps = ps.filter((p) => !p.tags.length);
-      else if (view && view !== "all") ps = ps.filter((p) => p.tags.includes(view));
+      else if (view && view !== "all" && view !== "trash") ps = ps.filter((p) => p.tags.includes(view));
       const pad = (n) => String(n).padStart(2, "0");
       const out = [];
       for (const p of ps.slice().sort((a, b) => a.createdAt - b.createdAt)) {
@@ -137,6 +152,18 @@
     },
     "Posts.Delete": (id) => { posts.filter((p) => p.id === id || (p.repostOf === id && plain(p))).forEach((p) => (p.deleted = true)); emit("posts"); },
     "Posts.Restore": (id) => { posts.filter((p) => p.id === id || (p.repostOf === id && plain(p))).forEach((p) => (p.deleted = false)); emit("posts"); },
+    "Posts.SetTask": (id, line, done) => {
+      const p = live().find((p) => p.id === id);
+      if (!p) throw new Error("this post was deleted");
+      const lines = p.body.split("\n");
+      lines[line] = lines[line].replace(/^(\s*(?:[-*•]|\d+[.)])\s+\[)[ xX]\]/, `$1${done ? "x" : " "}]`);
+      p.body = lines.join("\n");
+      emit("posts");
+      return shown(p);
+    },
+    "Posts.DeleteForever": (id) => confirm("Delete this post forever?") && purge(posts.filter((p) => p.deleted && (p.id === id || (p.repostOf === id && plain(p))))),
+    "Posts.EmptyTrash": () => trashed().length > 0 && confirm("Empty the trash?") && purge(posts.filter((p) => p.deleted)),
+    "Links.Take": () => 0,
     "Files.AddText": (text) => ({ id: "a" + nid++, kind: "text", name: "Pasted text", mime: "text/plain", size: text.length, text }),
     "Files.Discard": () => {},
     "Files.Open": () => {},

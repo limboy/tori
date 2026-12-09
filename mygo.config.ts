@@ -14,6 +14,9 @@ export default defineConfig({
   buildCommand: "bun run build:web",
   frontendDist: "dist",
   bindings: "src/mygo.ts",
+  // Post links, tori://post/<id>, open the post in Tori. Pages also load
+  // attachments from tori://localhost/, which only Tori's own pages see.
+  urlSchemes: ["tori"],
   out: "build",
   macos: {
     signingIdentity: "Developer ID Application: LI ZHONG (5P9ZHW7578)",

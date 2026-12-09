@@ -50,6 +50,8 @@ export function snippet(p: Post) {
   const text = p.body
     .replace(/```[\s\S]*?(```|$)/g, " code ")
     .replace(/^\s*(>|[-*]|\d+\.)\s?/gm, "")
+    .replace(/^\[ \]\s*/gm, "☐ ")
+    .replace(/^\[[xX]\]\s*/gm, "☑ ")
     .replace(/[*`]/g, "")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .trim();

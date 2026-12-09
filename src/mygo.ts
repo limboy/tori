@@ -32,10 +32,11 @@ export interface Change {
   what: string;
 }
 
-/** Counts are the numbers beside All posts and Untagged. */
+/** Counts are the numbers beside All posts, Untagged and Trash. */
 export interface Counts {
   all: number;
   untagged: number;
+  trash: number;
 }
 
 /** DayCount is how many posts were written on a day. */
@@ -108,10 +109,15 @@ export interface Post {
   quotes: number;
 }
 
+/** PostLink asks a window to show a post's thread. */
+export interface PostLink {
+  id: number;
+}
+
 /** Query selects a page of the feed. */
 export interface Query {
   /**
-   * View is "all", "untagged", a tag's ID, or "thread:<post ID>": the
+   * View is "all", "untagged", "trash", a tag's ID, or "thread:<post ID>": the
    * thread that post is part of, from the post that started it, with the
    * quotes of its posts.
    */
@@ -170,7 +176,10 @@ export interface TagInput {
 
 /** Posts manages the feed. */
 export const Posts = {
-  /** Counts returns how many posts there are, and how many have no tag. */
+  /**
+   * Counts returns how many posts there are, how many have no tag, and how
+   * many are in the trash.
+   */
   counts: bind<[], Counts>("Posts.Counts", () => []),
   /**
    * Create publishes a post with its tags and the attachments the composer
@@ -184,15 +193,27 @@ export const Posts = {
   days: bind<[string], DayCount[]>("Posts.Days", (view: string) => [view]),
   /**
    * Delete moves a post to the trash, from which Restore brings it back. The
-   * trash empties itself an hour later, the next time Tori starts. Retweets
+   * trash keeps it for 30 days (trashDays), until Tori starts after that. Retweets
    * of the post that added nothing go with it; quotes and replies stay, and
    * show it was deleted.
    */
   delete: bind<[number], void>("Posts.Delete", (id: number) => [id]),
+  /**
+   * DeleteForever removes a post in the trash for good, with the retweets
+   * that went with it, after asking.
+   */
+  deleteForever: bind<[number], boolean>("Posts.DeleteForever", (id: number) => [id]),
+  /** EmptyTrash removes every post in the trash for good, after asking. */
+  emptyTrash: bind<[], boolean>("Posts.EmptyTrash", () => []),
   /** List returns a page of posts, newest first. */
   list: bind<[Query], FeedPage>("Posts.List", (q: Query) => [q]),
   /** Restore brings back a deleted post, and the retweets deleted with it. */
   restore: bind<[number], void>("Posts.Restore", (id: number) => [id]),
+  /**
+   * SetTask ticks or unticks the task on a line of a post's text, counting
+   * from 0, as the post shows it.
+   */
+  setTask: bind<[number, number, boolean], Post>("Posts.SetTask", (id: number, line: number, done: boolean) => [id, line, done]),
   /**
    * Update replaces a post's text, tags and attachments with what the edit
    * form sends: Attachments lists, in order, those it keeps and those added
@@ -272,10 +293,21 @@ export const Settings = {
   useDefaultLibrary: bind<[], SettingsInfo>("Settings.UseDefaultLibrary", () => []),
 } as const;
 
+/** Links hands windows the post links they were opened for. */
+export const Links = {
+  /**
+   * Take returns the post the calling window was opened to show, or 0. From
+   * then on the window gets post links as OpenPost events.
+   */
+  take: bind<[], number>("Links.Take", () => []),
+} as const;
+
 // ---- Events ----
 
 /** Events sent by the Go side. Subscribe with `events.name.on(listener)`. */
 export const events = {
+  /** OpenPost is sent to the window that shows a post link. */
+  toriOpenPost: event<PostLink>("tori:open-post"),
   /** Changed is broadcast after every change to the data. */
   toriChanged: event<Change>("tori:changed"),
   /** LookChanged is broadcast when the appearance, font or text size changes. */

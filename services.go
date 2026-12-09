@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -92,7 +93,7 @@ type NewPost struct {
 
 // Query selects a page of the feed.
 type Query struct {
-	// View is "all", "untagged", a tag's ID, or "thread:<post ID>": the
+	// View is "all", "untagged", "trash", a tag's ID, or "thread:<post ID>": the
 	// thread that post is part of, from the post that started it, with the
 	// quotes of its posts.
 	View   string `json:"view"`
@@ -117,10 +118,11 @@ type FeedPage struct {
 	Root int64 `json:"root,omitempty"`
 }
 
-// Counts are the numbers beside All posts and Untagged.
+// Counts are the numbers beside All posts, Untagged and Trash.
 type Counts struct {
 	All      int `json:"all"`
 	Untagged int `json:"untagged"`
+	Trash    int `json:"trash"`
 }
 
 // Change tells every window what changed, so that it reloads.
@@ -272,15 +274,24 @@ func (t *Tags) Reorder(ids []string) error {
 // Posts manages the feed.
 type Posts struct{ s *Store }
 
-// Counts returns how many posts there are, and how many have no tag.
+// Counts returns how many posts there are, how many have no tag, and how
+// many are in the trash.
 func (p *Posts) Counts() (Counts, error) {
 	defer p.s.read()()
 	var c Counts
 	err := p.s.db.QueryRow(`SELECT COUNT(*),
-		COALESCE(SUM(NOT EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = posts.id)), 0)
-		FROM posts WHERE deleted_at IS NULL`).Scan(&c.All, &c.Untagged)
+		COALESCE(SUM(NOT EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = posts.id)), 0),
+		(SELECT COUNT(*) FROM posts p WHERE `+inTrash+`)
+		FROM posts WHERE deleted_at IS NULL`).Scan(&c.All, &c.Untagged, &c.Trash)
 	return c, err
 }
+
+// inTrash selects, of posts as p, those the trash shows: the deleted ones,
+// but for retweets that added nothing to a post that isn't there either.
+// They went with it, and come back or go for good with it.
+const inTrash = `p.deleted_at IS NOT NULL AND NOT (p.repost_of IS NOT NULL AND p.body = ''
+	AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.post_id = p.id)
+	AND NOT EXISTS (SELECT 1 FROM posts o WHERE o.id = p.repost_of AND o.deleted_at IS NULL))`
 
 // List returns a page of posts, newest first.
 func (p *Posts) List(q Query) (FeedPage, error) {
@@ -329,8 +340,11 @@ func (p *Posts) List(q Query) (FeedPage, error) {
 }
 
 // viewWhere is the condition, on posts as p, that selects a view's posts:
-// "all", "untagged", a tag's ID, or "thread:<post ID>".
+// "all", "untagged", "trash", a tag's ID, or "thread:<post ID>".
 func (s *Store) viewWhere(view string) ([]string, []any, error) {
+	if view == "trash" {
+		return []string{inTrash}, nil, nil
+	}
 	where := []string{"p.deleted_at IS NULL"}
 	switch view {
 	case "", "all":
@@ -710,8 +724,55 @@ func (p *Posts) Update(id int64, in NewPost) (Post, error) {
 	return posts[0], nil
 }
 
+// taskRe matches a task's line, "- [ ] text" or "1. [x] text", around the
+// character that says whether it is done.
+var taskRe = regexp.MustCompile(`^(\s*(?:[-*•]|\d+[.)])\s+\[)[ xX](\](?:\s|$))`)
+
+// SetTask ticks or unticks the task on a line of a post's text, counting
+// from 0, as the post shows it.
+func (p *Posts) SetTask(id int64, line int, done bool) (Post, error) {
+	defer p.s.read()()
+	tx, err := p.s.db.Begin()
+	if err != nil {
+		return Post{}, err
+	}
+	defer tx.Rollback()
+	var body string
+	err = tx.QueryRow(`SELECT body FROM posts WHERE id = ? AND deleted_at IS NULL`, id).Scan(&body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Post{}, errors.New("this post was deleted")
+	}
+	if err != nil {
+		return Post{}, err
+	}
+	lines := strings.Split(body, "\n")
+	if line < 0 || line >= len(lines) || !taskRe.MatchString(lines[line]) {
+		return Post{}, errors.New("this post changed; try again")
+	}
+	mark := " "
+	if done {
+		mark = "x"
+	}
+	lines[line] = taskRe.ReplaceAllString(lines[line], "${1}"+mark+"${2}")
+	post := Post{ID: id, Body: strings.Join(lines, "\n"), Tags: []string{}, Attachments: []Attachment{}}
+	if err := tx.QueryRow(`UPDATE posts SET body = ?, updated_at = ? WHERE id = ?
+		RETURNING created_at, COALESCE(reply_to, 0), COALESCE(repost_of, 0)`,
+		post.Body, nowMs(), id).Scan(&post.CreatedAt, &post.ReplyTo, &post.RepostOf); err != nil {
+		return Post{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Post{}, err
+	}
+	posts := []Post{post}
+	if err := p.s.fill(posts); err != nil {
+		return Post{}, err
+	}
+	Changed.Broadcast(Change{What: "posts"})
+	return posts[0], nil
+}
+
 // Delete moves a post to the trash, from which Restore brings it back. The
-// trash empties itself an hour later, the next time Tori starts. Retweets
+// trash keeps it for 30 days (trashDays), until Tori starts after that. Retweets
 // of the post that added nothing go with it; quotes and replies stay, and
 // show it was deleted.
 func (p *Posts) Delete(id int64) error {
@@ -744,6 +805,65 @@ func (p *Posts) Restore(id int64) error {
 	}
 	if _, err := p.s.db.Exec(`UPDATE posts SET deleted_at = NULL WHERE id = ? OR (repost_of = ? AND deleted_at = ? AND `+isPlainRepost+`)`,
 		id, id, at); err != nil {
+		return err
+	}
+	Changed.Broadcast(Change{What: "posts"})
+	return nil
+}
+
+// DeleteForever removes a post in the trash for good, with the retweets
+// that went with it, after asking.
+func (p *Posts) DeleteForever(ctx context.Context, id int64) (bool, error) {
+	res, err := mygo.Dialog.Message(mygo.MessageOptions{
+		Parent:  mygo.CallerWindow(ctx),
+		Type:    mygo.MessageWarning,
+		Message: "Delete this post forever?",
+		Detail:  "You can't undo this. Its attachments are deleted too.",
+		Buttons: []string{"Delete Forever", "Cancel"},
+	})
+	if err != nil || res.Button != 0 {
+		return false, err
+	}
+	return true, p.purge(id)
+}
+
+// purge is DeleteForever once asked.
+func (p *Posts) purge(id int64) error {
+	defer p.s.read()()
+	err := p.s.purge(`deleted_at IS NOT NULL AND (id = ? OR (repost_of = ? AND `+isPlainRepost+`))`, id, id)
+	if err != nil {
+		return err
+	}
+	Changed.Broadcast(Change{What: "posts"})
+	return nil
+}
+
+// EmptyTrash removes every post in the trash for good, after asking.
+func (p *Posts) EmptyTrash(ctx context.Context) (bool, error) {
+	c, err := p.Counts()
+	if err != nil {
+		return false, err
+	}
+	if c.Trash == 0 {
+		return false, nil
+	}
+	res, err := mygo.Dialog.Message(mygo.MessageOptions{
+		Parent:  mygo.CallerWindow(ctx),
+		Type:    mygo.MessageWarning,
+		Message: "Empty the trash?",
+		Detail:  "The " + plural(c.Trash, "post") + " in the trash and their attachments are deleted for good. You can't undo this.",
+		Buttons: []string{"Empty Trash", "Cancel"},
+	})
+	if err != nil || res.Button != 0 {
+		return false, err
+	}
+	return true, p.emptyTrash()
+}
+
+// emptyTrash is EmptyTrash once asked.
+func (p *Posts) emptyTrash() error {
+	defer p.s.read()()
+	if err := p.s.purge(`deleted_at IS NOT NULL`); err != nil {
 		return err
 	}
 	Changed.Broadcast(Change{What: "posts"})
