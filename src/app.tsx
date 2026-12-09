@@ -3,7 +3,7 @@ import { isCallError } from "mygo-runtime";
 import { Files, Posts, Tags, events, type Counts, type Post, type Tag, type TagInput } from "./mygo";
 import { Markdown } from "./markdown";
 import { COLORS, TagEditor, TagPill, Tile } from "./tags";
-import { Composer, sizeLabel } from "./composer";
+import { Composer, Glyph, REPLY_ICON, RETWEET_ICON, sizeLabel, snippet, type Context } from "./composer";
 
 const PAGE = 50;
 const message = (e: unknown) => (isCallError(e) || e instanceof Error ? e.message : String(e));
@@ -31,6 +31,9 @@ const clock = (ms: number) => {
 };
 
 type Editor = { tag?: Tag } | null;
+
+/** A retweet with nothing of its own: it shows the post it retweets. */
+const isPlain = (p: Post) => !!p.repostOf && !p.body && !p.attachments.length;
 
 const ALL_ICON = "M3 4.5h10M3 8h10M3 11.5h6";
 const UNTAGGED_ICON = "M3 3h5.5l4.5 4.5-5.5 5.5L3 8.5zM6 6h.01";
@@ -67,6 +70,8 @@ export function App() {
   const [posts, setPosts] = useState<Post[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  // The view the posts on screen were loaded for; a new view's come a beat later.
+  const [shownView, setShownView] = useState("");
   const [narrow, setNarrow] = useState(() => matchMedia("(max-width: 760px)").matches);
   const [side, setSide] = useState(() => !matchMedia("(max-width: 760px)").matches);
   const [editor, setEditor] = useState<Editor>(null);
@@ -77,6 +82,10 @@ export function App() {
   const [openText, setOpenText] = useState<Set<string>>(new Set());
   const [fresh, setFresh] = useState<number | null>(null);
   const [drag, setDrag] = useState<{ id: string; over?: string } | null>(null);
+  // The post the composer replies to or retweets.
+  const [context, setContext] = useState<Context | null>(null);
+  // Where a thread's back button goes.
+  const [back, setBack] = useState("all");
 
   const feed = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -84,6 +93,8 @@ export function App() {
   const atBottom = useRef(true);
   const toBottom = useRef(true);
   const restore = useRef<number | null>(null);
+  // The post a thread was opened from, to scroll to once it loads.
+  const focusOn = useRef<number | null>(null);
   const seq = useRef(0);
   const loadingOlder = useRef(false);
   const postsRef = useRef(posts);
@@ -92,6 +103,7 @@ export function App() {
 
   const byId = useMemo(() => new Map(tags.map((t) => [t.id, t])), [tags]);
   const viewTag = byId.get(view);
+  const thread = view.startsWith("thread:");
 
   const showToast = (text: string, undo?: () => void) => {
     clearTimeout(toastTimer.current);
@@ -113,6 +125,7 @@ export function App() {
       setPosts(page.posts.slice().reverse());
       setHasMore(page.hasMore);
       setLoaded(true);
+      setShownView(view);
     },
     [view, query],
   );
@@ -167,7 +180,13 @@ export function App() {
   useLayoutEffect(() => {
     const el = feed.current;
     if (!el) return;
-    if (restore.current != null) {
+    const focus = focusOn.current != null ? el.querySelector(`[data-post="${focusOn.current}"]`) : null;
+    if (focus) {
+      focus.scrollIntoView({ block: "center" });
+      setFresh(focusOn.current);
+      focusOn.current = null;
+      toBottom.current = false;
+    } else if (restore.current != null) {
       el.scrollTop = el.scrollHeight - restore.current;
       restore.current = null;
     } else if (toBottom.current || atBottom.current) {
@@ -217,6 +236,24 @@ export function App() {
     requestAnimationFrame(() => draftRef.current?.focus());
   };
 
+  // A thread: the post that started it and every reply under it.
+  const openThread = (id: number) => {
+    if (!thread) setBack(view);
+    focusOn.current = id;
+    setContext(null);
+    setEditing(null);
+    setSearch("");
+    setView(`thread:${id}`);
+  };
+
+  const answer = (kind: Context["kind"], p: Post) => {
+    // Answering a plain retweet answers the post it retweets.
+    const post = isPlain(p) && p.ref ? p.ref : p;
+    setContext({ kind, post });
+    setEditing(null);
+    requestAnimationFrame(() => draftRef.current?.focus());
+  };
+
   const createTag = async (name: string) => {
     const t = await Tags.create({ name, icon: "🏷️", color: COLORS[tags.length % COLORS.length]! });
     setTags((ts) => [...ts, t]);
@@ -245,7 +282,8 @@ export function App() {
   const removePost = async (p: Post) => {
     try {
       await Posts.delete(p.id);
-      showToast("Post deleted", () => {
+      if (context?.post.id === p.id) setContext(null);
+      showToast(isPlain(p) ? "Retweet removed" : "Post deleted", () => {
         Posts.restore(p.id);
         setToast(null);
       });
@@ -256,7 +294,7 @@ export function App() {
 
   const copy = async (p: Post) => {
     try {
-      await navigator.clipboard.writeText(p.body);
+      await navigator.clipboard.writeText(isPlain(p) && p.ref ? p.ref.body : p.body);
       showToast("Copied");
     } catch {
       showToast("Couldn’t copy");
@@ -281,8 +319,92 @@ export function App() {
     else groups.push({ key: k, label: dayLabel(p.createdAt), items: [p] });
   }
 
-  const title = viewTag ? viewTag.name : view === "untagged" ? "Untagged" : "All posts";
-  const total = viewTag ? viewTag.count : view === "untagged" ? counts.untagged : counts.all;
+  const title = thread ? "Thread" : viewTag ? viewTag.name : view === "untagged" ? "Untagged" : "All posts";
+  const total = thread ? posts.length : viewTag ? viewTag.count : view === "untagged" ? counts.untagged : counts.all;
+  const before = new Map(posts.map((p, i) => [p.id, posts[i - 1]?.id]));
+  // In a thread, new posts carry on from its latest one.
+  const last = posts[posts.length - 1];
+  const composerContext = context ?? (thread && shownView === view && last ? { kind: "reply" as const, post: isPlain(last) && last.ref ? last.ref : last } : null);
+
+  // A post's text and attachments.
+  const content = (p: Post) => {
+    const imgs = p.attachments.filter((a) => a.kind === "image");
+    const others = p.attachments.filter((a) => a.kind !== "image");
+    return (
+      <>
+        {p.body ? <Markdown text={p.body} /> : null}
+        {imgs.length ? (
+          <div class={"images" + (imgs.length === 1 ? " one" : "")}>
+            {imgs.map((a) => (
+              <button key={a.id} onClick={() => setLightbox(a.url ?? null)} aria-label={`Open ${a.name}`}>
+                <img src={a.url} alt={a.name} loading="lazy" />
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {others.length ? (
+          <div class="files">
+            {others.map((a) =>
+              a.kind === "text" ? (
+                <button
+                  key={a.id}
+                  class={"file" + (openText.has(a.id) ? " open" : "")}
+                  onClick={() =>
+                    setOpenText((s) => {
+                      const n = new Set(s);
+                      if (n.has(a.id)) n.delete(a.id);
+                      else n.add(a.id);
+                      return n;
+                    })
+                  }
+                >
+                  <span class="file-row">
+                    <span class="file-ext">TXT</span>
+                    <span style={{ minWidth: 0 }}>
+                      <span class="file-name">{a.name}</span>
+                      <span class="file-meta">
+                        {(a.text ?? "").split("\n").length} lines · {openText.has(a.id) ? "click to fold" : "click to read"}
+                      </span>
+                    </span>
+                  </span>
+                  <pre>{openText.has(a.id) ? a.text : (a.text ?? "").split("\n").slice(0, 4).join("\n")}</pre>
+                </button>
+              ) : (
+                <button key={a.id} class="file" title="Open with the default app" onClick={() => Files.open(a.id).catch((e) => showToast(message(e)))}>
+                  <span class="file-row">
+                    <span class="file-ext">{(a.name.split(".").pop() ?? "").slice(0, 4).toUpperCase() || "FILE"}</span>
+                    <span style={{ minWidth: 0 }}>
+                      <span class="file-name">{a.name}</span>
+                      <span class="file-meta">{sizeLabel(a.size)}</span>
+                    </span>
+                  </span>
+                </button>
+              ),
+            )}
+          </div>
+        ) : null}
+      </>
+    );
+  };
+
+  // The post a reply or quote refers to, as a card that opens its thread.
+  const refCard = (p: Post, label?: string) => {
+    const r = p.ref;
+    if (!r) return <div class="ref gone">{p.repostOf ? "The retweeted post was deleted" : "The post this replies to was deleted"}</div>;
+    const img = r.attachments.find((a) => a.kind === "image");
+    return (
+      <button class="ref" title="Open the thread" onClick={() => openThread(r.id)}>
+        <span class="ref-main">
+          <span class="ref-meta">
+            {label ? `${label} · ` : ""}
+            {dayLabel(r.createdAt)} · {clock(r.createdAt)}
+          </span>
+          <span class="ref-text">{snippet(r)}</span>
+        </span>
+        {img ? <img src={img.url} alt="" loading="lazy" /> : null}
+      </button>
+    );
+  };
   const sub = query ? `${posts.length}${hasMore ? "+" : ""} matching “${query}”` : `${total} ${total === 1 ? "post" : "posts"}`;
 
   return (
@@ -380,6 +502,13 @@ export function App() {
               <SidebarIcon />
             </button>
           ) : null}
+          {thread ? (
+            <button class="icon-btn" aria-label="Back" title="Back" onClick={() => go(back)}>
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+          ) : null}
           {viewTag ? <Tile tag={viewTag} size={24} /> : null}
           <span class="title">{title}</span>
           <span class="sub">{sub}</span>
@@ -412,6 +541,10 @@ export function App() {
                 {query ? (
                   <>
                     <strong>No posts match “{query}”</strong>Try fewer words, or another tag.
+                  </>
+                ) : thread ? (
+                  <>
+                    <strong>This thread is gone</strong>Its posts were deleted.
                   </>
                 ) : viewTag ? (
                   <>
@@ -448,61 +581,30 @@ export function App() {
                       </article>
                     );
                   }
-                  const imgs = p.attachments.filter((a) => a.kind === "image");
-                  const others = p.attachments.filter((a) => a.kind !== "image");
+                  const plain = isPlain(p);
+                  // In a thread, a reply right under its post needs no card.
+                  const showRef = !!p.repostOf || (!!p.replyTo && !(thread && before.get(p.id) === p.replyTo));
                   return (
-                    <article key={p.id} class={"post" + (fresh === p.id ? " fresh" : "")}>
-                      <Markdown text={p.body} />
-                      {imgs.length ? (
-                        <div class={"images" + (imgs.length === 1 ? " one" : "")}>
-                          {imgs.map((a) => (
-                            <button key={a.id} onClick={() => setLightbox(a.url ?? null)} aria-label={`Open ${a.name}`}>
-                              <img src={a.url} alt={a.name} loading="lazy" />
+                    <article key={p.id} data-post={p.id} class={"post" + (fresh === p.id ? " fresh" : "")}>
+                      {plain ? (
+                        p.ref ? (
+                          <>
+                            <button class="post-label" title="Open the thread" onClick={() => openThread(p.ref!.id)}>
+                              <Glyph d={RETWEET_ICON} size={13} />
+                              Retweeted from {dayLabel(p.ref.createdAt)}
                             </button>
-                          ))}
-                        </div>
-                      ) : null}
-                      {others.length ? (
-                        <div class="files">
-                          {others.map((a) =>
-                            a.kind === "text" ? (
-                              <button
-                                key={a.id}
-                                class={"file" + (openText.has(a.id) ? " open" : "")}
-                                onClick={() =>
-                                  setOpenText((s) => {
-                                    const n = new Set(s);
-                                    if (n.has(a.id)) n.delete(a.id);
-                                    else n.add(a.id);
-                                    return n;
-                                  })
-                                }
-                              >
-                                <span class="file-row">
-                                  <span class="file-ext">TXT</span>
-                                  <span style={{ minWidth: 0 }}>
-                                    <span class="file-name">{a.name}</span>
-                                    <span class="file-meta">
-                                      {(a.text ?? "").split("\n").length} lines · {openText.has(a.id) ? "click to fold" : "click to read"}
-                                    </span>
-                                  </span>
-                                </span>
-                                <pre>{openText.has(a.id) ? a.text : (a.text ?? "").split("\n").slice(0, 4).join("\n")}</pre>
-                              </button>
-                            ) : (
-                              <button key={a.id} class="file" title="Open with the default app" onClick={() => Files.open(a.id).catch((e) => showToast(message(e)))}>
-                                <span class="file-row">
-                                  <span class="file-ext">{(a.name.split(".").pop() ?? "").slice(0, 4).toUpperCase() || "FILE"}</span>
-                                  <span style={{ minWidth: 0 }}>
-                                    <span class="file-name">{a.name}</span>
-                                    <span class="file-meta">{sizeLabel(a.size)}</span>
-                                  </span>
-                                </span>
-                              </button>
-                            ),
-                          )}
-                        </div>
-                      ) : null}
+                            {content(p.ref)}
+                          </>
+                        ) : (
+                          refCard(p)
+                        )
+                      ) : (
+                        <>
+                          {p.replyTo && showRef ? refCard(p, "Replying to") : null}
+                          {content(p)}
+                          {p.repostOf ? refCard(p) : null}
+                        </>
+                      )}
                       <div class="meta">
                         {p.tags.map((id) => {
                           const t = byId.get(id);
@@ -511,7 +613,22 @@ export function App() {
                         <span class="time" title={new Date(p.createdAt).toLocaleString()}>
                           {clock(p.createdAt)}
                         </span>
+                        {(plain ? p.ref?.replies : p.replies) && !thread ? (
+                          <button class="replies-link" onClick={() => openThread(plain ? p.ref!.id : p.id)}>
+                            {(plain ? p.ref!.replies : p.replies) === 1 ? "1 reply" : `${plain ? p.ref!.replies : p.replies} replies`}
+                          </button>
+                        ) : null}
                         <span class="acts">
+                          {plain && !p.ref ? null : (
+                            <>
+                              <button class="act" aria-label="Reply" title="Reply" onClick={() => answer("reply", p)}>
+                                <Glyph d={REPLY_ICON} />
+                              </button>
+                              <button class="act" aria-label="Retweet" title="Retweet" onClick={() => answer("retweet", p)}>
+                                <Glyph d={RETWEET_ICON} />
+                              </button>
+                            </>
+                          )}
                           <button class="act" aria-label="Edit post" title="Edit post" onClick={() => setEditing(p.id)}>
                             <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
                               <path
@@ -550,12 +667,16 @@ export function App() {
           viewTag={viewTag}
           inputRef={draftRef}
           onCreateTag={createTag}
+          context={composerContext}
+          onClearContext={context ? () => setContext(null) : undefined}
           onPosted={(p) => {
             toBottom.current = true;
             setFresh(p.id);
             if (query) setSearch("");
-            if (view !== "all" && view !== "untagged" && !p.tags.includes(view)) setView("all");
-            if (view === "untagged" && p.tags.length) setView("all");
+            if (thread && p.replyTo) return;
+            if (thread) setView(back);
+            else if (view !== "all" && view !== "untagged" && !p.tags.includes(view)) setView("all");
+            else if (view === "untagged" && p.tags.length) setView("all");
           }}
         />
       </main>

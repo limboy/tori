@@ -1,6 +1,10 @@
 package main
 
 import (
+	"database/sql"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -186,5 +190,131 @@ func TestReorderAndEdit(t *testing.T) {
 	}
 	if _, err := posts.Update(p.ID, NewPost{Body: "too late"}); err == nil {
 		t.Fatal("editing a deleted post should be refused")
+	}
+}
+
+func TestRepliesAndRetweets(t *testing.T) {
+	posts, _, _ := openTest(t)
+	root, _ := posts.Create(NewPost{Body: "root"})
+	r1, err := posts.Create(NewPost{Body: "first reply", ReplyTo: root.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r1.ReplyTo != root.ID || r1.Ref == nil || r1.Ref.Body != "root" {
+		t.Fatalf("reply = %+v", r1)
+	}
+	r2, _ := posts.Create(NewPost{Body: "reply to the reply", ReplyTo: r1.ID})
+	other, _ := posts.Create(NewPost{Body: "not in the thread"})
+
+	// A thread is every reply under the post that started it, whichever
+	// of its posts it is opened from.
+	for _, from := range []int64{root.ID, r1.ID, r2.ID} {
+		page, err := posts.List(Query{View: "thread:" + strconv.FormatInt(from, 10)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page.Posts) != 3 || page.Posts[0].ID != r2.ID || page.Posts[2].ID != root.ID {
+			t.Fatalf("thread from %d = %+v", from, page.Posts)
+		}
+		if page.Posts[2].Replies != 1 {
+			t.Fatalf("root replies = %d", page.Posts[2].Replies)
+		}
+	}
+
+	// A plain retweet needs no text, and retweeting it retweets the original.
+	rt, err := posts.Create(NewPost{RepostOf: other.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rt.Ref == nil || rt.Ref.ID != other.ID {
+		t.Fatalf("retweet = %+v", rt)
+	}
+	rt2, _ := posts.Create(NewPost{RepostOf: rt.ID})
+	if rt2.RepostOf != other.ID {
+		t.Fatalf("retweet of a retweet points at %d, want %d", rt2.RepostOf, other.ID)
+	}
+	quote, err := posts.Create(NewPost{Body: "worth reading again", RepostOf: other.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := posts.Create(NewPost{Body: "x", ReplyTo: root.ID, RepostOf: other.ID}); err == nil {
+		t.Fatal("a post that replies and retweets should be refused")
+	}
+	if _, err := posts.Update(quote.ID, NewPost{}); err != nil {
+		t.Fatalf("emptying a quote leaves a retweet: %v", err)
+	}
+	if _, err := posts.Update(r1.ID, NewPost{}); err == nil {
+		t.Fatal("emptying a reply should be refused")
+	}
+
+	// Deleting the original takes its plain retweets with it; the quote,
+	// now empty too, goes as well. Restoring brings them all back.
+	before, _ := posts.Counts()
+	if err := posts.Delete(other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := posts.Counts(); c.All != before.All-4 {
+		t.Fatalf("after deleting the original, all = %d, want %d", c.All, before.All-4)
+	}
+	if _, err := posts.Create(NewPost{RepostOf: other.ID}); err == nil {
+		t.Fatal("retweeting a deleted post should be refused")
+	}
+	if err := posts.Restore(other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := posts.Counts(); c.All != before.All {
+		t.Fatalf("after restoring, all = %d, want %d", c.All, before.All)
+	}
+
+	// A reply to a deleted post keeps its place, with nothing to show.
+	if err := posts.Delete(r1.ID); err != nil {
+		t.Fatal(err)
+	}
+	page, _ := posts.List(Query{View: "thread:" + strconv.FormatInt(r2.ID, 10)})
+	if len(page.Posts) != 2 || page.Posts[0].ID != r2.ID || page.Posts[0].Ref != nil || page.Posts[0].ReplyTo != r1.ID {
+		t.Fatalf("thread after deleting the middle = %+v", page.Posts)
+	}
+}
+
+func TestCleanupMarksRemovedRefs(t *testing.T) {
+	posts, _, _ := openTest(t)
+	root, _ := posts.Create(NewPost{Body: "root"})
+	reply, _ := posts.Create(NewPost{Body: "reply", ReplyTo: root.ID})
+	posts.Delete(root.ID)
+	if _, err := posts.s.db.Exec(`UPDATE posts SET deleted_at = 1 WHERE id = ?`, root.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := posts.s.Cleanup(); err != nil {
+		t.Fatal(err)
+	}
+	page, _ := posts.List(Query{})
+	if len(page.Posts) != 1 || page.Posts[0].ID != reply.ID || page.Posts[0].ReplyTo != -1 {
+		t.Fatalf("after cleanup = %+v", page.Posts)
+	}
+}
+
+func TestMigrateFromV1(t *testing.T) {
+	dir := t.TempDir()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(dir, "tori.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v1 := strings.NewReplacer("\treply_to   INTEGER,\n", "", "\trepost_of  INTEGER\n", "", "deleted_at INTEGER,\n", "deleted_at INTEGER\n").Replace(schema)
+	if _, err := db.Exec(v1 + `INSERT INTO posts (body, created_at, updated_at) VALUES ('old', 1, 1); PRAGMA user_version = 1;`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	s, err := OpenStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	posts := &Posts{s}
+	page, err := posts.List(Query{})
+	if err != nil || len(page.Posts) != 1 || page.Posts[0].Body != "old" {
+		t.Fatalf("migrated = %+v, %v", page, err)
+	}
+	if _, err := posts.Create(NewPost{Body: "new reply", ReplyTo: page.Posts[0].ID}); err != nil {
+		t.Fatal(err)
 	}
 }

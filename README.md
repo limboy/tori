@@ -15,6 +15,12 @@ Write a line, press Enter, and it's saved. Tags keep it findable later. Everythi
 - Paste or drop images and files. Very long pastes become a text attachment instead of filling the post.
 - Light Markdown: **bold**, *italic*, `code`, quotes, lists, code blocks and links.
 
+**Replies and retweets**
+
+- Reply to any post from its hover menu to keep a thought going. Replies show the post they answer, and a post with replies links to its thread, where new posts carry the thread on.
+- Retweet a post to bring it back to the top of your timeline. Press Enter for a plain retweet, or add a comment to quote it. Esc cancels a reply or retweet.
+- Deleting a post takes its plain retweets with it; replies and quotes stay and say it was deleted.
+
 **Tags come first**
 
 - Every tag has an emoji, a colour and a live post count in the sidebar.

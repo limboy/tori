@@ -48,7 +48,7 @@
   const img = (id, name) => ({ id, kind: "image", name, mime: "image/svg+xml", size: 48000, url: `/docs/demo/${name}` });
 
   let nid = 1;
-  const post = (createdAt, body, tagIds, attachments = []) => ({ id: nid++, createdAt, body, tags: tagIds, attachments });
+  const post = (createdAt, body, tagIds, attachments = [], replyTo = 0, repostOf = 0) => ({ id: nid++, createdAt, body, tags: tagIds, attachments, replyTo, repostOf });
   let posts = [
     post(at(4, 9, 12), "> The best way to have a good idea is to have lots of ideas.\n\nLinus Pauling. Copying this into every notebook I own.", ["reading", "ideas"]),
     post(at(4, 18, 40), "Seed order arrived: three kinds of strawberries, sugar snap peas, and far too many sunflowers.", ["garden"]),
@@ -65,6 +65,28 @@
   ];
 
   const live = () => posts.filter((p) => !p.deleted);
+  const plain = (p) => p.repostOf > 0 && !p.body && !p.attachments.length;
+  const own = ({ deleted, ...p }) => ({ ...p, replies: live().filter((x) => x.replyTo === p.id).length });
+  // A post as Posts.List returns it: with the post it replies to or retweets.
+  const shown = (p) => {
+    const r = live().find((x) => x.id === (p.repostOf || p.replyTo));
+    return { ...own(p), ref: r ? own(r) : undefined };
+  };
+  const target = (id) => {
+    const t = live().find((x) => x.id === id);
+    if (!t) throw new Error("that post was deleted");
+    return plain(t) ? t.repostOf : id;
+  };
+  const threadOf = (id) => {
+    let root = id;
+    for (let p; (p = posts.find((x) => x.id === root)) && p.replyTo > 0; ) root = p.replyTo;
+    const ids = new Set([root]);
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const p of posts) if (ids.has(p.replyTo) && !ids.has(p.id)) ids.add(p.id), (grew = true);
+    }
+    return ids;
+  };
   const emit = (what) => (listeners["tori:changed"] || []).forEach((f) => f({ what }));
   const api = {
     "Tags.List": () => tags.map((t) => ({ ...t, count: live().filter((p) => p.tags.includes(t.id)).length })),
@@ -76,21 +98,26 @@
     "Posts.List": (q) => {
       let ps = live().slice().reverse();
       if (q.view === "untagged") ps = ps.filter((p) => !p.tags.length);
+      else if (q.view?.startsWith("thread:")) { const ids = threadOf(Number(q.view.slice(7))); ps = ps.filter((p) => ids.has(p.id)); }
       else if (q.view && q.view !== "all") ps = ps.filter((p) => p.tags.includes(q.view));
       if (q.search) ps = ps.filter((p) => p.body.toLowerCase().includes(q.search.toLowerCase()));
-      return { posts: ps.map(({ deleted, ...p }) => p), hasMore: false };
+      return { posts: ps.map(shown), hasMore: false };
     },
-    "Posts.Create": (i) => { const p = post(Date.now(), i.body, i.tags); posts.push(p); emit("posts"); return p; },
+    "Posts.Create": (i) => {
+      const p = post(Date.now(), i.body.trim(), i.tags, [], i.replyTo > 0 ? target(i.replyTo) : 0, i.repostOf > 0 ? target(i.repostOf) : 0);
+      posts.push(p);
+      emit("posts");
+      return shown(p);
+    },
     "Posts.Update": (id, i) => {
       const p = posts.find((p) => p.id === id);
       const all = [...p.attachments];
       Object.assign(p, { body: i.body.trim(), tags: i.tags, attachments: i.attachments.map((a) => all.find((x) => x.id === a) ?? { id: a, kind: "text", name: "Pasted text", mime: "text/plain", size: 0, text: "" }) });
       emit("posts");
-      const { deleted, ...out } = p;
-      return out;
+      return shown(p);
     },
-    "Posts.Delete": (id) => { posts.find((p) => p.id === id).deleted = true; emit("posts"); },
-    "Posts.Restore": (id) => { posts.find((p) => p.id === id).deleted = false; emit("posts"); },
+    "Posts.Delete": (id) => { posts.filter((p) => p.id === id || (p.repostOf === id && plain(p))).forEach((p) => (p.deleted = true)); emit("posts"); },
+    "Posts.Restore": (id) => { posts.filter((p) => p.id === id || (p.repostOf === id && plain(p))).forEach((p) => (p.deleted = false)); emit("posts"); },
     "Files.AddText": (text) => ({ id: "a" + nid++, kind: "text", name: "Pasted text", mime: "text/plain", size: text.length, text }),
     "Files.Discard": () => {},
     "Files.Open": () => {},

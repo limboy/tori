@@ -54,11 +54,18 @@ export interface Look {
   fontSize: number;
 }
 
-/** NewPost is what the composer sends. */
+/**
+ * NewPost is what the composer sends. A retweet with no text and no
+ * attachments brings the post it names back to the top of the timeline; with
+ * them, it quotes that post. ReplyTo and RepostOf only count when the post is
+ * created: an edit keeps what the post replied to or retweeted.
+ */
 export interface NewPost {
   body: string;
   tags: string[];
   attachments: string[];
+  replyTo: number;
+  repostOf: number;
 }
 
 /** Post is one post of the feed. */
@@ -70,11 +77,27 @@ export interface Post {
   createdAt: number;
   tags: string[];
   attachments: Attachment[];
+  /**
+   * ReplyTo is the post this one replies to, and RepostOf the post it
+   * retweets: 0 for none, -1 for one that was removed for good.
+   */
+  replyTo: number;
+  repostOf: number;
+  /**
+   * Ref is the post ReplyTo or RepostOf names, to show with this one. It
+   * is missing when that post was deleted.
+   */
+  ref?: Post;
+  /** Replies counts the replies to this post. */
+  replies: number;
 }
 
 /** Query selects a page of the feed. */
 export interface Query {
-  /** View is "all", "untagged" or a tag's ID. */
+  /**
+   * View is "all", "untagged", a tag's ID, or "thread:<post ID>": the
+   * thread that post is part of, from the post that started it.
+   */
   view: string;
   search: string;
   /**
@@ -133,12 +156,14 @@ export const Posts = {
   create: bind<[NewPost], Post>("Posts.Create", (in_: NewPost) => [in_]),
   /**
    * Delete moves a post to the trash, from which Restore brings it back. The
-   * trash empties itself an hour later, the next time Tori starts.
+   * trash empties itself an hour later, the next time Tori starts. Retweets
+   * of the post that added nothing go with it; quotes and replies stay, and
+   * show it was deleted.
    */
   delete: bind<[number], void>("Posts.Delete", (id: number) => [id]),
   /** List returns a page of posts, newest first. */
   list: bind<[Query], FeedPage>("Posts.List", (q: Query) => [q]),
-  /** Restore brings back a deleted post. */
+  /** Restore brings back a deleted post, and the retweets deleted with it. */
   restore: bind<[number], void>("Posts.Restore", (id: number) => [id]),
   /**
    * Update replaces a post's text, tags and attachments with what the edit

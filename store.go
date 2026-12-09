@@ -36,7 +36,7 @@ func (s *Store) read() func() {
 	return s.mu.RUnlock
 }
 
-const schemaVersion = 1
+const schemaVersion = 2
 
 const schema = `
 CREATE TABLE IF NOT EXISTS tags (
@@ -54,7 +54,9 @@ CREATE TABLE IF NOT EXISTS posts (
 	body       TEXT NOT NULL,
 	created_at INTEGER NOT NULL,
 	updated_at INTEGER NOT NULL,
-	deleted_at INTEGER
+	deleted_at INTEGER,
+	reply_to   INTEGER,
+	repost_of  INTEGER
 );
 CREATE INDEX IF NOT EXISTS posts_created ON posts(created_at, id);
 
@@ -78,6 +80,15 @@ CREATE TABLE IF NOT EXISTS attachments (
 	created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS attachments_post ON attachments(post_id);
+`
+
+// reply_to and repost_of name the post a post replies to or retweets. They
+// have no foreign key: when that post is removed for good, Cleanup sets
+// them to -1, so the reply or quote shows it is gone rather than turning
+// into a post of its own, and a reused id can't adopt it.
+const schemaV2 = `
+CREATE INDEX IF NOT EXISTS posts_reply_to ON posts(reply_to) WHERE reply_to IS NOT NULL;
+CREATE INDEX IF NOT EXISTS posts_repost_of ON posts(repost_of) WHERE repost_of IS NOT NULL;
 `
 
 // starterTags are created the first time Tori opens, so the sidebar shows
@@ -123,7 +134,15 @@ func (s *Store) migrate() error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(schema); err != nil {
+	if v >= 1 {
+		// Version 1 posts had no replies or retweets.
+		for _, col := range []string{"reply_to", "repost_of"} {
+			if _, err := tx.Exec(`ALTER TABLE posts ADD COLUMN ` + col + ` INTEGER`); err != nil {
+				return err
+			}
+		}
+	}
+	if _, err := tx.Exec(schema + schemaV2); err != nil {
 		return err
 	}
 	if v == 0 {
@@ -163,6 +182,14 @@ func (s *Store) Cleanup() error {
 		files = append(files, f)
 	}
 	rows.Close()
+	// Replies to and quotes of the posts going for good keep a mark that
+	// they had one.
+	for _, col := range []string{"reply_to", "repost_of"} {
+		if _, err := s.db.Exec(`UPDATE posts SET `+col+` = -1 WHERE `+col+` IN
+			(SELECT id FROM posts WHERE deleted_at IS NOT NULL AND deleted_at < ?)`, hourAgo); err != nil {
+			return err
+		}
+	}
 	if _, err := s.db.Exec(`DELETE FROM posts WHERE deleted_at IS NOT NULL AND deleted_at < ?`, hourAgo); err != nil {
 		return err
 	}

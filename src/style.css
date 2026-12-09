@@ -100,6 +100,20 @@ input, textarea { font: inherit; color: inherit; }
 .act { height: 28px; min-width: 28px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
 .act:hover { background: var(--hover); color: var(--ink); }
 
+.replies-link { border: 0; background: none; padding: 0 4px; font-size: 12px; color: var(--link); }
+.replies-link:hover { text-decoration: underline; }
+
+/* Replies, retweets and quotes: the post they refer to. */
+.post-label { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; margin-bottom: -4px; padding: 0; border: 0; background: none; font-size: 12px; font-weight: 500; color: var(--faint); }
+.post-label:hover { color: var(--ink-2); }
+.ref { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 9px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); text-align: left; }
+button.ref:hover { border-color: var(--faint); }
+.ref-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ref-meta { font-size: 12px; color: var(--faint); }
+.ref-text { font-family: var(--post-font); font-size: calc(var(--post-size) - 1px); line-height: 1.5; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.ref img { flex: none; width: 52px; height: 52px; object-fit: cover; border: 1px solid var(--line); border-radius: 8px; }
+.ref.gone { font-size: 13px; color: var(--faint); }
+
 .tag-pill { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 9px 0 3px; border: 0; border-radius: 999px; background: var(--chip); font-size: 12px; font-weight: 500; color: var(--ink-2); }
 .tag-pill:hover { filter: brightness(0.97); }
 
@@ -155,6 +169,11 @@ button.file:hover { border-color: var(--faint); }
 .counter.over { color: var(--danger); }
 .hint { text-align: center; font-size: 11.5px; color: var(--faint); padding-top: 8px; }
 .err { font-size: 12px; color: var(--danger); }
+
+.context { display: flex; align-items: center; gap: 8px; min-width: 0; margin-right: -2px; padding: 0 0 8px; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--muted); }
+.context .what { flex: none; display: inline-flex; align-items: center; gap: 5px; font-weight: 600; color: var(--ink-2); }
+.context .snip { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.context .x { flex: none; width: 22px; height: 22px; border: 0; border-radius: 50%; background: var(--hover); display: grid; place-items: center; padding: 0; color: var(--ink-2); }
 
 .attachments { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 2px; }
 .att { position: relative; display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 30px 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--post-hover); max-width: 240px; }

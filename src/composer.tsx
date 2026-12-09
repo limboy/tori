@@ -25,6 +25,36 @@ export function sizeLabel(n: number) {
   return n >= 1e6 ? (n / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1e3)) + " KB";
 }
 
+/** What a new post answers: a reply to a post, or a retweet of it. */
+export type Context = { kind: "reply" | "retweet"; post: Post };
+
+/** A line of a post's text for a one-line preview, without Markdown marks. */
+export function snippet(p: Post) {
+  const text = p.body
+    .replace(/```[\s\S]*?(```|$)/g, " code ")
+    .replace(/^\s*(>|[-*]|\d+\.)\s?/gm, "")
+    .replace(/[*`]/g, "")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .trim();
+  if (text) return text;
+  const n = p.attachments.length;
+  if (!n) return "";
+  if (p.attachments.every((a) => a.kind === "image")) return n === 1 ? "Photo" : `${n} photos`;
+  return n === 1 ? p.attachments[0]!.name : `${n} attachments`;
+}
+
+export const REPLY_ICON = "M6.5 3.5L3 7l3.5 3.5M3 7h6.5A3.5 3.5 0 0 1 13 10.5v2";
+export const RETWEET_ICON = "M3.5 7V5.5A1.5 1.5 0 0 1 5 4h7.5M10.5 2l2 2-2 2M12.5 9v1.5A1.5 1.5 0 0 1 11 12H3.5M5.5 14l-2-2 2-2";
+
+export function Glyph(props: { d: string; size?: number }) {
+  const n = props.size ?? 15;
+  return (
+    <svg width={n} height={n} viewBox="0 0 16 16" aria-hidden="true">
+      <path d={props.d} stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+    </svg>
+  );
+}
+
 /** The composer writes new posts and, given `editing`, is a post's edit
  * form too, in the post's place: the same text, tags and attachments. */
 export function Composer(props: {
@@ -38,8 +68,12 @@ export function Composer(props: {
   editing?: Post;
   onSaved?: (p: Post) => void;
   onCancel?: () => void;
+  /** The post the next post replies to or retweets. */
+  context?: Context | null;
+  /** Takes the context away; without it, the context stays (a thread's). */
+  onClearContext?: () => void;
 }) {
-  const { tags, viewTag, editing } = props;
+  const { tags, viewTag, editing, context } = props;
   const [draft, setDraft] = useState(editing?.body ?? "");
   const [chosen, setChosen] = useState<string[]>(editing ? editing.tags : viewTag ? [viewTag.id] : []);
   const [files, setFiles] = useState<Pending[]>(() =>
@@ -81,7 +115,9 @@ export function Composer(props: {
   const hashTotal = hashItems.length + (hashCreate ? 1 : 0);
   const busy = files.some((f) => !f.att && !f.error);
   const ready = files.filter((f) => f.att);
-  const empty = !draft.trim() && ready.length === 0;
+  // A retweet may say nothing: it brings the post back to the top.
+  const retweet = editing ? !!editing.repostOf : context?.kind === "retweet";
+  const empty = !draft.trim() && ready.length === 0 && !retweet;
   const over = draft.length > MAX;
 
   const detect = (el: HTMLTextAreaElement) => {
@@ -160,7 +196,13 @@ export function Composer(props: {
     if (empty || over || busy || sending) return;
     setSending(true);
     setError("");
-    const input = { body: draft, tags: chosen, attachments: ready.map((f) => f.att!.id) };
+    const input = {
+    body: draft,
+    tags: chosen,
+    attachments: ready.map((f) => f.att!.id),
+    replyTo: !editing && context?.kind === "reply" ? context.post.id : 0,
+    repostOf: !editing && context?.kind === "retweet" ? context.post.id : 0,
+  };
     try {
       if (editing) {
         const post = await Posts.update(editing.id, input);
@@ -174,6 +216,7 @@ export function Composer(props: {
       setFiles([]);
       setHash(null);
       setChosen(viewTag ? [viewTag.id] : []);
+      props.onClearContext?.();
       props.onPosted?.(post);
     } catch (e) {
       setError(message(e));
@@ -209,6 +252,11 @@ export function Composer(props: {
     if (e.key === "Escape" && editing) {
       e.preventDefault();
       cancel();
+      return;
+    }
+    if (e.key === "Escape" && context && props.onClearContext) {
+      e.preventDefault();
+      props.onClearContext();
       return;
     }
     if (e.key === "Enter" && !e.shiftKey) {
@@ -270,6 +318,22 @@ export function Composer(props: {
           }
         }}
       >
+        {context && !editing ? (
+          <div class="context">
+            <span class="what">
+              <Glyph d={context.kind === "reply" ? REPLY_ICON : RETWEET_ICON} size={13} />
+              {context.kind === "reply" ? "Replying to" : "Retweeting"}
+            </span>
+            <span class="snip">{snippet(context.post)}</span>
+            {props.onClearContext ? (
+              <button class="x" aria-label={context.kind === "reply" ? "Don’t reply" : "Don’t retweet"} title="Cancel (Esc)" onClick={props.onClearContext}>
+                <svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true">
+                  <path d="M2 2l6 6M8 2l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+                </svg>
+              </button>
+            ) : null}
+          </div>
+        ) : null}
         {files.length ? (
           <div class="attachments">
             {files.map((f) => (
@@ -301,7 +365,19 @@ export function Composer(props: {
             if (r && typeof r === "object") r.current = el;
           }}
           rows={1}
-          placeholder={editing ? "Write something, or keep an attachment" : viewTag ? `Post to ${viewTag.name}…` : "What’s on your mind?"}
+          placeholder={
+            editing
+              ? editing.repostOf
+                ? "Add a comment, or leave it empty for a plain retweet"
+                : "Write something, or keep an attachment"
+              : context?.kind === "reply"
+                ? "Write your reply…"
+                : context?.kind === "retweet"
+                  ? "Add a comment, or press Enter to retweet"
+                  : viewTag
+                    ? `Post to ${viewTag.name}…`
+                    : "What’s on your mind?"
+          }
           value={draft}
           onInput={(e) => {
             setDraft(e.currentTarget.value);
@@ -378,10 +454,22 @@ export function Composer(props: {
               </button>
             </span>
           ) : (
-            <button class="send" aria-label="Post" title="Post (Enter)" disabled={empty || over || busy || sending} onClick={send}>
-              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M8 13V3M3.5 7.5L8 3l4.5 4.5" stroke="currentColor" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
+            <button
+              class="send"
+              aria-label={context?.kind === "reply" ? "Reply" : context?.kind === "retweet" ? "Retweet" : "Post"}
+              title={(context?.kind === "reply" ? "Reply" : context?.kind === "retweet" ? "Retweet" : "Post") + " (Enter)"}
+              disabled={empty || over || busy || sending}
+              onClick={send}
+            >
+              {context?.kind === "retweet" && !draft.trim() && !ready.length ? (
+                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d={RETWEET_ICON} stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              ) : (
+                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M8 13V3M3.5 7.5L8 3l4.5 4.5" stroke="currentColor" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              )}
             </button>
           )}
         </div>

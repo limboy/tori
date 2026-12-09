@@ -24,6 +24,10 @@ type exportedPost struct {
 	CreatedAt   time.Time            `json:"createdAt"`
 	Tags        []string             `json:"tags"`
 	Attachments []exportedAttachment `json:"attachments,omitempty"`
+	// ReplyTo and RepostOf are the IDs of the posts this one replies to or
+	// retweets; -1 for one that was removed for good.
+	ReplyTo  int64 `json:"replyTo,omitempty"`
+	RepostOf int64 `json:"repostOf,omitempty"`
 }
 
 type exportedAttachment struct {
@@ -59,23 +63,12 @@ func (s *Store) writeExport(path string) error {
 	for _, t := range tags {
 		names[t.ID] = t.Name
 	}
-	rows, err := s.db.Query(`SELECT id, body, created_at FROM posts WHERE deleted_at IS NULL ORDER BY created_at, id`)
+	posts, err := scanPosts(s.db.Query(`SELECT ` + postCols + ` FROM posts p WHERE p.deleted_at IS NULL ORDER BY p.created_at, p.id`))
 	if err != nil {
 		return err
 	}
-	var posts []Post
-	for rows.Next() {
-		var p Post
-		if err := rows.Scan(&p.ID, &p.Body, &p.CreatedAt); err != nil {
-			rows.Close()
-			return err
-		}
-		p.Tags, p.Attachments = []string{}, []Attachment{}
-		posts = append(posts, p)
-	}
-	rows.Close()
 	for i := 0; i < len(posts); i += 500 {
-		if err := s.fill(posts[i:min(i+500, len(posts))]); err != nil {
+		if err := s.fillOwn(posts[i:min(i+500, len(posts))]); err != nil {
 			return err
 		}
 	}
@@ -83,7 +76,7 @@ func (s *Store) writeExport(path string) error {
 	dirName := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)) + "-attachments"
 	out := exportFile{App: "Tori", ExportedAt: time.Now(), Tags: tags, Posts: []exportedPost{}}
 	for _, p := range posts {
-		ep := exportedPost{ID: p.ID, Body: p.Body, CreatedAt: time.UnixMilli(p.CreatedAt), Tags: []string{}}
+		ep := exportedPost{ID: p.ID, Body: p.Body, CreatedAt: time.UnixMilli(p.CreatedAt), Tags: []string{}, ReplyTo: p.ReplyTo, RepostOf: p.RepostOf}
 		for _, t := range p.Tags {
 			ep.Tags = append(ep.Tags, names[t])
 		}
