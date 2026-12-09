@@ -17,7 +17,14 @@ import (
 func main() {
 	app := mygo.App
 	// The name decides the data folder: ~/Library/Application Support/Tori.
-	app.SetName("Tori")
+	// Development builds (`mygo dev`, anything not made by `mygo build`) are
+	// "Tori Dev", with a folder of their own, so trying things out never
+	// touches the real library.
+	name := "Tori"
+	if mygo.IsDev() {
+		name = "Tori Dev"
+	}
+	app.SetName(name)
 
 	appDir, err := app.Path(mygo.PathUserData)
 	if err != nil {

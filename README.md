@@ -61,7 +61,7 @@ Tori is local-first: there is no account, no server and no sync service. By defa
 
 Settings (⌘,) can move this library to any folder, for example iCloud Drive to share it between Macs; choosing a folder that already holds a Tori library opens it instead. The same window switches between System, Light and Dark appearance. Settings are kept in `settings.json` in the folder above.
 
-The development build (`bun run dev`) uses the same library as the installed app.
+The development build (`bun run dev`) is named Tori Dev and keeps its own library in `~/Library/Application Support/Tori Dev/`, so trying things out never touches your real timeline.
 
 Deleted posts stay recoverable for an hour and are removed for good the next time Tori starts.
 
