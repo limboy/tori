@@ -3,6 +3,11 @@
 Each version's section is what Tori's update window shows when that version
 is out. Add one, under a `## <version>` heading, before tagging a release.
 
+## 0.3.0
+
+- Use a post's menu to add it to Favorites or remove it. Find your saved posts under Favorites in the sidebar.
+- Use `tori post favorite` and `tori post unfavorite` to manage favorites from the command line, and `tori post list --view favorites` to list them.
+
 ## 0.2.0
 
 - Tags can be nested: write a tag like `#work/ideas` to file it under `work`.
