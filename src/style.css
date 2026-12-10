@@ -121,7 +121,7 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; -
 .empty strong { display: block; font-size: 18px; font-weight: 600; color: var(--ink); margin-bottom: 6px; }
 
 .post { position: relative; margin: 0 -14px; padding: 12px 14px; border-radius: 14px; display: flex; flex-direction: column; gap: 10px; }
-.post:hover, .post:focus-within { background: var(--post-hover); }
+.post:hover, .post:focus-within, .post.menu-open { background: var(--post-hover); }
 .post.editing { background: none; padding-top: 6px; }
 .post.fresh { animation: fresh 0.9s ease-out; }
 @keyframes fresh { from { background: light-dark(#fff6d6, #3a3320); } }
@@ -132,7 +132,7 @@ button.time:hover { color: var(--ink-2); text-decoration: underline; }
 /* Tag pills follow the time and reply count, set off from them a little. */
 .meta > :not(.tag-pill) + .tag-pill { margin-left: 4px; }
 .acts { margin-left: auto; display: flex; gap: 2px; opacity: 0; transition: opacity 0.12s; }
-.post:hover .acts, .post:focus-within .acts { opacity: 1; }
+.post:hover .acts, .post:focus-within .acts, .post.menu-open .acts { opacity: 1; }
 @media (hover: none) { .acts { opacity: 1; } }
 .act { height: 28px; min-width: 28px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
 .act:hover { background: var(--hover); color: var(--ink); }
@@ -282,7 +282,9 @@ button.file:hover { border-color: var(--faint); }
 .menu-item:hover:not(:disabled), .menu-item:focus-visible { background: var(--hover); outline: none; }
 .menu-item:disabled { color: var(--faint); }
 .menu-item .key { margin-left: auto; padding-left: 16px; color: var(--faint); font-size: 12px; }
+.menu-item svg { flex: none; color: var(--muted); }
 .menu-item.danger { color: var(--danger); }
+.menu-item.danger svg { color: inherit; }
 .menu-item.danger.confirm { background: var(--danger); color: light-dark(#ffffff, #1c1c1e); font-weight: 600; }
 .menu-sep { height: 1px; margin: 5px 6px; background: var(--line); }
 

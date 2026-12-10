@@ -5,6 +5,7 @@ import { Markdown } from "./markdown";
 import { COLORS, TagContextMenu, TagEditor, TagPill, Tile } from "./tags";
 import { Composer, Glyph, REPLY_ICON, RETWEET_ICON, isVideo, sizeLabel, snippet, type Context } from "./composer";
 import { Video } from "./video";
+import { Menu } from "./menu";
 import { TagList } from "./taglist";
 import { ANY_TIME, Heatmap, bounds, inRange, isAnyTime, rangeLabel, rangePhrase, type Range } from "./dates";
 
@@ -46,6 +47,8 @@ const ALL_ICON = "M3 4.5h10M3 8h10M3 11.5h6";
 const UNTAGGED_ICON = "M3 3h5.5l4.5 4.5-5.5 5.5L3 8.5zM6 6h.01";
 const TRASH_ICON = "M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4";
 const RESTORE_ICON = "M3 8a5 5 0 1 0 1.5-3.6M3 2.5v2.5h2.5";
+const EDIT_ICON = "M10.6 2.9l2.5 2.5M3 13l.6-3 7.6-7.6a1.3 1.3 0 0 1 1.8 0l.7.7a1.3 1.3 0 0 1 0 1.8L6.1 12.4z";
+const COPY_ICON = "M7 5h5a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5";
 const LINK_ICON = "M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2.2-2.2a2.6 2.6 0 0 0-3.7-3.7l-.9.9M9.2 6.8a2.6 2.6 0 0 0-3.7 0L3.3 9a2.6 2.6 0 0 0 3.7 3.7l.9-.9";
 /** A post's link, to paste in another post or another app. */
 const postURL = (id: string) => `tori://post/${id}`;
@@ -93,6 +96,13 @@ export function App() {
   const [editor, setEditor] = useState<Editor>(null);
   const [menu, setMenu] = useState<{ tag: Tag; x: number; y: number } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
+  // A post's ··· menu, opened under its button.
+  const [postMenu, setPostMenu] = useState<{ id: string; anchor: HTMLElement } | null>(null);
+  const closePostMenu = useCallback(() => setPostMenu(null), []);
+  const menuAct = (f: () => void) => () => {
+    setPostMenu(null);
+    f();
+  };
   // The post whose edit form shows in its place.
   const [editing, setEditing] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
@@ -742,7 +752,7 @@ export function App() {
                   // and a quote listed under the post it quotes needs none either.
                   const showRef = p.repostOf ? !underQuoted.has(p.id) : !!p.replyTo && !(thread && before.get(p.id) === p.replyTo);
                   return (
-                    <article key={p.id} data-post={p.id} class={"post" + (fresh === p.id ? " fresh" : "")}>
+                    <article key={p.id} data-post={p.id} class={"post" + (fresh === p.id ? " fresh" : "") + (postMenu?.id === p.id ? " menu-open" : "")}>
                       {plain ? (
                         p.ref ? (
                           <>
@@ -804,47 +814,62 @@ export function App() {
                           </span>
                         ) : (
                           <span class="acts">
-                            {plain && !p.ref ? null : (
-                              <>
-                                <button class="act" aria-label="Reply" title="Reply" onClick={() => answer("reply", p)}>
-                                  <Glyph d={REPLY_ICON} />
-                                </button>
-                                <button class="act" aria-label="Retweet" title="Retweet" onClick={() => answer("retweet", p)}>
-                                  <Glyph d={RETWEET_ICON} />
-                                </button>
-                              </>
-                            )}
-                            <button class="act" aria-label="Edit post" title="Edit post" onClick={() => setEditing(p.id)}>
-                              <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
-                                <path
-                                  d="M10.6 2.9l2.5 2.5M3 13l.6-3 7.6-7.6a1.3 1.3 0 0 1 1.8 0l.7.7a1.3 1.3 0 0 1 0 1.8L6.1 12.4z"
-                                  stroke="currentColor"
-                                  stroke-width="1.4"
-                                  fill="none"
-                                  stroke-linejoin="round"
-                                  stroke-linecap="round"
-                                />
-                              </svg>
-                            </button>
-                            {src ? (
-                              <button class="act" aria-label="Copy link" title="Copy link to this post" onClick={() => copyLink(src)}>
-                                <Glyph d={LINK_ICON} />
-                              </button>
-                            ) : null}
-                            <button class="act" aria-label="Copy text" title="Copy text" onClick={() => copy(p)}>
-                              <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
-                                <rect x="5" y="5" width="9" height="9" rx="2" stroke="currentColor" stroke-width="1.4" fill="none" />
-                                <path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5" stroke="currentColor" stroke-width="1.4" fill="none" />
-                              </svg>
-                            </button>
-                            <button class="act" aria-label="Delete post" title="Delete post" onClick={() => removePost(p)}>
-                              <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
-                                <path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+                            <button
+                              class="act"
+                              aria-label="More actions"
+                              title="More actions"
+                              aria-haspopup="menu"
+                              aria-expanded={postMenu?.id === p.id}
+                              onClick={(e) => {
+                                const b = e.currentTarget as HTMLElement;
+                                setPostMenu((m) => (m?.id === p.id ? null : { id: p.id, anchor: b }));
+                              }}
+                            >
+                              <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">
+                                <circle cx="3.5" cy="8" r="1.25" />
+                                <circle cx="8" cy="8" r="1.25" />
+                                <circle cx="12.5" cy="8" r="1.25" />
                               </svg>
                             </button>
                           </span>
                         )}
                       </div>
+                      {postMenu?.id === p.id && !trash ? (
+                        <Menu label="Post actions" at={postMenu.anchor} onClose={closePostMenu}>
+                          {plain && !p.ref ? null : (
+                            <>
+                              <button class="menu-item" role="menuitem" onClick={menuAct(() => answer("reply", p))}>
+                                <Glyph d={REPLY_ICON} />
+                                Reply
+                              </button>
+                              <button class="menu-item" role="menuitem" onClick={menuAct(() => answer("retweet", p))}>
+                                <Glyph d={RETWEET_ICON} />
+                                Retweet
+                              </button>
+                              <div class="menu-sep" role="separator" />
+                            </>
+                          )}
+                          <button class="menu-item" role="menuitem" onClick={menuAct(() => setEditing(p.id))}>
+                            <Glyph d={EDIT_ICON} />
+                            Edit
+                          </button>
+                          {src ? (
+                            <button class="menu-item" role="menuitem" onClick={menuAct(() => copyLink(src))}>
+                              <Glyph d={LINK_ICON} />
+                              Copy link
+                            </button>
+                          ) : null}
+                          <button class="menu-item" role="menuitem" onClick={menuAct(() => copy(p))}>
+                            <Glyph d={COPY_ICON} />
+                            Copy text
+                          </button>
+                          <div class="menu-sep" role="separator" />
+                          <button class="menu-item danger" role="menuitem" onClick={menuAct(() => removePost(p))}>
+                            <Glyph d={TRASH_ICON} />
+                            Delete
+                          </button>
+                        </Menu>
+                      ) : null}
                     </article>
                   );
                 })}
