@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isCallError } from "mygo-runtime";
 import { Files, Links, Posts, Tags, events, type Counts, type DayCount, type Post, type Tag, type TagInput } from "./mygo";
-import { Markdown } from "./markdown";
+import { Markdown, openTasks } from "./markdown";
 import { COLORS, TagContextMenu, TagEditor, TagPill, Tile, isNestedUnder, siblingsOf, tagTree, treeOrder } from "./tags";
 import { Composer, Glyph, REPLY_ICON, RETWEET_ICON, isVideo, sizeLabel, snippet, type Context } from "./composer";
 import { Video } from "./video";
@@ -10,7 +10,7 @@ import { TagList } from "./taglist";
 import { ANY_TIME, Heatmap, bounds, inRange, isAnyTime, rangeLabel, rangePhrase, type Range } from "./dates";
 
 const PAGE = 50;
-const VIEW_NAMES = { all: "All posts", favorites: "Favorites", untagged: "Untagged", trash: "Trash" } as const;
+const VIEW_NAMES = { all: "All posts", favorites: "Favorites", tasks: "Tasks", untagged: "Untagged", trash: "Trash" } as const;
 const message = (e: unknown) => (isCallError(e) || e instanceof Error ? e.message : String(e));
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -46,12 +46,21 @@ const countLabel = (p: Post) =>
 
 const ALL_ICON = "M3 4.5h10M3 8h10M3 11.5h6";
 const FAVORITE_ICON = "M8 2l1.8 3.7 4.1.6-3 2.9.7 4.1L8 11.4l-3.6 1.9.7-4.1-3-2.9 4.1-.6z";
+const TASKS_ICON = "M4 2.5h8A1.5 1.5 0 0 1 13.5 4v8a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 12V4A1.5 1.5 0 0 1 4 2.5zM5.5 8.2l1.8 1.8 3.2-3.8";
 const UNTAGGED_ICON = "M3 3h5.5l4.5 4.5-5.5 5.5L3 8.5zM6 6h.01";
 const TRASH_ICON = "M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4";
 const RESTORE_ICON = "M3 8a5 5 0 1 0 1.5-3.6M3 2.5v2.5h2.5";
 const EDIT_ICON = "M10.6 2.9l2.5 2.5M3 13l.6-3 7.6-7.6a1.3 1.3 0 0 1 1.8 0l.7.7a1.3 1.3 0 0 1 0 1.8L6.1 12.4z";
 const COPY_ICON = "M7 5h5a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5";
 const LINK_ICON = "M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2.2-2.2a2.6 2.6 0 0 0-3.7-3.7l-.9.9M9.2 6.8a2.6 2.6 0 0 0-3.7 0L3.3 9a2.6 2.6 0 0 0 3.7 3.7l.9-.9";
+/** A post's text with the task on a line ticked or unticked, as SetTask saves it. */
+function withTask(body: string, line: number, done: boolean) {
+  const lines = body.split("\n");
+  if (lines[line] != null) lines[line] = lines[line]!.replace(/\[[ xX]\]/, done ? "[x]" : "[ ]");
+  return lines.join("\n");
+}
+const byNewest = (a: Post, b: Post) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+
 /** A post's link, to paste in another post or another app. */
 const postURL = (id: string) => `tori://post/${id}`;
 
@@ -80,7 +89,7 @@ function FixedRow(props: { name: string; path: string; color: string; count: num
 
 export function App() {
   const [tags, setTags] = useState<Tag[]>([]);
-  const [counts, setCounts] = useState<Counts>({ all: 0, favorites: 0, untagged: 0, trash: 0 });
+  const [counts, setCounts] = useState<Counts>({ all: 0, favorites: 0, tasks: 0, untagged: 0, trash: 0 });
   const [view, setView] = useState("all");
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
@@ -133,11 +142,15 @@ export function App() {
   const postsRef = useRef(posts);
   postsRef.current = posts;
   const toastTimer = useRef<number | undefined>(undefined);
+  // Posts ticked in Tasks, as they are now. One whose last task was ticked
+  // stays there until you leave, rather than vanishing under the pointer.
+  const kept = useRef(new Map<string, Post>());
 
   const byId = useMemo(() => new Map(tags.map((t) => [t.id, t])), [tags]);
   const viewTag = byId.get(view);
   const thread = view.startsWith("thread:");
   const favorites = view === "favorites";
+  const tasks = view === "tasks";
   // The trash shows deleted posts, to restore or delete for good, and no composer.
   const trash = view === "trash";
   // A thread shows all of itself, whatever the date range.
@@ -161,7 +174,16 @@ export function App() {
       const my = ++seq.current;
       const page = await Posts.list({ view, search: query, from, to, beforeTime: 0, beforeID: "", limit: Math.max(PAGE, keep) });
       if (my !== seq.current) return;
-      setPosts(page.posts.slice().reverse());
+      let list = page.posts;
+      if (view === "tasks" && kept.current.size) {
+        const ids = new Set(list.map((p) => p.id));
+        for (const p of list) if (kept.current.has(p.id)) kept.current.set(p.id, p);
+        // Those that are done now, among the posts the page reaches back to.
+        const oldest = list[list.length - 1];
+        const done = [...kept.current.values()].filter((k) => !ids.has(k.id) && (!page.hasMore || !oldest || byNewest(k, oldest) < 0));
+        if (done.length) list = [...list, ...done].sort(byNewest);
+      }
+      setPosts(list.slice().reverse());
       setHasMore(page.hasMore);
       setRoot(page.root ?? "");
       setLoaded(true);
@@ -223,6 +245,7 @@ export function App() {
 
   useEffect(() => {
     toBottom.current = true;
+    kept.current.clear();
     loadFeed();
   }, [loadFeed]);
 
@@ -377,6 +400,7 @@ export function App() {
   const removePost = async (p: Post) => {
     try {
       await Posts.delete(p.id);
+      kept.current.delete(p.id);
       if (context?.post.id === p.id) setContext(null);
       showToast(isPlain(p) ? "Retweet removed" : "Moved to Trash", () => {
         Posts.restore(p.id);
@@ -466,7 +490,7 @@ export function App() {
     else groups.push({ key: k, label: dayLabel(p.createdAt), items: [p] });
   }
 
-  const fixedView = favorites || trash || view === "untagged" ? view : "all";
+  const fixedView = favorites || tasks || trash || view === "untagged" ? view : "all";
   const title = thread ? "Thread" : viewTag?.name ?? VIEW_NAMES[fixedView];
   const total = thread ? posts.length : viewTag?.count ?? counts[fixedView];
   const before = new Map(visible.map((p, i) => [p.id, visible[i - 1]?.id]));
@@ -476,11 +500,17 @@ export function App() {
   const composerContext = context ?? (thread && shownView === view && last ? { kind: "reply" as const, post: last } : null);
 
   // Ticking a task saves at once; the checkbox has already moved.
-  const toggleTask = (p: Post, line: number, done: boolean) =>
-    Posts.setTask(p.id, line, done).catch((e) => {
+  const toggleTask = (p: Post, line: number, done: boolean) => {
+    if (tasks) {
+      const now = kept.current.get(p.id) ?? p;
+      kept.current.set(p.id, { ...now, body: withTask(now.body, line, done) });
+    }
+    return Posts.setTask(p.id, line, done).catch((e) => {
+      kept.current.delete(p.id);
       showToast(message(e));
       loadFeedRef.current(postsRef.current.length);
     });
+  };
 
   // A post's text and attachments; its tasks can be ticked unless it is in the trash.
   const content = (p: Post) => {
@@ -586,7 +616,9 @@ export function App() {
         ? `${shown} matching “${query}”`
         : dated
           ? `${shown} ${posts.length === 1 && !hasMore ? "post" : "posts"} · ${rangeLabel(range)}`
-          : `${total} ${total === 1 ? "post" : "posts"}`;
+          : tasks
+            ? `${total} open ${total === 1 ? "task" : "tasks"}`
+            : `${total} ${total === 1 ? "post" : "posts"}`;
 
   return (
     <div class="app">
@@ -615,6 +647,7 @@ export function App() {
           <div class="list">
             <FixedRow name={VIEW_NAMES.all} path={ALL_ICON} color="#2b2b30" count={counts.all} current={view === "all"} onClick={() => go("all")} />
             <FixedRow name={VIEW_NAMES.favorites} path={FAVORITE_ICON} color="#93601b" count={counts.favorites} current={favorites} onClick={() => go("favorites")} />
+            <FixedRow name={VIEW_NAMES.tasks} path={TASKS_ICON} color="#3a7d5c" count={counts.tasks} current={tasks} onClick={() => go("tasks")} />
             <FixedRow name={VIEW_NAMES.untagged} path={UNTAGGED_ICON} color="#8e8e93" count={counts.untagged} current={view === "untagged"} onClick={() => go("untagged")} />
             <FixedRow name={VIEW_NAMES.trash} path={TRASH_ICON} color="#636366" count={counts.trash} current={trash} onClick={() => go("trash")} />
           </div>
@@ -713,7 +746,7 @@ export function App() {
                 {query ? (
                   <>
                     <strong>No posts match “{query}”</strong>
-                    {dated ? "Try fewer words, or another date." : favorites ? "Try fewer words, or switch views." : "Try fewer words, or another tag."}
+                    {dated ? "Try fewer words, or another date." : favorites || tasks ? "Try fewer words, or switch views." : "Try fewer words, or another tag."}
                   </>
                 ) : trash && !dated ? (
                   <>
@@ -735,6 +768,10 @@ export function App() {
                 ) : favorites ? (
                   <>
                     <strong>No favorites yet</strong>Use a post's ellipsis menu to add it to Favorites.
+                  </>
+                ) : tasks ? (
+                  <>
+                    <strong>Nothing to do</strong>Write a line like “- [ ] call the bank” in a post, and it waits here until you tick it.
                   </>
                 ) : view === "untagged" ? (
                   <>
@@ -760,6 +797,7 @@ export function App() {
                           editing={p}
                           onCreateTag={createTag}
                           onSaved={(saved) => {
+                            if (kept.current.has(saved.id)) kept.current.set(saved.id, saved);
                             setPosts((ps) => ps.map((x) => (x.id === saved.id ? saved : x)));
                             setEditing(null);
                           }}
@@ -939,6 +977,7 @@ export function App() {
               else if (
                 view !== "all" &&
                 view !== "untagged" &&
+                !(tasks && openTasks(p.body) > 0) &&
                 !p.tags.some((id) => id === view || (viewTag && isNestedUnder(byId.get(id)?.name ?? "", viewTag.name)))
               )
                 setView("all");

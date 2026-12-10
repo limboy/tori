@@ -135,6 +135,13 @@ function inlineOf(text: string, onOpenPost?: (id: string) => void): ComponentChi
   return out;
 }
 
+/** How many tasks a post's text has left to tick, as it shows them. */
+export function openTasks(src: string) {
+  let n = 0;
+  for (const b of parse(src)) if (b.t === "ul" || b.t === "ol") n += b.items.filter((it) => it.done === false).length;
+  return n;
+}
+
 /**
  * Post text. With onToggle, tasks can be ticked: it gets the line of the
  * body the task is on and whether it is now done. onOpenPost opens the post

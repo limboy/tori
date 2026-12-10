@@ -591,6 +591,69 @@ func TestSetTask(t *testing.T) {
 	}
 }
 
+func TestTasksView(t *testing.T) {
+	posts, _, _ := openTest(t)
+	list, _ := posts.Create(NewPost{Body: "groceries\n- [ ] milk\n- [x] eggs\n1. [ ] bread"})
+	posts.Create(NewPost{Body: "- [x] all done"})
+	posts.Create(NewPost{Body: "```\n- [ ] not a task\n```"})
+	posts.Create(NewPost{Body: "no tasks [ ] here"})
+	other, _ := posts.Create(NewPost{Body: "* [ ] call the bank"})
+	// A plain retweet of a post with tasks: the post shows, not the retweet.
+	posts.Create(NewPost{RepostOf: list.ID})
+
+	check := func(wantCount int, wantIDs ...string) {
+		t.Helper()
+		counts, err := posts.Counts()
+		if err != nil || counts.Tasks != wantCount {
+			t.Fatalf("open tasks = %d, want %d, err = %v", counts.Tasks, wantCount, err)
+		}
+		page, err := posts.List(Query{View: "tasks"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, p := range page.Posts {
+			got = append(got, p.ID)
+		}
+		if strings.Join(got, ",") != strings.Join(wantIDs, ",") {
+			t.Fatalf("tasks view = %v, want %v", got, wantIDs)
+		}
+		days, err := posts.Days("tasks")
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, d := range days {
+			n += d.Count
+		}
+		if n != len(wantIDs) {
+			t.Fatalf("tasks heatmap counts %d posts, want %d", n, len(wantIDs))
+		}
+	}
+	check(3, other.ID, list.ID)
+
+	if _, err := posts.SetTask(list.ID, 1, true); err != nil {
+		t.Fatal(err)
+	}
+	check(2, other.ID, list.ID)
+	if _, err := posts.SetTask(list.ID, 3, true); err != nil {
+		t.Fatal(err)
+	}
+	check(1, other.ID)
+
+	if err := posts.Delete(other.ID); err != nil {
+		t.Fatal(err)
+	}
+	check(0)
+	if err := posts.Restore(other.ID); err != nil {
+		t.Fatal(err)
+	}
+	check(1, other.ID)
+	if page, err := posts.List(Query{View: "tasks", Search: "nothing like it"}); err != nil || len(page.Posts) != 0 {
+		t.Fatalf("searching tasks = %+v, %v", page, err)
+	}
+}
+
 func TestTrash(t *testing.T) {
 	posts, tags, files := openTest(t)
 	list, _ := tags.List()

@@ -216,7 +216,7 @@ func cliRegistry() []*cliCmdDef {
 			Aliases:  []string{"ls"},
 			Summary:  "List posts newest-first with optional filters and cursor pagination",
 			Flags:    postListFlags(),
-			Examples: []string{"tori post list --limit 10", `tori post list --tag Ideas --on today`, "tori post list --view untagged"},
+			Examples: []string{"tori post list --limit 10", `tori post list --tag Ideas --on today`, "tori post list --view untagged", "tori post list --view tasks"},
 			Run:      runPostListCmd,
 		},
 		{
@@ -529,7 +529,7 @@ func cliRegistry() []*cliCmdDef {
 
 func postListFlags() []cliFlagDef {
 	return []cliFlagDef{
-		{Name: "view", Type: "string", Default: "all", Enum: []string{"all", "favorites", "untagged", "trash"}, Description: "Feed view to list"},
+		{Name: "view", Type: "string", Default: "all", Enum: []string{"all", "favorites", "tasks", "untagged", "trash"}, Description: "Feed view to list"},
 		{Name: "tag", Short: "t", Type: "string", Description: "Filter by tag name, #name, or ID"},
 		{Name: "search", Short: "q", Type: "string", Description: "Search in post body and attachment names"},
 		{Name: "from", Type: "string", Description: "Start time bound (inclusive)"},
@@ -542,7 +542,7 @@ func postListFlags() []cliFlagDef {
 
 func searchFlags() []cliFlagDef {
 	return []cliFlagDef{
-		{Name: "view", Type: "string", Default: "all", Enum: []string{"all", "favorites", "untagged", "trash"}, Description: "Feed view to search"},
+		{Name: "view", Type: "string", Default: "all", Enum: []string{"all", "favorites", "tasks", "untagged", "trash"}, Description: "Feed view to search"},
 		{Name: "tag", Short: "t", Type: "string", Description: "Filter by tag name, #name, or ID"},
 		{Name: "from", Type: "string", Description: "Start time bound (inclusive)"},
 		{Name: "to", Type: "string", Description: "End time bound (exclusive)"},
@@ -565,7 +565,7 @@ func trashListFlags() []cliFlagDef {
 
 func daysFlags() []cliFlagDef {
 	return []cliFlagDef{
-		{Name: "view", Type: "string", Default: "all", Enum: []string{"all", "favorites", "untagged", "trash"}, Description: "Feed view to count"},
+		{Name: "view", Type: "string", Default: "all", Enum: []string{"all", "favorites", "tasks", "untagged", "trash"}, Description: "Feed view to count"},
 		{Name: "tag", Short: "t", Type: "string", Description: "Filter by tag name, #name, or ID"},
 		{Name: "from", Type: "string", Description: "Start time bound (inclusive)"},
 		{Name: "to", Type: "string", Description: "End time bound (exclusive)"},

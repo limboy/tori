@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"os"
@@ -11,8 +12,21 @@ import (
 	"sync"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
 )
+
+// Every connection, the app's and the CLI's, can count a post's open tasks.
+func init() {
+	sqlite.MustRegisterDeterministicScalarFunction("open_tasks", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		switch v := args[0].(type) {
+		case string:
+			return int64(openTasks(v)), nil
+		case []byte:
+			return int64(openTasks(string(v))), nil
+		}
+		return int64(0), nil
+	})
+}
 
 // Store is Tori's local database, its library: a SQLite file and a folder
 // of attachments in one directory, the app's user data directory unless

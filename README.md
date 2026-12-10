@@ -14,7 +14,7 @@ Write a line, press Enter, and it's saved. Tags keep it findable later. Everythi
 - Type `#` to tag as you write. Pick an existing tag or create a new one without leaving the keyboard.
 - Paste or drop images and files. Very long pastes become a text attachment instead of filling the post.
 - Light Markdown: **bold**, *italic*, `code`, quotes, lists, code blocks and links.
-- Checklists: write `- [ ] milk` and tick the box right in the timeline.
+- Checklists: write `- [ ] milk` and tick the box right in the timeline. Tasks in the sidebar gathers every post with something left to tick, and counts the open tasks.
 
 **Replies and retweets**
 
@@ -106,6 +106,7 @@ tori schema                                        # full JSON spec of commands,
 tori info                                          # library location, counts, tags, and look settings
 tori post list --limit 10                          # recent posts with resolved tags, tasks, and file paths
 tori post list --view favorites                    # saved favorites
+tori post list --view tasks                        # posts with open checklist tasks
 tori post favorite p_...                           # add a post to Favorites
 tori post unfavorite tori://post/p_...              # remove a post from Favorites
 tori post create "Captured an idea" --tag Ideas    # create a post (use --body or --stdin for '-' lists)

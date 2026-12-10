@@ -450,6 +450,10 @@ func TestCLITasks(t *testing.T) {
 	if len(openTasks.Tasks) != 1 || openTasks.Tasks[0].PostID != p.ID || openTasks.Tasks[0].Line != 1 || openTasks.Tasks[0].Text != "alpha" {
 		t.Fatalf("openTasks = %+v", openTasks)
 	}
+	inView := mustCLIJSON[cliFeedPage](t, lib, "", "post", "list", "--view", "tasks")
+	if len(inView.Posts) != 1 || inView.Posts[0].ID != p.ID {
+		t.Fatalf("post list --view tasks = %+v", inView)
+	}
 	allTasks := mustCLIJSON[cliTaskList](t, lib, "", "task", "list", "--status", "all", "--tag", "Ideas")
 	if len(allTasks.Tasks) != 2 {
 		t.Fatalf("allTasks = %+v", allTasks)

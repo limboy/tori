@@ -101,7 +101,7 @@ type NewPost struct {
 
 // Query selects a page of the feed.
 type Query struct {
-	// View is "all", "favorites", "untagged", "trash", a tag's ID, or
+	// View is "all", "favorites", "tasks", "untagged", "trash", a tag's ID, or
 	// "thread:<post ID>" for that post's conversation and its quotes.
 	View   string `json:"view"`
 	Search string `json:"search"`
@@ -129,8 +129,10 @@ type FeedPage struct {
 type Counts struct {
 	All       int `json:"all"`
 	Favorites int `json:"favorites"`
-	Untagged  int `json:"untagged"`
-	Trash     int `json:"trash"`
+	// Tasks counts the open tasks, not the posts that hold them.
+	Tasks    int `json:"tasks"`
+	Untagged int `json:"untagged"`
+	Trash    int `json:"trash"`
 }
 
 // Change tells every window what changed, so that it reloads.
@@ -546,9 +548,10 @@ func (p *Posts) Counts() (Counts, error) {
 	var c Counts
 	err := p.s.db.QueryRow(`SELECT COUNT(*),
 		COALESCE(SUM(favorite), 0),
+		COALESCE(SUM(CASE WHEN `+mayHaveTasks+` THEN open_tasks(body) END), 0),
 		COALESCE(SUM(NOT EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = posts.id AND pt.deleted_at IS NULL)), 0),
 		(SELECT COUNT(*) FROM posts p WHERE `+inTrash+`)
-		FROM posts WHERE deleted_at IS NULL AND purged_at IS NULL`).Scan(&c.All, &c.Favorites, &c.Untagged, &c.Trash)
+		FROM posts WHERE deleted_at IS NULL AND purged_at IS NULL`).Scan(&c.All, &c.Favorites, &c.Tasks, &c.Untagged, &c.Trash)
 	return c, err
 }
 
@@ -606,7 +609,7 @@ func (p *Posts) List(q Query) (FeedPage, error) {
 }
 
 // viewWhere is the condition, on posts as p, that selects a view's posts:
-// "all", "favorites", "untagged", "trash", a tag's ID, or "thread:<post ID>".
+// "all", "favorites", "tasks", "untagged", "trash", a tag's ID, or "thread:<post ID>".
 func (s *Store) viewWhere(view string) ([]string, []any, error) {
 	if view == "trash" {
 		return []string{inTrash}, nil, nil
@@ -616,6 +619,8 @@ func (s *Store) viewWhere(view string) ([]string, []any, error) {
 	case "", "all":
 	case "favorites":
 		where = append(where, "p.favorite = 1")
+	case "tasks":
+		where = append(where, "p."+mayHaveTasks+" AND open_tasks(p.body) > 0")
 	case "untagged":
 		where = append(where, "NOT EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id AND pt.deleted_at IS NULL)")
 	default:
@@ -1151,6 +1156,22 @@ func (p *Posts) Update(id string, in NewPost) (Post, error) {
 // taskRe matches a task's line, "- [ ] text" or "1. [x] text", around the
 // character that says whether it is done.
 var taskRe = regexp.MustCompile(`^(\s*(?:[-*•]|\d+[.)])\s+\[)[ xX](\](?:\s|$))`)
+
+// mayHaveTasks is true of a body, as body, that might hold an open task: a
+// cheap test before open_tasks parses it.
+const mayHaveTasks = `body LIKE '%[ ]%'`
+
+// openTasks counts the tasks a post's text has left to tick, as the timeline
+// shows them: those in code blocks are code. SQL has it as open_tasks(body).
+func openTasks(body string) int {
+	n := 0
+	for _, t := range parseTasks(body) {
+		if !t.Done {
+			n++
+		}
+	}
+	return n
+}
 
 // SetTask ticks or unticks the task on a line of a post's text, counting
 // from 0, as the post shows it.

@@ -50,6 +50,8 @@ export interface Change {
 export interface Counts {
   all: number;
   favorites: number;
+  /** Tasks counts the open tasks, not the posts that hold them. */
+  tasks: number;
   untagged: number;
   trash: number;
 }
@@ -133,7 +135,7 @@ export interface PostLink {
 /** Query selects a page of the feed. */
 export interface Query {
   /**
-   * View is "all", "favorites", "untagged", "trash", a tag's ID, or
+   * View is "all", "favorites", "tasks", "untagged", "trash", a tag's ID, or
    * "thread:<post ID>" for that post's conversation and its quotes.
    */
   view: string;
