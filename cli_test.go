@@ -601,6 +601,43 @@ func TestCLITrashAndPurge(t *testing.T) {
 	}
 }
 
+func TestCLIFavorites(t *testing.T) {
+	lib := newTestLib(t)
+	post := mustCLIJSON[cliPost](t, lib, "", "post", "create", "keep this")
+
+	for _, id := range []string{post.URL, post.ID} {
+		result := mustCLIJSON[map[string]any](t, lib, "", "post", "favorite", id)
+		if result["id"] != post.ID || result["favorite"] != true {
+			t.Fatalf("favorite %q = %+v", id, result)
+		}
+	}
+	page := mustCLIJSON[cliFeedPage](t, lib, "", "post", "list", "--view", "favorites")
+	if len(page.Posts) != 1 || page.Posts[0].ID != post.ID || !page.Posts[0].Favorite {
+		t.Fatalf("favorite posts = %+v", page.Posts)
+	}
+
+	for _, id := range []string{post.ID, post.URL} {
+		result := mustCLIJSON[map[string]any](t, lib, "", "post", "unfavorite", id)
+		if result["id"] != post.ID || result["favorite"] != false {
+			t.Fatalf("unfavorite %q = %+v", id, result)
+		}
+	}
+	page = mustCLIJSON[cliFeedPage](t, lib, "", "post", "list", "--view", "favorites")
+	if len(page.Posts) != 0 {
+		t.Fatalf("favorite posts after removal = %+v", page.Posts)
+	}
+
+	code, _, errOut := runCLIWith(t, lib, "", "post", "favorite", "p_missing")
+	if code != exitNotFound || !strings.Contains(errOut, `"not_found"`) {
+		t.Fatalf("favorite missing post exit=%d stderr=%s", code, errOut)
+	}
+	mustCLIJSON[map[string]any](t, lib, "", "post", "delete", post.ID)
+	code, _, errOut = runCLIWith(t, lib, "", "post", "unfavorite", post.URL)
+	if code != exitNotFound || !strings.Contains(errOut, `"not_found"`) {
+		t.Fatalf("unfavorite trashed post exit=%d stderr=%s", code, errOut)
+	}
+}
+
 func TestCLIDaysAndExport(t *testing.T) {
 	lib := newTestLib(t)
 	attFile := filepath.Join(t.TempDir(), "doc.txt")
@@ -608,14 +645,7 @@ func TestCLIDaysAndExport(t *testing.T) {
 		t.Fatal(err)
 	}
 	post := mustCLIJSON[cliPost](t, lib, "", "post", "create", "hello export", "--tag", "Ideas", "--attach", attFile)
-	store, err := OpenStore(lib)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	if err := (&Posts{store}).SetFavorite(post.ID, true); err != nil {
-		t.Fatal(err)
-	}
+	mustCLIJSON[map[string]any](t, lib, "", "post", "favorite", post.ID)
 	page := mustCLIJSON[cliFeedPage](t, lib, "", "search", "export", "--view", "favorites")
 	if len(page.Posts) != 1 || page.Posts[0].ID != post.ID || !page.Posts[0].Favorite {
 		t.Fatalf("favorite search results = %+v", page)

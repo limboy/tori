@@ -305,6 +305,26 @@ func cliRegistry() []*cliCmdDef {
 			Run:      runPostTaskCmd,
 		},
 		{
+			Path:     []string{"post", "favorite"},
+			Summary:  "Add a post to Favorites",
+			Args:     []cliArgDef{{Name: "id", Required: true, Description: "Post ID or tori://post/<id>"}},
+			Mutates:  true,
+			Examples: []string{"tori post favorite p_01j..."},
+			Run: func(ctx *cliCtx, p *parsedArgs) (any, error) {
+				return runSetFavoriteCmd(ctx, p, true)
+			},
+		},
+		{
+			Path:     []string{"post", "unfavorite"},
+			Summary:  "Remove a post from Favorites",
+			Args:     []cliArgDef{{Name: "id", Required: true, Description: "Post ID or tori://post/<id>"}},
+			Mutates:  true,
+			Examples: []string{"tori post unfavorite tori://post/p_01j..."},
+			Run: func(ctx *cliCtx, p *parsedArgs) (any, error) {
+				return runSetFavoriteCmd(ctx, p, false)
+			},
+		},
+		{
 			Path:     []string{"post", "delete"},
 			Aliases:  []string{"rm"},
 			Summary:  "Move a post (and its plain retweets) to the trash",
@@ -1722,6 +1742,23 @@ func runPostTaskCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 		return nil, err
 	}
 	return enriched[0], nil
+}
+
+func runSetFavoriteCmd(ctx *cliCtx, p *parsedArgs, favorite bool) (any, error) {
+	if len(p.pos) != 1 {
+		return nil, usageErr("expected exactly 1 argument: <id>")
+	}
+	id, err := parsePostID(p.pos[0])
+	if err != nil {
+		return nil, err
+	}
+	if err := (&Posts{ctx.store}).SetFavorite(id, favorite); err != nil {
+		if errors.Is(err, errNotFound) {
+			return nil, notFoundErr("active post %s not found", id)
+		}
+		return nil, err
+	}
+	return map[string]any{"id": id, "favorite": favorite}, nil
 }
 
 func runPostDeleteCmd(ctx *cliCtx, p *parsedArgs) (any, error) {

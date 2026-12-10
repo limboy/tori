@@ -106,6 +106,8 @@ tori schema                                        # full JSON spec of commands,
 tori info                                          # library location, counts, tags, and look settings
 tori post list --limit 10                          # recent posts with resolved tags, tasks, and file paths
 tori post list --view favorites                    # saved favorites
+tori post favorite p_...                           # add a post to Favorites
+tori post unfavorite tori://post/p_...              # remove a post from Favorites
 tori post create "Captured an idea" --tag Ideas    # create a post (use --body or --stdin for '-' lists)
 tori post update p_... --add-tag Decisions          # patch body, tags, or attachments on an existing post
 tori task list                                     # open checklist items across posts
