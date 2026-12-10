@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Ref } from "preact";
 import { isCallError } from "mygo-runtime";
 import { Files, Posts, type Attachment, type Post, type Tag } from "./mygo";
-import { TagMenu, TagOptions, Tile, canCreate, matchTags } from "./tags";
+import { TagMenu, TagOptions, Tile, canCreate, composing, matchTags } from "./tags";
 
 const MAX = 10000;
 const LONG_PASTE = 2000;
@@ -278,7 +278,7 @@ export function Composer(props: {
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.isComposing) return;
+    if (composing(e)) return;
     if (hash && hashTotal) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();

@@ -2,6 +2,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Tag, TagInput } from "./mygo";
 import { Menu } from "./menu";
 
+/**
+ * Whether a key press belongs to an input method (Chinese, Japanese…) whose
+ * candidate panel is open. WebKit ends the composition before the Enter that
+ * confirms it arrives, so that Enter has isComposing false; keyCode 229 still
+ * marks it as the input method's.
+ */
+export const composing = (e: KeyboardEvent) => e.isComposing || e.keyCode === 229;
+
 export const ICONS = ["💡", "📖", "⁉️", "🧭", "🐦", "🧪", "🏃", "💬", "🎬", "🍜", "🌱", "🎧", "✈️", "💰", "🧠", "🏷️", "📝", "🎨", "💻", "❤️", "🏠", "📷", "🎮", "⭐"];
 export const COLORS = ["#5f7fa8", "#7d5bd0", "#e0663f", "#1f8a9e", "#3f9b5c", "#c9962a", "#c4473a", "#d0569a", "#55555c"];
 
@@ -249,6 +257,7 @@ export function TagMenu(props: {
           setHi(0);
         }}
         onKeyDown={(e) => {
+          if (composing(e)) return;
           if (e.key === "ArrowDown") {
             e.preventDefault();
             setHi((hi + 1) % Math.max(total, 1));
@@ -323,7 +332,7 @@ export function TagEditor(props: {
               setErr("");
             }}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.isComposing) save();
+              if (e.key === "Enter" && !composing(e)) save();
             }}
           />
           <span class="field-hint">Use / to nest it under another tag, like Reading/Books.</span>
