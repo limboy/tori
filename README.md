@@ -16,11 +16,11 @@ Write a line, press Enter, and it's saved. Tags keep it findable later. Everythi
 - Light Markdown: **bold**, *italic*, `code`, quotes, lists, code blocks and links.
 - Checklists: write `- [ ] milk` and tick the box right in the timeline. Tasks in the sidebar gathers every post with something left to tick, and counts the open tasks.
 
-**Replies and retweets**
+**Replies and links**
 
-- Reply to any post from its hover menu to keep a thought going. Replies show the post they answer, and a post with replies links to its thread, where new posts carry the thread on.
-- Retweet a post to bring it back to the top of your timeline. Press Enter for a plain retweet, or add a comment to quote it. Esc cancels a reply or retweet.
-- Deleting a post takes its plain retweets with it; replies and quotes stay and say it was deleted.
+- Reply to any post from its menu to keep a thought going. Replies show the post they answer, and a post with replies links to its thread, where new posts carry the thread on. Esc cancels a reply.
+- To build on a post without replying, copy its link and paste it into a new one. The linked post shows as a card under what you wrote (a line that is only the link turns into the card), and it counts your post among its backlinks.
+- Deleting a post keeps its replies; they say it was deleted.
 
 **Tags come first**
 
@@ -36,6 +36,7 @@ Write a line, press Enter, and it's saved. Tags keep it findable later. Everythi
 - Search across posts and attachment names.
 - Deleted posts go to the Trash for 30 days. Restore them from there, or delete them forever.
 - Copy a post's link (`tori://post/p_...`) from its hover menu. Paste it into another post, or into any app, and clicking it opens that post's thread in Tori.
+- Backlinks: a post that other posts link to says how many, next to its replies. Click it to see them in the post's thread, under Backlinks, each beside the post it links to.
 - File → Export (⌘E) saves everything as JSON, with a folder of your attachments.
 
 | A tag view, in dark mode | Tagging while you type |

@@ -399,7 +399,7 @@ func TestCLIPostsCRUDAndSearch(t *testing.T) {
 	}
 }
 
-func TestCLIRepliesRetweetsThreads(t *testing.T) {
+func TestCLIRepliesThreads(t *testing.T) {
 	lib := newTestLib(t)
 
 	root := mustCLIJSON[cliPost](t, lib, "", "post", "create", "thread root")
@@ -407,28 +407,34 @@ func TestCLIRepliesRetweetsThreads(t *testing.T) {
 	if reply.ReplyTo != root.ID || reply.Ref == nil || reply.Ref.ID != root.ID {
 		t.Fatalf("reply = %+v", reply)
 	}
-	rt := mustCLIJSON[cliPost](t, lib, "", "post", "create", "--repost-of", root.URL)
-	if rt.RepostOf != root.ID || rt.Body != "" || rt.Ref == nil || rt.Ref.ID != root.ID {
-		t.Fatalf("plain rt = %+v", rt)
-	}
-	quote := mustCLIJSON[cliPost](t, lib, "", "post", "create", "quote comment", "--repost-of", root.ID)
-	if quote.RepostOf != root.ID || quote.Body != "quote comment" {
-		t.Fatalf("quote = %+v", quote)
+	other := mustCLIJSON[cliPost](t, lib, "", "post", "create", "elsewhere")
+	if code, _, _ := runCLIWith(t, lib, "", "post", "create", "x", "--repost-of", other.ID); code != exitUsage {
+		t.Fatalf("--repost-of should be unknown now, exit %d", code)
 	}
 
 	th := mustCLIJSON[cliThread](t, lib, "", "post", "thread", reply.ID)
-	if th.Root != root.ID || len(th.Posts) != 3 {
+	if th.Root != root.ID || len(th.Posts) != 2 || th.Posts[0].ID != root.ID || th.Posts[1].ID != reply.ID {
 		t.Fatalf("thread = %+v", th)
 	}
-	// Chronological order: root, reply, quote (plain rt excluded).
-	if th.Posts[0].ID != root.ID || th.Posts[1].ID != reply.ID || th.Posts[2].ID != quote.ID {
-		t.Fatalf("thread order unexpected: %+v", th.Posts)
+
+	// A post elsewhere that links to the reply is listed as a backlink.
+	linker := mustCLIJSON[cliPost](t, lib, "", "post", "create", "see "+reply.URL)
+	if len(linker.LinksTo) != 1 || linker.LinksTo[0] != reply.ID {
+		t.Fatalf("linker linksTo = %v", linker.LinksTo)
+	}
+	got := mustCLIJSON[cliPost](t, lib, "", "post", "get", reply.ID)
+	if got.Backlinks != 1 {
+		t.Fatalf("reply backlinks = %d, want 1", got.Backlinks)
+	}
+	th = mustCLIJSON[cliThread](t, lib, "", "post", "thread", root.ID)
+	if len(th.Posts) != 3 || th.Posts[2].ID != linker.ID || len(th.Backlinks) != 1 || th.Backlinks[0] != linker.ID {
+		t.Fatalf("thread with backlink = %+v", th)
 	}
 
 	// Thread cursor pagination returns newest slice first (in chronological order),
 	// then follows nextCursor back to the root.
 	th1 := mustCLIJSON[cliThread](t, lib, "", "post", "thread", reply.ID, "--limit", "2")
-	if !th1.HasMore || th1.NextCursor == "" || len(th1.Posts) != 2 || th1.Posts[0].ID != reply.ID || th1.Posts[1].ID != quote.ID {
+	if !th1.HasMore || th1.NextCursor == "" || len(th1.Posts) != 2 || th1.Posts[0].ID != reply.ID || th1.Posts[1].ID != linker.ID {
 		t.Fatalf("thread page 1 = %+v", th1)
 	}
 	th2 := mustCLIJSON[cliThread](t, lib, "", "post", "thread", reply.ID, "--limit", "2", "--cursor", th1.NextCursor)

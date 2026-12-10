@@ -25,8 +25,8 @@ export function sizeLabel(n: number) {
   return n >= 1e6 ? (n / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1e3)) + " KB";
 }
 
-/** What a new post answers: a reply to a post, or a retweet of it. */
-export type Context = { kind: "reply" | "retweet"; post: Post };
+/** What a new post answers: the post it replies to. */
+export type Context = { post: Post };
 
 const VIDEO_TYPES: Record<string, string> = { mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", webm: "video/webm" };
 let probe: HTMLVideoElement | undefined;
@@ -73,17 +73,18 @@ export function snippet(p: Post) {
     .replace(/^\[[xX]\]\s*/gm, "☑ ")
     .replace(/[*`]/g, "")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    // A link to a post shows as a card, not as its address.
+    .replace(/tori:\/\/post\/p_[0-9a-zA-Z_-]*[0-9a-zA-Z]/g, "")
     .trim();
   if (text) return text;
   const n = p.attachments.length;
-  if (!n) return "";
+  if (!n) return p.body.includes("tori://post/") ? "A link to another post" : "";
   if (p.attachments.every((a) => a.kind === "image")) return n === 1 ? "Photo" : `${n} photos`;
   if (p.attachments.every((a) => isVideo(a))) return n === 1 ? "Video" : `${n} videos`;
   return n === 1 ? p.attachments[0]!.name : `${n} attachments`;
 }
 
 export const REPLY_ICON = "M6.5 3.5L3 7l3.5 3.5M3 7h6.5A3.5 3.5 0 0 1 13 10.5v2";
-export const RETWEET_ICON = "M3.5 7V5.5A1.5 1.5 0 0 1 5 4h7.5M10.5 2l2 2-2 2M12.5 9v1.5A1.5 1.5 0 0 1 11 12H3.5M5.5 14l-2-2 2-2";
 
 export function Glyph(props: { d: string; size?: number }) {
   const n = props.size ?? 15;
@@ -107,7 +108,7 @@ export function Composer(props: {
   editing?: Post;
   onSaved?: (p: Post) => void;
   onCancel?: () => void;
-  /** The post the next post replies to or retweets. */
+  /** The post the next post replies to. */
   context?: Context | null;
   /** Takes the context away; without it, the context stays (a thread's). */
   onClearContext?: () => void;
@@ -157,9 +158,7 @@ export function Composer(props: {
   const hashTotal = hashItems.length + (hashCreate ? 1 : 0);
   const busy = files.some((f) => !f.att && !f.error);
   const ready = files.filter((f) => f.att);
-  // A retweet may say nothing: it brings the post back to the top.
-  const retweet = editing ? !!editing.repostOf && editing.repostOf !== "deleted" : context?.kind === "retweet";
-  const empty = !draft.trim() && ready.length === 0 && !retweet;
+  const empty = !draft.trim() && ready.length === 0;
   const over = draft.length > MAX;
 
   const detect = (el: HTMLTextAreaElement) => {
@@ -251,8 +250,7 @@ export function Composer(props: {
     body: draft,
     tags: chosen,
     attachments: ready.map((f) => f.att!.id),
-    replyTo: !editing && context?.kind === "reply" ? context.post.id : "",
-    repostOf: !editing && context?.kind === "retweet" ? context.post.id : "",
+    replyTo: !editing && context ? context.post.id : "",
   };
     try {
       if (editing) {
@@ -372,12 +370,12 @@ export function Composer(props: {
         {context && !editing ? (
           <div class="context">
             <span class="what">
-              <Glyph d={context.kind === "reply" ? REPLY_ICON : RETWEET_ICON} size={13} />
-              {context.kind === "reply" ? "Replying to" : "Retweeting"}
+              <Glyph d={REPLY_ICON} size={13} />
+              Replying to
             </span>
             <span class="snip">{snippet(context.post)}</span>
             {props.onClearContext ? (
-              <button class="x" aria-label={context.kind === "reply" ? "Don’t reply" : "Don’t retweet"} title="Cancel (Esc)" onClick={props.onClearContext}>
+              <button class="x" aria-label="Don’t reply" title="Cancel (Esc)" onClick={props.onClearContext}>
                 <svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true">
                   <path d="M2 2l6 6M8 2l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
                 </svg>
@@ -427,16 +425,12 @@ export function Composer(props: {
           rows={1}
           placeholder={
             editing
-              ? editing.repostOf && editing.repostOf !== "deleted"
-                ? "Add a comment, or leave it empty for a plain retweet"
-                : "Write something, or keep an attachment"
-              : context?.kind === "reply"
+              ? "Write something, or keep an attachment"
+              : context
                 ? "Write your reply…"
-                : context?.kind === "retweet"
-                  ? "Add a comment, or press Enter to retweet"
-                  : viewTag
-                    ? `Post to ${viewTag.name}…`
-                    : "What’s on your mind?"
+                : viewTag
+                  ? `Post to ${viewTag.name}…`
+                  : "What’s on your mind?"
           }
           value={draft}
           onInput={(e) => {
@@ -516,20 +510,14 @@ export function Composer(props: {
           ) : (
             <button
               class="send"
-              aria-label={context?.kind === "reply" ? "Reply" : context?.kind === "retweet" ? "Retweet" : "Post"}
-              title={(context?.kind === "reply" ? "Reply" : context?.kind === "retweet" ? "Retweet" : "Post") + " (Enter)"}
+              aria-label={context ? "Reply" : "Post"}
+              title={(context ? "Reply" : "Post") + " (Enter)"}
               disabled={empty || over || busy || sending}
               onClick={send}
             >
-              {context?.kind === "retweet" && !draft.trim() && !ready.length ? (
-                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-                  <path d={RETWEET_ICON} stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round" />
-                </svg>
-              ) : (
-                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-                  <path d="M8 13V3M3.5 7.5L8 3l4.5 4.5" stroke="currentColor" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round" />
-                </svg>
-              )}
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M8 13V3M3.5 7.5L8 3l4.5 4.5" stroke="currentColor" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
             </button>
           )}
         </div>

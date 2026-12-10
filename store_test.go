@@ -301,7 +301,7 @@ func TestReorderAndEdit(t *testing.T) {
 	}
 }
 
-func TestRepliesAndRetweets(t *testing.T) {
+func TestReplies(t *testing.T) {
 	posts, _, _ := openTest(t)
 	root, _ := posts.Create(NewPost{Body: "root"})
 	r1, err := posts.Create(NewPost{Body: "first reply", ReplyTo: root.ID})
@@ -321,103 +321,128 @@ func TestRepliesAndRetweets(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(page.Posts) != 3 || page.Posts[0].ID != r2.ID || page.Posts[2].ID != root.ID {
-			t.Fatalf("thread from %s = %+v", from, page.Posts)
+		if len(page.Posts) != 3 || page.Posts[0].ID != r2.ID || page.Posts[2].ID != root.ID || page.Root != root.ID {
+			t.Fatalf("thread from %s = %+v", from, page)
 		}
 		if page.Posts[2].Replies != 1 {
 			t.Fatalf("root replies = %d", page.Posts[2].Replies)
 		}
 	}
 
-	// A plain retweet needs no text, and retweeting it retweets the original.
-	rt, err := posts.Create(NewPost{RepostOf: other.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rt.Ref == nil || rt.Ref.ID != other.ID {
-		t.Fatalf("retweet = %+v", rt)
-	}
-	rt2, _ := posts.Create(NewPost{RepostOf: rt.ID})
-	if rt2.RepostOf != other.ID {
-		t.Fatalf("retweet of a retweet points at %q, want %q", rt2.RepostOf, other.ID)
-	}
-	quote, err := posts.Create(NewPost{Body: "worth reading again", RepostOf: other.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A thread takes in the quotes of its posts, but not plain retweets,
-	// nor the replies to a quote, which start a thread of their own.
-	rtRoot, _ := posts.Create(NewPost{RepostOf: root.ID})
-	quoteRoot, _ := posts.Create(NewPost{Body: "quoting the root", RepostOf: root.ID})
-	quoteR1, _ := posts.Create(NewPost{Body: "quoting the reply", RepostOf: r1.ID})
-	underQuote, _ := posts.Create(NewPost{Body: "about the quote", ReplyTo: quoteR1.ID})
-	page, err := posts.List(Query{View: "thread:" + r2.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := map[string]Post{}
-	for _, x := range page.Posts {
-		got[x.ID] = x
-	}
-	if len(page.Posts) != 5 || got[quoteRoot.ID].ID == "" || got[quoteR1.ID].ID == "" || got[rtRoot.ID].ID != "" || got[underQuote.ID].ID != "" {
-		t.Fatalf("thread with quotes = %+v", page.Posts)
-	}
-	if got[root.ID].Quotes != 1 || got[r1.ID].Quotes != 1 || got[r2.ID].Quotes != 0 {
-		t.Fatalf("quotes: root %d, r1 %d, r2 %d", got[root.ID].Quotes, got[r1.ID].Quotes, got[r2.ID].Quotes)
-	}
-	if got[quoteR1.ID].Replies != 1 {
-		t.Fatalf("quote replies = %d", got[quoteR1.ID].Replies)
-	}
-	if page.Root != root.ID {
-		t.Fatalf("thread root = %q, want %q", page.Root, root.ID)
-	}
-	// A quote's own thread starts with the quote, and holds its replies.
-	qt, _ := posts.List(Query{View: "thread:" + underQuote.ID})
-	if qt.Root != quoteR1.ID || len(qt.Posts) != 2 {
-		t.Fatalf("quote's thread = root %q, %+v", qt.Root, qt.Posts)
-	}
-	for _, id := range []string{rtRoot.ID, quoteRoot.ID, quoteR1.ID, underQuote.ID} {
-		if err := posts.Delete(id); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	if _, err := posts.Create(NewPost{Body: "x", ReplyTo: root.ID, RepostOf: other.ID}); err == nil {
-		t.Fatal("a post that replies and retweets should be refused")
-	}
-	if _, err := posts.Update(quote.ID, NewPost{}); err != nil {
-		t.Fatalf("emptying a quote leaves a retweet: %v", err)
-	}
 	if _, err := posts.Update(r1.ID, NewPost{}); err == nil {
 		t.Fatal("emptying a reply should be refused")
 	}
-
-	// Deleting the original takes its plain retweets with it; the quote,
-	// now empty too, goes as well. Restoring brings them all back.
-	before, _ := posts.Counts()
 	if err := posts.Delete(other.ID); err != nil {
 		t.Fatal(err)
 	}
-	if c, _ := posts.Counts(); c.All != before.All-4 {
-		t.Fatalf("after deleting the original, all = %d, want %d", c.All, before.All-4)
-	}
-	if _, err := posts.Create(NewPost{RepostOf: other.ID}); err == nil {
-		t.Fatal("retweeting a deleted post should be refused")
-	}
-	if err := posts.Restore(other.ID); err != nil {
-		t.Fatal(err)
-	}
-	if c, _ := posts.Counts(); c.All != before.All {
-		t.Fatalf("after restoring, all = %d, want %d", c.All, before.All)
+	if _, err := posts.Create(NewPost{Body: "x", ReplyTo: other.ID}); err == nil {
+		t.Fatal("replying to a deleted post should be refused")
 	}
 
 	// A reply to a deleted post keeps its place, with nothing to show.
 	if err := posts.Delete(r1.ID); err != nil {
 		t.Fatal(err)
 	}
-	page, _ = posts.List(Query{View: "thread:" + r2.ID})
+	page, _ := posts.List(Query{View: "thread:" + r2.ID})
 	if len(page.Posts) != 2 || page.Posts[0].ID != r2.ID || page.Posts[0].Ref != nil || page.Posts[0].ReplyTo != r1.ID {
 		t.Fatalf("thread after deleting the middle = %+v", page.Posts)
+	}
+}
+
+func TestRetweetsMigrationFromV5(t *testing.T) {
+	posts, tags, _ := openTest(t)
+	orig, _ := posts.Create(NewPost{Body: "the original"})
+	other, _ := posts.Create(NewPost{Body: "another"})
+	gone, _ := posts.Create(NewPost{Body: "deleted for good later"})
+	tagList, _ := tags.List()
+	// Recreate the v5 schema, with retweets and quotes, around existing data.
+	db := posts.s.db
+	for _, q := range []string{
+		`ALTER TABLE posts ADD COLUMN repost_of TEXT`,
+		`CREATE INDEX posts_repost_of ON posts(repost_of) WHERE repost_of IS NOT NULL`,
+		`INSERT INTO posts (id, body, created_at, updated_at, repost_of, favorite) VALUES
+			('p_rt', '', 10, 10, '` + orig.ID + `', 1),
+			('p_rt_trash', '', 11, 11, '` + other.ID + `', 0),
+			('p_quote', 'worth a second look', 12, 12, '` + orig.ID + `', 0),
+			('p_quote_rt', 'quoting a retweet', 13, 13, 'p_rt', 0),
+			('p_quote_gone', 'its post is gone', 14, 14, 'deleted', 0),
+			('p_rt_gone', '', 15, 15, 'deleted', 0),
+			('p_reply_rt', 'answering a retweet', 16, 16, NULL, 0)`,
+		`UPDATE posts SET reply_to = 'p_rt' WHERE id = 'p_reply_rt'`,
+		`UPDATE posts SET deleted_at = 20 WHERE id = 'p_rt_trash'`,
+		`INSERT INTO post_tags (post_id, tag_id, updated_at) VALUES ('p_rt', '` + tagList[0].ID + `', 10)`,
+		`UPDATE posts SET purged_at = 30, deleted_at = 30, body = '' WHERE id = '` + gone.ID + `'`,
+		`PRAGMA user_version = 5`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	dir := posts.s.dir
+	if err := posts.s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	upgraded, err := OpenStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upgraded.Close()
+	posts = &Posts{upgraded}
+
+	body := func(id string) (string, bool) {
+		t.Helper()
+		var b string
+		var purged sql.NullInt64
+		if err := upgraded.db.QueryRow(`SELECT body, purged_at FROM posts WHERE id = ?`, id).Scan(&b, &purged); err != nil {
+			t.Fatalf("post %s: %v", id, err)
+		}
+		return b, purged.Valid
+	}
+	link := "tori://post/" + orig.ID
+	for id, want := range map[string]string{
+		"p_quote":      "worth a second look\n\n" + link,
+		"p_quote_rt":   "quoting a retweet\n\n" + link,
+		"p_quote_gone": "its post is gone",
+	} {
+		if b, purged := body(id); b != want || purged {
+			t.Fatalf("%s = %q (purged %v), want %q", id, b, purged, want)
+		}
+	}
+	for _, id := range []string{"p_rt", "p_rt_trash", "p_rt_gone"} {
+		if _, purged := body(id); !purged {
+			t.Fatalf("plain retweet %s was kept", id)
+		}
+	}
+	page, err := posts.List(Query{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]Post{}
+	for _, p := range page.Posts {
+		byID[p.ID] = p
+	}
+	// The original, another, the reply and the three quotes; no retweets.
+	if len(page.Posts) != 6 {
+		t.Fatalf("posts after upgrade = %+v", page.Posts)
+	}
+	if !byID[orig.ID].Favorite || byID[orig.ID].Backlinks != 2 {
+		t.Fatalf("original after upgrade = %+v, want a favorite with 2 backlinks", byID[orig.ID])
+	}
+	if r := byID["p_reply_rt"]; r.ReplyTo != orig.ID || r.Ref == nil || r.Ref.ID != orig.ID {
+		t.Fatalf("reply to a retweet after upgrade = %+v", r)
+	}
+	if c, _ := posts.Counts(); c.Trash != 0 || c.Favorites != 1 {
+		t.Fatalf("counts after upgrade = %+v", c)
+	}
+	if n := tagList[0].Count; n != 0 {
+		t.Fatalf("starter tag already had %d posts", n)
+	}
+	if ts, _ := (&Tags{upgraded}).List(); ts[0].Count != 0 {
+		t.Fatalf("plain retweet's tag still counts it: %d", ts[0].Count)
+	}
+	var cols int
+	if err := upgraded.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('posts') WHERE name = 'repost_of'`).Scan(&cols); err != nil || cols != 0 {
+		t.Fatalf("repost_of column left after upgrade: %d, %v", cols, err)
 	}
 }
 
@@ -477,7 +502,7 @@ func TestFavoritesMigrationFromV4(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Recreate the v4 schema around existing data.
-	if _, err := posts.s.db.Exec(`DROP INDEX posts_favorites; ALTER TABLE posts DROP COLUMN favorite; PRAGMA user_version = 4`); err != nil {
+	if _, err := posts.s.db.Exec(`DROP INDEX posts_favorites; ALTER TABLE posts DROP COLUMN favorite; ALTER TABLE posts ADD COLUMN repost_of TEXT; PRAGMA user_version = 4`); err != nil {
 		t.Fatal(err)
 	}
 	dir, deviceID := posts.s.dir, posts.s.deviceID
@@ -517,10 +542,6 @@ func TestFavorites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repost, err := posts.Create(NewPost{RepostOf: post.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
 	for range 2 {
 		if err := posts.SetFavorite(post.ID, true); err != nil {
 			t.Fatal(err)
@@ -538,10 +559,6 @@ func TestFavorites(t *testing.T) {
 		}
 	}
 	checkFavorites(1)
-	page, err := posts.List(Query{Limit: 1})
-	if err != nil || len(page.Posts) != 1 || page.Posts[0].ID != repost.ID || page.Posts[0].Ref == nil || !page.Posts[0].Ref.Favorite {
-		t.Fatalf("retweet of favorite = %+v, %v", page, err)
-	}
 	if edited, err := posts.Update(post.ID, NewPost{Body: "- [ ] revised"}); err != nil || !edited.Favorite {
 		t.Fatalf("favorite after editing = %+v, %v", edited, err)
 	}
@@ -598,8 +615,8 @@ func TestTasksView(t *testing.T) {
 	posts.Create(NewPost{Body: "```\n- [ ] not a task\n```"})
 	posts.Create(NewPost{Body: "no tasks [ ] here"})
 	other, _ := posts.Create(NewPost{Body: "* [ ] call the bank"})
-	// A plain retweet of a post with tasks: the post shows, not the retweet.
-	posts.Create(NewPost{RepostOf: list.ID})
+	// A reply that links to it holds no task of its own.
+	posts.Create(NewPost{Body: "see tori://post/" + list.ID, ReplyTo: list.ID})
 
 	check := func(wantCount int, wantIDs ...string) {
 		t.Helper()
@@ -660,11 +677,9 @@ func TestTrash(t *testing.T) {
 	att, _ := files.Add("a.txt", "text/plain", []byte("hi"))
 	kept, _ := posts.Create(NewPost{Body: "kept"})
 	gone, _ := posts.Create(NewPost{Body: "gone", Tags: []string{list[0].ID}, Attachments: []string{att.ID}})
-	rt, _ := posts.Create(NewPost{RepostOf: gone.ID})
 	reply, _ := posts.Create(NewPost{Body: "reply", ReplyTo: gone.ID})
 	posts.Delete(gone.ID)
 
-	// The trash shows the post, not the retweet that went with it.
 	page, _ := posts.List(Query{View: "trash"})
 	if len(page.Posts) != 1 || page.Posts[0].ID != gone.ID {
 		t.Fatalf("trash = %+v", page.Posts)
@@ -688,16 +703,14 @@ func TestTrash(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Purged posts remain as tombstones with body cleared and purged_at set.
-	for _, pid := range []string{gone.ID, rt.ID} {
-		var body string
-		var purgedAt sql.NullInt64
-		var syncState int
-		if err := posts.s.db.QueryRow(`SELECT body, purged_at, sync_state FROM posts WHERE id = ?`, pid).Scan(&body, &purgedAt, &syncState); err != nil {
-			t.Fatal(err)
-		}
-		if body != "" || !purgedAt.Valid || syncState != 1 {
-			t.Fatalf("purged post %s = (%q, %+v, %d)", pid, body, purgedAt, syncState)
-		}
+	var body string
+	var purgedAt sql.NullInt64
+	var syncState int
+	if err := posts.s.db.QueryRow(`SELECT body, purged_at, sync_state FROM posts WHERE id = ?`, gone.ID).Scan(&body, &purgedAt, &syncState); err != nil {
+		t.Fatal(err)
+	}
+	if body != "" || !purgedAt.Valid || syncState != 1 {
+		t.Fatalf("purged post = (%q, %+v, %d)", body, purgedAt, syncState)
 	}
 	var ptDel, attDel sql.NullInt64
 	if err := posts.s.db.QueryRow(`SELECT deleted_at FROM post_tags WHERE post_id = ?`, gone.ID).Scan(&ptDel); err != nil || !ptDel.Valid {
@@ -714,10 +727,8 @@ func TestTrash(t *testing.T) {
 		t.Fatalf("after deleting forever = %+v", page.Posts)
 	}
 
-	// A retweet removed on its own shows in the trash, and empties with it.
 	other, _ := posts.Create(NewPost{Body: "other"})
-	rt2, _ := posts.Create(NewPost{RepostOf: other.ID})
-	posts.Delete(rt2.ID)
+	posts.Delete(other.ID)
 	posts.Delete(kept.ID)
 	if c, _ := posts.Counts(); c.Trash != 2 {
 		t.Fatalf("counts = %+v", c)
@@ -725,7 +736,7 @@ func TestTrash(t *testing.T) {
 	if err := posts.emptyTrash(); err != nil {
 		t.Fatal(err)
 	}
-	if c, _ := posts.Counts(); c.Trash != 0 || c.All != 2 {
+	if c, _ := posts.Counts(); c.Trash != 0 || c.All != 1 {
 		t.Fatalf("after emptying = %+v", c)
 	}
 }
@@ -869,5 +880,128 @@ func TestStoreAdoptAndRelocatePreserveDeviceID(t *testing.T) {
 	}
 	if s.deviceID != otherDev {
 		t.Fatalf("after switch relocate deviceID = %q, want %q", s.deviceID, otherDev)
+	}
+}
+
+func TestPostLinks(t *testing.T) {
+	body := "see tori://post/p_abc and [this](tori://post/p_def_1).\n" +
+		"again tori://post/p_abc, `tori://post/p_code` and tori://post/p_abcd\n" +
+		"```\ntori://post/p_block\n```\n> tori://post/p_quote"
+	if got, want := strings.Join(postLinks(body), ","), "p_abc,p_def_1,p_abcd,p_quote"; got != want {
+		t.Fatalf("postLinks = %s, want %s", got, want)
+	}
+}
+
+func TestBacklinks(t *testing.T) {
+	posts, _, _ := openTest(t)
+	link := func(p Post) string { return "tori://post/" + p.ID }
+	root, _ := posts.Create(NewPost{Body: "an idea"})
+	reply, _ := posts.Create(NewPost{Body: "more on it", ReplyTo: root.ID})
+	// A reply elsewhere and a post of its own, linking into the thread.
+	other, _ := posts.Create(NewPost{Body: "unrelated"})
+	elsewhere, _ := posts.Create(NewPost{Body: "as in " + link(reply), ReplyTo: other.ID})
+	quoteOther, _ := posts.Create(NewPost{Body: "cf. " + link(root)})
+	// A reply in the thread that links to its root is a reply, and a backlink too.
+	inThread, _ := posts.Create(NewPost{Body: "back to " + link(root), ReplyTo: reply.ID})
+	// Neither of these counts: a link in code, and one to itself.
+	posts.Create(NewPost{Body: "`" + link(root) + "`"})
+	self, _ := posts.Create(NewPost{Body: "me"})
+	if _, err := posts.Update(self.ID, NewPost{Body: "me: " + link(self)}); err != nil {
+		t.Fatal(err)
+	}
+
+	backlinks := func(id string) int {
+		t.Helper()
+		page, err := posts.List(Query{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range page.Posts {
+			if p.ID == id {
+				return p.Backlinks
+			}
+		}
+		t.Fatalf("post %s not listed", id)
+		return 0
+	}
+	if n := backlinks(root.ID); n != 2 {
+		t.Fatalf("root backlinks = %d, want 2", n)
+	}
+	if n := backlinks(reply.ID); n != 1 {
+		t.Fatalf("reply backlinks = %d, want 1", n)
+	}
+	if n := backlinks(self.ID); n != 0 {
+		t.Fatalf("a link to itself counted: %d", n)
+	}
+
+	page, err := posts.List(Query{View: "thread:" + reply.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, p := range page.Posts {
+		ids = append(ids, p.ID)
+	}
+	want := []string{inThread.ID, quoteOther.ID, elsewhere.ID, reply.ID, root.ID}
+	if strings.Join(ids, ",") != strings.Join(want, ",") {
+		t.Fatalf("thread = %v, want %v", ids, want)
+	}
+	if got := strings.Join(page.Backlinks, ","); got != quoteOther.ID+","+elsewhere.ID {
+		t.Fatalf("thread backlinks = %s, want %s,%s", got, quoteOther.ID, elsewhere.ID)
+	}
+
+	// A deleted post links no more, and a link to a deleted reply brings nothing in.
+	if err := posts.Delete(quoteOther.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := backlinks(root.ID); n != 1 {
+		t.Fatalf("root backlinks after deleting one = %d, want 1", n)
+	}
+	if err := posts.Delete(reply.ID); err != nil {
+		t.Fatal(err)
+	}
+	page, err = posts.List(Query{View: "thread:" + root.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Backlinks) != 0 {
+		t.Fatalf("backlinks to a deleted reply = %v", page.Backlinks)
+	}
+}
+
+func TestLinkedPosts(t *testing.T) {
+	posts, _, _ := openTest(t)
+	a, _ := posts.Create(NewPost{Body: "first"})
+	b, _ := posts.Create(NewPost{Body: "second"})
+	gone, _ := posts.Create(NewPost{Body: "deleted soon"})
+	linker, err := posts.Create(NewPost{Body: "about tori://post/" + b.ID + "\n\ntori://post/" + a.ID + "\ntori://post/" + gone.ID + "\n`tori://post/" + a.ID + "`"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Created, it comes back with the posts it links to, in order.
+	if len(linker.Links) != 3 || linker.Links[0].ID != b.ID || linker.Links[1].ID != a.ID || linker.Links[1].Body != "first" {
+		t.Fatalf("links on create = %+v", linker.Links)
+	}
+	if err := posts.Delete(gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := posts.Update(b.ID, NewPost{Body: "second, linking back tori://post/" + b.ID}); err != nil {
+		t.Fatal(err)
+	}
+	page, err := posts.List(Query{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range page.Posts {
+		switch p.ID {
+		case linker.ID:
+			if len(p.Links) != 2 || p.Links[0].ID != b.ID || p.Links[1].ID != a.ID {
+				t.Fatalf("links after deleting one = %+v", p.Links)
+			}
+		case b.ID:
+			if len(p.Links) != 0 {
+				t.Fatalf("a link to itself shows as a card: %+v", p.Links)
+			}
+		}
 	}
 }

@@ -60,6 +60,9 @@ func renderText(w io.Writer, v any) error {
 		fmt.Fprintf(w, "Thread root: %s\n", x.Root)
 		for _, p := range x.Posts {
 			fmt.Fprintln(w)
+			if slices.Contains(x.Backlinks, p.ID) {
+				fmt.Fprintln(w, "(links to this thread)")
+			}
 			renderTextPost(w, p)
 		}
 		if x.HasMore {
@@ -162,11 +165,6 @@ func renderTextPost(w io.Writer, p cliPost) {
 	} else if p.ReplyTo != "" {
 		header += fmt.Sprintf(" · reply to %s", p.ReplyTo)
 	}
-	if p.RepostOf == deletedRef {
-		header += " · repost of deleted post"
-	} else if p.RepostOf != "" {
-		header += fmt.Sprintf(" · repost of %s", p.RepostOf)
-	}
 	if len(p.Tags) > 0 {
 		tags := make([]string, len(p.Tags))
 		for i, t := range p.Tags {
@@ -199,8 +197,8 @@ func renderTextPost(w io.Writer, p cliPost) {
 		}
 		fmt.Fprintf(w, "  [%s] %s (%s) -> %s\n", a.Kind, a.Name, a.ID, loc)
 	}
-	if p.Replies > 0 || p.Quotes > 0 {
-		fmt.Fprintf(w, "  replies=%d quotes=%d\n", p.Replies, p.Quotes)
+	if p.Replies > 0 || p.Backlinks > 0 {
+		fmt.Fprintf(w, "  replies=%d backlinks=%d\n", p.Replies, p.Backlinks)
 	}
 }
 

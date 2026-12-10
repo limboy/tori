@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isCallError } from "mygo-runtime";
 import { Files, Links, Posts, Tags, events, type Counts, type DayCount, type Post, type Tag, type TagInput } from "./mygo";
-import { Markdown, openTasks } from "./markdown";
+import { Markdown, openTasks, postLinks } from "./markdown";
 import { COLORS, TagContextMenu, TagEditor, TagPill, Tile, isNestedUnder, siblingsOf, tagTree, treeOrder } from "./tags";
-import { Composer, Glyph, REPLY_ICON, RETWEET_ICON, isVideo, sizeLabel, snippet, type Context } from "./composer";
+import { Composer, Glyph, REPLY_ICON, isVideo, sizeLabel, snippet, type Context } from "./composer";
 import { Video } from "./video";
 import { Menu } from "./menu";
 import { TagList } from "./taglist";
@@ -37,12 +37,8 @@ const clock = (ms: number) => {
 
 type Editor = { tag?: Tag; parent?: Tag } | null;
 
-/** A retweet with nothing of its own: it shows the post it retweets. */
-const isPlain = (p: Post) => !!p.repostOf && !p.body && !p.attachments.length;
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-/** "2 replies · 1 quote", leaving out what a post has none of. */
-const countLabel = (p: Post) =>
-  [p.replies ? plural(p.replies, "reply", "replies") : "", p.quotes ? plural(p.quotes, "quote", "quotes") : ""].filter(Boolean).join(" · ");
+type Part = "replies" | "backlinks";
 
 const ALL_ICON = "M3 4.5h10M3 8h10M3 11.5h6";
 const FAVORITE_ICON = "M8 2l1.8 3.7 4.1.6-3 2.9.7 4.1L8 11.4l-3.6 1.9.7-4.1-3-2.9 4.1-.6z";
@@ -97,7 +93,7 @@ export function App() {
   const [days, setDays] = useState<DayCount[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
   const [hasMore, setHasMore] = useState(false);
-  // The post that started the thread on screen, which may itself be a quote.
+  // The post that started the thread on screen.
   const [root, setRoot] = useState("");
   const [loaded, setLoaded] = useState(false);
   // The view the posts on screen were loaded for; a new view's come a beat later.
@@ -121,12 +117,17 @@ export function App() {
   const [openText, setOpenText] = useState<Set<string>>(new Set());
   const [badVideos, setBadVideos] = useState<Set<string>>(new Set());
   const [fresh, setFresh] = useState<string | null>(null);
-  // The post the composer replies to or retweets.
+  // The post the composer replies to.
   const [context, setContext] = useState<Context | null>(null);
   // Where a thread's back button goes.
   const [back, setBack] = useState("all");
-  // Which part of a thread is on screen: the conversation, or the quotes of it.
-  const [part, setPart] = useState<"replies" | "quotes">("replies");
+  // Which part of a thread is on screen: the conversation, or the posts
+  // that link to it.
+  const [part, setPart] = useState<Part>("replies");
+  // The part a thread opens on.
+  const openPart = useRef<Part>("replies");
+  // The posts of a thread there only because they link to it.
+  const [linkers, setLinkers] = useState<Set<string>>(new Set());
 
   const feed = useRef<HTMLDivElement>(null);
   const sideScroll = useRef<HTMLDivElement>(null);
@@ -186,6 +187,7 @@ export function App() {
       setPosts(list.slice().reverse());
       setHasMore(page.hasMore);
       setRoot(page.root ?? "");
+      setLinkers(new Set(page.backlinks ?? []));
       setLoaded(true);
       setShownView(view);
     },
@@ -203,6 +205,7 @@ export function App() {
       const el = feed.current;
       restore.current = el ? el.scrollHeight - el.scrollTop : null;
       setPosts((p) => [...page.posts.slice().reverse(), ...p]);
+      if (page.backlinks?.length) setLinkers((l) => new Set([...l, ...page.backlinks!]));
       setHasMore(page.hasMore);
     } finally {
       loadingOlder.current = false;
@@ -255,8 +258,11 @@ export function App() {
     return () => clearTimeout(t);
   }, [search]);
 
-  // Every thread opens on its conversation.
-  useEffect(() => setPart("replies"), [view]);
+  // A thread opens on its conversation, unless it was opened for its backlinks.
+  useEffect(() => {
+    setPart(openPart.current);
+    openPart.current = "replies";
+  }, [view]);
 
   // Keep the newest post in view, or the reading position when older posts arrive.
   useLayoutEffect(() => {
@@ -319,7 +325,9 @@ export function App() {
   };
 
   // A thread: the post that started it and every reply under it.
-  const openThread = (id: string) => {
+  const openThread = (id: string, at: Part = "replies") => {
+    if (view === `thread:${id}`) setPart(at);
+    else openPart.current = at;
     if (!thread) setBack(view);
     focusOn.current = id;
     setContext(null);
@@ -337,10 +345,8 @@ export function App() {
     return off;
   }, []);
 
-  const answer = (kind: Context["kind"], p: Post) => {
-    // Answering a plain retweet answers the post it retweets.
-    const post = isPlain(p) && p.ref ? p.ref : p;
-    setContext({ kind, post });
+  const answer = (post: Post) => {
+    setContext({ post });
     setEditing(null);
     requestAnimationFrame(() => draftRef.current?.focus());
   };
@@ -402,7 +408,7 @@ export function App() {
       await Posts.delete(p.id);
       kept.current.delete(p.id);
       if (context?.post.id === p.id) setContext(null);
-      showToast(isPlain(p) ? "Retweet removed" : "Moved to Trash", () => {
+      showToast("Moved to Trash", () => {
         Posts.restore(p.id);
         setToast(null);
       });
@@ -423,7 +429,7 @@ export function App() {
   const restorePost = async (p: Post) => {
     try {
       await Posts.restore(p.id);
-      showToast(isPlain(p) ? "Retweet restored" : "Post restored");
+      showToast("Post restored");
     } catch (e) {
       showToast(message(e));
     }
@@ -447,7 +453,7 @@ export function App() {
 
   const copy = async (p: Post) => {
     try {
-      await navigator.clipboard.writeText(isPlain(p) && p.ref ? p.ref.body : p.body);
+      await navigator.clipboard.writeText(p.body);
       showToast("Copied");
     } catch {
       showToast("Couldn’t copy");
@@ -455,27 +461,29 @@ export function App() {
   };
 
 
-  // A thread splits into its conversation and the quotes of it.
-  // The post that started it is the conversation's, even when it quotes another.
-  const quotes = thread ? posts.filter((p) => p.repostOf && p.id !== root) : [];
-  const shownPart = quotes.length ? part : "replies";
-  const conversation = thread ? posts.filter((p) => !p.repostOf || p.id === root) : posts;
-  // Quotes sit under the post they quote, as replies do: each quoted post,
-  // then its quotes. Those whose post is gone come last, with their card.
-  const underQuoted = new Set<string>();
-  const quoteList: Post[] = [];
-  if (shownPart === "quotes") {
+  // A thread splits into its conversation and the posts that link to it.
+  // Those that link to it without replying in it are only backlinks.
+  const conversation = thread ? posts.filter((p) => !linkers.has(p.id)) : posts;
+  // Backlinks sit under the post they link to, the first of the conversation
+  // they name; a reply that links back is one too.
+  const backlinkList: Post[] = [];
+  // The post each backlink sits under, whose card it needs no more.
+  const placedUnder = new Map<string, string>();
+  if (thread) {
+    const inConversation = new Set(conversation.map((p) => p.id));
+    const links = new Map(posts.map((p) => [p.id, postLinks(p.body).filter((id) => id !== p.id && inConversation.has(id))]));
     for (const p of conversation) {
-      const qs = quotes.filter((q) => q.repostOf === p.id);
-      if (!qs.length) continue;
-      quoteList.push(p, ...qs);
-      qs.forEach((q) => underQuoted.add(q.id));
+      const ls = posts.filter((l) => !placedUnder.has(l.id) && links.get(l.id)!.includes(p.id));
+      if (!ls.length) continue;
+      backlinkList.push(p, ...ls);
+      ls.forEach((l) => placedUnder.set(l.id, p.id));
     }
-    quoteList.push(...quotes.filter((q) => !underQuoted.has(q.id)));
   }
-  const visible = shownPart === "quotes" ? quoteList : conversation;
-  const replyCount = thread ? posts.filter((p) => p.replyTo && !p.repostOf).length : 0;
-  const showPart = (next: "replies" | "quotes") => {
+  const backlinkCount = placedUnder.size;
+  const shownPart = part === "backlinks" && backlinkCount ? "backlinks" : "replies";
+  const visible = shownPart === "backlinks" ? backlinkList : conversation;
+  const replyCount = thread ? conversation.filter((p) => p.replyTo).length : 0;
+  const showPart = (next: Part) => {
     if (next === shownPart) return;
     toBottom.current = true;
     setPart(next);
@@ -494,10 +502,9 @@ export function App() {
   const title = thread ? "Thread" : viewTag?.name ?? VIEW_NAMES[fixedView];
   const total = thread ? posts.length : viewTag?.count ?? counts[fixedView];
   const before = new Map(visible.map((p, i) => [p.id, visible[i - 1]?.id]));
-  // In a thread, new posts carry on from its latest reply: its quotes are
-  // shown, but a reply to a quote would start a thread of its own.
+  // In a thread, new posts carry on from its latest reply.
   const last = thread ? conversation[conversation.length - 1] : undefined;
-  const composerContext = context ?? (thread && shownView === view && last ? { kind: "reply" as const, post: last } : null);
+  const composerContext = context ?? (thread && shownView === view && last ? { post: last } : null);
 
   // Ticking a task saves at once; the checkbox has already moved.
   const toggleTask = (p: Post, line: number, done: boolean) => {
@@ -513,13 +520,16 @@ export function App() {
   };
 
   // A post's text and attachments; its tasks can be ticked unless it is in the trash.
+  // The other posts a post links to, which show as cards under its text.
+  const cardsOf = (p: Post) => postLinks(p.body).filter((id) => id !== p.id);
+
   const content = (p: Post) => {
     const imgs = p.attachments.filter((a) => a.kind === "image");
     const videos = p.attachments.filter((a) => a.url && !badVideos.has(a.id) && isVideo(a));
     const others = p.attachments.filter((a) => a.kind !== "image" && !videos.includes(a));
     return (
       <>
-        {p.body ? <Markdown text={p.body} onToggle={trash ? undefined : (line, done) => toggleTask(p, line, done)} onOpenPost={openThread} /> : null}
+        {p.body ? <Markdown text={p.body} cards={cardsOf(p)} onToggle={trash ? undefined : (line, done) => toggleTask(p, line, done)} onOpenPost={openThread} /> : null}
         {imgs.length ? (
           <div class={"images" + (imgs.length === 1 ? " one" : "")}>
             {imgs.map((a) => (
@@ -590,13 +600,18 @@ export function App() {
     );
   };
 
-  // The post a reply or quote refers to, as a card that opens its thread.
-  const refCard = (p: Post, label?: string) => {
-    const r = p.ref;
-    if (!r) return <div class="ref gone">{p.repostOf ? "The retweeted post was deleted" : "The post this replies to was deleted"}</div>;
+  // A post that another answers or links to, as a card that opens its
+  // thread; gone says so when it was deleted.
+  const card = (r: Post | undefined, gone: string, label?: string, key?: string) => {
+    if (!r)
+      return (
+        <div key={key} class="ref gone">
+          {gone}
+        </div>
+      );
     const img = r.attachments.find((a) => a.kind === "image");
     return (
-      <button class="ref" title="Open the thread" onClick={() => openThread(r.id)}>
+      <button key={key} class="ref" title="Open the thread" onClick={() => openThread(r.id)}>
         <span class="ref-main">
           <span class="ref-meta">
             {label ? `${label} · ` : ""}
@@ -702,13 +717,13 @@ export function App() {
           {viewTag ? <Tile tag={viewTag} size={24} /> : null}
           <span class="title">{title}</span>
           <span class="sub">{sub}</span>
-          {quotes.length ? (
+          {backlinkCount ? (
             <div class="units thread-parts" role="radiogroup" aria-label="Show">
               <button role="radio" aria-checked={shownPart === "replies"} onClick={() => showPart("replies")}>
                 Replies<span class="n">{replyCount}</span>
               </button>
-              <button role="radio" aria-checked={shownPart === "quotes"} onClick={() => showPart("quotes")}>
-                Quotes<span class="n">{quotes.length}</span>
+              <button role="radio" aria-checked={shownPart === "backlinks"} onClick={() => showPart("backlinks")}>
+                Backlinks<span class="n">{backlinkCount}</span>
               </button>
             </div>
           ) : null}
@@ -806,36 +821,24 @@ export function App() {
                       </article>
                     );
                   }
-                  const plain = isPlain(p);
-                  // A plain retweet stands for the post it retweets: its counts, its thread.
-                  const src = plain ? p.ref : p;
-                  // A favorited quote stays in Favorites if it is edited into a plain retweet.
-                  const favoritePost = p.favorite ? p : src ?? p;
-                  const stats = src ? countLabel(src) : "";
-                  // In a thread, a reply right under its post needs no card,
-                  // and a quote listed under the post it quotes needs none either.
-                  const showRef = p.repostOf ? !underQuoted.has(p.id) : !!p.replyTo && !(thread && before.get(p.id) === p.replyTo);
+                  const replies = p.replies ? plural(p.replies, "reply", "replies") : "";
+                  // In a thread, a reply right under its post needs no card.
+                  const showRef = !!p.replyTo && !(thread && before.get(p.id) === p.replyTo);
                   return (
                     <article key={p.id} data-post={p.id} class={"post" + (fresh === p.id ? " fresh" : "") + (postMenu?.id === p.id ? " menu-open" : "")}>
-                      {plain ? (
-                        p.ref ? (
-                          <>
-                            <button class="post-label" title="Open the thread" onClick={() => openThread(p.ref!.id)}>
-                              <Glyph d={RETWEET_ICON} size={13} />
-                              Retweeted from {dayLabel(p.ref.createdAt)}
-                            </button>
-                            {content(p.ref)}
-                          </>
-                        ) : (
-                          refCard(p)
-                        )
-                      ) : (
-                        <>
-                          {p.replyTo && showRef ? refCard(p, "Replying to") : null}
-                          {content(p)}
-                          {p.repostOf && showRef ? refCard(p) : null}
-                        </>
-                      )}
+                      {showRef ? card(p.ref, "The post this replies to was deleted", "Replying to") : null}
+                      {content(p)}
+                      {/* Under the post it links to, a backlink needs no card of it. */}
+                      {cardsOf(p)
+                        .filter((id) => !(shownPart === "backlinks" && placedUnder.get(p.id) === id))
+                        .map((id) =>
+                          card(
+                            p.links?.find((l) => l.id === id),
+                            "The linked post is gone",
+                            undefined,
+                            id,
+                          ),
+                        )}
                       <div class="meta">
                         {/* The time leads the row so it sits in the same place on every post. */}
                         {trash ? (
@@ -847,18 +850,32 @@ export function App() {
                           <button
                             class="time"
                             title={`${new Date(p.createdAt).toLocaleString()} · Open the thread`}
-                            onClick={() => openThread(src ? src.id : p.id)}
+                            onClick={() => openThread(p.id)}
                           >
                             {thread && dayKey(p.createdAt) !== dayKey(Date.now()) ? `${dayLabel(p.createdAt)} · ` : ""}
                             {clock(p.createdAt)}
                           </button>
                         )}
-                        {stats ? (
+                        {replies ? (
                           thread || trash ? (
-                            <span class="stats">{stats}</span>
+                            <span class="stats">{replies}</span>
                           ) : (
-                            <button class="replies-link" onClick={() => openThread(src!.id)}>
-                              {stats}
+                            <button class="replies-link" onClick={() => openThread(p.id)}>
+                              {replies}
+                            </button>
+                          )
+                        ) : null}
+                        {p.backlinks ? (
+                          trash ? (
+                            <span class="stats">{plural(p.backlinks, "backlink", "backlinks")}</span>
+                          ) : (
+                            <button
+                              class="replies-link"
+                              title="Posts that link to this one"
+                              // In its own thread, a post's backlinks are a click away.
+                              onClick={() => (thread && conversation.some((c) => c.id === p.id) ? showPart("backlinks") : openThread(p.id, "backlinks"))}
+                            >
+                              {plural(p.backlinks, "backlink", "backlinks")}
                             </button>
                           )
                         ) : null}
@@ -900,33 +917,23 @@ export function App() {
                       </div>
                       {postMenu?.id === p.id && !trash ? (
                         <Menu label="Post actions" at={postMenu.anchor} onClose={closePostMenu}>
-                          {plain && !p.ref ? null : (
-                            <>
-                              <button class="menu-item" role="menuitem" onClick={menuAct(() => answer("reply", p))}>
-                                <Glyph d={REPLY_ICON} />
-                                Reply
-                              </button>
-                              <button class="menu-item" role="menuitem" onClick={menuAct(() => answer("retweet", p))}>
-                                <Glyph d={RETWEET_ICON} />
-                                Retweet
-                              </button>
-                            </>
-                          )}
-                          <button class="menu-item" role="menuitem" onClick={menuAct(() => toggleFavorite(favoritePost))}>
+                          <button class="menu-item" role="menuitem" onClick={menuAct(() => answer(p))}>
+                            <Glyph d={REPLY_ICON} />
+                            Reply
+                          </button>
+                          <button class="menu-item" role="menuitem" onClick={menuAct(() => toggleFavorite(p))}>
                             <Glyph d={FAVORITE_ICON} />
-                            {favoritePost.favorite ? "Remove from Favorites" : "Add to Favorites"}
+                            {p.favorite ? "Remove from Favorites" : "Add to Favorites"}
                           </button>
                           <div class="menu-sep" role="separator" />
                           <button class="menu-item" role="menuitem" onClick={menuAct(() => setEditing(p.id))}>
                             <Glyph d={EDIT_ICON} />
                             Edit
                           </button>
-                          {src ? (
-                            <button class="menu-item" role="menuitem" onClick={menuAct(() => copyLink(src))}>
-                              <Glyph d={LINK_ICON} />
-                              Copy link
-                            </button>
-                          ) : null}
+                          <button class="menu-item" role="menuitem" onClick={menuAct(() => copyLink(p))}>
+                            <Glyph d={LINK_ICON} />
+                            Copy link
+                          </button>
                           <button class="menu-item" role="menuitem" onClick={menuAct(() => copy(p))}>
                             <Glyph d={COPY_ICON} />
                             Copy text
@@ -971,8 +978,8 @@ export function App() {
               if (query) setSearch("");
               // A post the date filter would hide clears it.
               if (dated && !inRange(range, p.createdAt)) setRange(ANY_TIME);
-              // A reply or quote from a thread stays in it, on the part it went to.
-              if (thread && (p.replyTo || (p.repostOf && !isPlain(p)))) return setPart(p.repostOf ? "quotes" : "replies");
+              // A reply from a thread stays in it, on its conversation.
+              if (thread && p.replyTo) return setPart("replies");
               if (thread) setView(back);
               else if (
                 view !== "all" &&

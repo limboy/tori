@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	// deletedRef marks a reply_to or repost_of target whose post was purged for good.
+	// deletedRef marks a reply_to target whose post was purged for good.
 	deletedRef = "deleted"
 	// starterHLC is the sentinel HLC assigned to deterministic starter tags so
 	// multiple devices converge on the same initial rows without extra churn.

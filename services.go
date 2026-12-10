@@ -74,35 +74,35 @@ type Post struct {
 	Favorite    bool         `json:"favorite"`
 	Tags        []string     `json:"tags"`
 	Attachments []Attachment `json:"attachments"`
-	// ReplyTo is the post this one replies to, and RepostOf the post it
-	// retweets: "" for none, "deleted" for one that was removed for good.
-	ReplyTo  string `json:"replyTo"`
-	RepostOf string `json:"repostOf"`
-	// Ref is the post ReplyTo or RepostOf names, to show with this one. It
-	// is missing when that post was deleted.
+	// ReplyTo is the post this one replies to: "" for none, "deleted" for
+	// one that was removed for good.
+	ReplyTo string `json:"replyTo"`
+	// Ref is the post ReplyTo names, to show with this one. It is missing
+	// when that post was deleted.
 	Ref *Post `json:"ref,omitempty"`
-	// Replies counts the replies to this post, and Quotes the retweets of it
-	// that add something of their own.
-	Replies int `json:"replies"`
-	Quotes  int `json:"quotes"`
+	// Links are the other posts this one links to, tori://post/<id>, in the
+	// order it names them, to show as cards with it; those deleted are left
+	// out.
+	Links []Post `json:"links,omitempty"`
+	// Replies counts the replies to this post, and Backlinks the other posts
+	// that link to it, tori://post/<id>.
+	Replies   int `json:"replies"`
+	Backlinks int `json:"backlinks"`
 }
 
-// NewPost is what the composer sends. A retweet with no text and no
-// attachments brings the post it names back to the top of the timeline; with
-// them, it quotes that post. ReplyTo and RepostOf only count when the post is
-// created: an edit keeps what the post replied to or retweeted.
+// NewPost is what the composer sends. ReplyTo only counts when the post is
+// created: an edit keeps what the post replied to.
 type NewPost struct {
 	Body        string   `json:"body"`
 	Tags        []string `json:"tags"`
 	Attachments []string `json:"attachments"`
 	ReplyTo     string   `json:"replyTo"`
-	RepostOf    string   `json:"repostOf"`
 }
 
 // Query selects a page of the feed.
 type Query struct {
 	// View is "all", "favorites", "tasks", "untagged", "trash", a tag's ID, or
-	// "thread:<post ID>" for that post's conversation and its quotes.
+	// "thread:<post ID>" for that post's conversation and its backlinks.
 	View   string `json:"view"`
 	Search string `json:"search"`
 	// From and To, in milliseconds since the Unix epoch, keep posts written
@@ -121,8 +121,11 @@ type FeedPage struct {
 	Posts   []Post `json:"posts"`
 	HasMore bool   `json:"hasMore"`
 	// Root is the post that started a thread, for a thread's view: the
-	// conversation is it and the replies under it, the rest quote them.
+	// conversation is it and the replies under it, the rest link to them.
 	Root string `json:"root,omitempty"`
+	// Backlinks are the posts of the page that a thread shows only because
+	// they link to its conversation, rather than reply in it.
+	Backlinks []string `json:"backlinks,omitempty"`
 }
 
 // Counts are the numbers beside the built-in views.
@@ -555,12 +558,8 @@ func (p *Posts) Counts() (Counts, error) {
 	return c, err
 }
 
-// inTrash selects, of posts as p, those the trash shows: the deleted ones,
-// but for retweets that added nothing to a post that isn't there either.
-// They went with it, and come back or go for good with it.
-const inTrash = `p.deleted_at IS NOT NULL AND p.purged_at IS NULL AND NOT (p.repost_of IS NOT NULL AND p.repost_of != '' AND p.repost_of != 'deleted' AND p.body = ''
-	AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.post_id = p.id AND a.deleted_at IS NULL)
-	AND NOT EXISTS (SELECT 1 FROM posts o WHERE o.id = p.repost_of AND o.deleted_at IS NULL AND o.purged_at IS NULL))`
+// inTrash selects, of posts as p, those the trash shows: the deleted ones.
+const inTrash = `p.deleted_at IS NOT NULL AND p.purged_at IS NULL`
 
 // List returns a page of posts, newest first.
 func (p *Posts) List(q Query) (FeedPage, error) {
@@ -598,6 +597,9 @@ func (p *Posts) List(q Query) (FeedPage, error) {
 	page := FeedPage{Posts: list}
 	if root, ok, _ := p.s.threadOf(q.View); ok {
 		page.Root = root
+		if page.Backlinks, err = p.s.backlinksOf(root, page.Posts); err != nil {
+			return FeedPage{}, err
+		}
 	}
 	if len(page.Posts) > q.Limit {
 		page.Posts, page.HasMore = page.Posts[:q.Limit], true
@@ -629,11 +631,10 @@ func (s *Store) viewWhere(view string) ([]string, []any, error) {
 				return nil, nil, err
 			}
 			// The post that started it, every reply under it, and every
-			// quote of those; a quote's own replies are its thread, and a
-			// plain retweet adds nothing to show.
-			where = append(where, `p.id IN (WITH RECURSIVE t(id) AS (SELECT ? UNION SELECT c.id FROM posts c JOIN t ON c.reply_to = t.id WHERE c.purged_at IS NULL)
-				SELECT id FROM t UNION SELECT q.id FROM posts q WHERE q.repost_of IN (SELECT id FROM t) AND q.purged_at IS NULL
-					AND (q.body <> '' OR EXISTS (SELECT 1 FROM attachments a WHERE a.post_id = q.id AND a.deleted_at IS NULL)))`)
+			// other post that links to one of them.
+			where = append(where, `p.id IN (WITH RECURSIVE t(id) AS (`+threadTree+`)
+				SELECT id FROM t UNION SELECT l.id FROM posts l WHERE l.purged_at IS NULL AND l.`+mayLink+`
+					AND EXISTS (SELECT 1 FROM t JOIN posts tp ON tp.id = t.id WHERE tp.deleted_at IS NULL AND t.id != l.id AND links_to(l.body, t.id)))`)
 			return where, []any{root}, nil
 		}
 		// A tag's posts, and those of the tags nested under it.
@@ -641,6 +642,39 @@ func (s *Store) viewWhere(view string) ([]string, []any, error) {
 		return where, []any{view, view}, nil
 	}
 	return where, nil, nil
+}
+
+// threadTree, with a thread's root as its argument, is the recursive query
+// for the posts of its conversation: the root and every reply under it,
+// deleted ones among them, so that the replies under those still count.
+const threadTree = `SELECT ? UNION SELECT c.id FROM posts c JOIN t ON c.reply_to = t.id WHERE c.purged_at IS NULL`
+
+// backlinksOf picks, of a page of root's thread, the posts that are there
+// only because they link to it: those not in its conversation.
+func (s *Store) backlinksOf(root string, page []Post) ([]string, error) {
+	rows, err := s.db.Query(`WITH RECURSIVE t(id) AS (`+threadTree+`) SELECT id FROM t`, root)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	tree := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		tree[id] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, p := range page {
+		if !tree[p.ID] {
+			out = append(out, p.ID)
+		}
+	}
+	return out, nil
 }
 
 // DayCount is how many posts were written on a day.
@@ -680,7 +714,7 @@ func (p *Posts) Days(view string) ([]DayCount, error) {
 }
 
 // postCols are the columns scanPosts reads, of posts as p.
-const postCols = `p.id, p.body, p.created_at, COALESCE(p.reply_to, ''), COALESCE(p.repost_of, ''), p.favorite`
+const postCols = `p.id, p.body, p.created_at, COALESCE(p.reply_to, ''), p.favorite`
 
 // scanPosts reads the rows of a query for postCols.
 func scanPosts(rows *sql.Rows, err error) ([]Post, error) {
@@ -691,7 +725,7 @@ func scanPosts(rows *sql.Rows, err error) ([]Post, error) {
 	out := []Post{}
 	for rows.Next() {
 		x := Post{Tags: []string{}, Attachments: []Attachment{}}
-		if err := rows.Scan(&x.ID, &x.Body, &x.CreatedAt, &x.ReplyTo, &x.RepostOf, &x.Favorite); err != nil {
+		if err := rows.Scan(&x.ID, &x.Body, &x.CreatedAt, &x.ReplyTo, &x.Favorite); err != nil {
 			return nil, err
 		}
 		out = append(out, x)
@@ -731,17 +765,29 @@ func (s *Store) threadRoot(id string) (string, error) {
 	return id, nil
 }
 
-// fill loads the tags, attachments, reply and quote counts of posts, and the posts
-// they reply to or retweet.
+// fill loads the tags, attachments, reply and backlink counts of posts, and
+// the posts they reply to and link to.
 func (s *Store) fill(posts []Post) error {
 	if err := s.fillOwn(posts); err != nil {
 		return err
 	}
 	var ids []any
-	for _, x := range posts {
-		for _, r := range []string{x.ReplyTo, x.RepostOf} {
-			if r != "" && r != deletedRef {
-				ids = append(ids, r)
+	seen := map[string]bool{}
+	add := func(id string) {
+		if !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	links := make([][]string, len(posts))
+	for i, x := range posts {
+		if x.ReplyTo != "" && x.ReplyTo != deletedRef {
+			add(x.ReplyTo)
+		}
+		for _, id := range postLinks(x.Body) {
+			if id != x.ID {
+				links[i] = append(links[i], id)
+				add(id)
 			}
 		}
 	}
@@ -761,10 +807,11 @@ func (s *Store) fill(posts []Post) error {
 		byID[refs[i].ID] = &refs[i]
 	}
 	for i := range posts {
-		if r := byID[posts[i].RepostOf]; r != nil {
-			posts[i].Ref = r
-		} else if r := byID[posts[i].ReplyTo]; r != nil {
-			posts[i].Ref = r
+		posts[i].Ref = byID[posts[i].ReplyTo]
+		for _, id := range links[i] {
+			if r := byID[id]; r != nil {
+				posts[i].Links = append(posts[i].Links, *r)
+			}
 		}
 	}
 	return nil
@@ -834,40 +881,36 @@ func (s *Store) fillOwn(posts []Post) error {
 		return err
 	}
 	rows.Close()
-	rows, err = s.db.Query(`SELECT repost_of, COUNT(*) FROM posts
-		WHERE deleted_at IS NULL AND purged_at IS NULL AND repost_of IN (`+in+`) AND NOT `+isPlainRepost+` GROUP BY repost_of`, ids...)
+	// Backlinks: every post that might link anywhere is read, as links live
+	// in the text, not in a table of their own.
+	rows, err = s.db.Query(`SELECT id, body FROM posts WHERE deleted_at IS NULL AND purged_at IS NULL AND ` + mayLink)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var pid string
-		var n int
-		if err := rows.Scan(&pid, &n); err != nil {
+		var id, body string
+		if err := rows.Scan(&id, &body); err != nil {
 			return err
 		}
-		posts[at[pid]].Quotes = n
+		for _, to := range postLinks(body) {
+			if i, ok := at[to]; ok && to != id {
+				posts[i].Backlinks++
+			}
+		}
 	}
 	return rows.Err()
 }
 
-// isPlainRepost says whether a post is a retweet with nothing of its own.
-const isPlainRepost = `(repost_of IS NOT NULL AND repost_of != '' AND repost_of != 'deleted' AND body = '' AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.post_id = posts.id AND a.deleted_at IS NULL))`
-
-// target checks the post a new post replies to or retweets. A retweet that
-// added nothing stands for the post it retweets, as on Twitter.
+// target checks the post a new post replies to.
 func target(tx *sql.Tx, id string) (string, error) {
-	var orig string
-	var plain bool
-	err := tx.QueryRow(`SELECT COALESCE(repost_of, ''), `+isPlainRepost+` FROM posts WHERE id = ? AND deleted_at IS NULL AND purged_at IS NULL`, id).Scan(&orig, &plain)
+	var found int
+	err := tx.QueryRow(`SELECT 1 FROM posts WHERE id = ? AND deleted_at IS NULL AND purged_at IS NULL`, id).Scan(&found)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", errors.New("that post was deleted")
 	}
 	if err != nil {
 		return "", err
-	}
-	if plain {
-		return orig, nil
 	}
 	return id, nil
 }
@@ -877,21 +920,18 @@ func target(tx *sql.Tx, id string) (string, error) {
 func (p *Posts) Create(in NewPost) (Post, error) {
 	defer p.s.read()()
 	body := strings.TrimSpace(in.Body)
-	if body == "" && len(in.Attachments) == 0 && in.RepostOf == "" {
+	if body == "" && len(in.Attachments) == 0 {
 		return Post{}, errors.New("a post needs some text or an attachment")
 	}
 	if utf8.RuneCountInString(body) > maxBody {
 		return Post{}, fmt.Errorf("posts are %d characters at most", maxBody)
-	}
-	if in.ReplyTo != "" && in.RepostOf != "" {
-		return Post{}, errors.New("a post can reply or retweet, not both")
 	}
 	tx, err := p.s.db.Begin()
 	if err != nil {
 		return Post{}, err
 	}
 	defer tx.Rollback()
-	var replyTo, repostOf sql.NullString
+	var replyTo sql.NullString
 	if in.ReplyTo != "" {
 		id, err := target(tx, in.ReplyTo)
 		if err != nil {
@@ -899,21 +939,14 @@ func (p *Posts) Create(in NewPost) (Post, error) {
 		}
 		replyTo = sql.NullString{String: id, Valid: true}
 	}
-	if in.RepostOf != "" {
-		id, err := target(tx, in.RepostOf)
-		if err != nil {
-			return Post{}, err
-		}
-		repostOf = sql.NullString{String: id, Valid: true}
-	}
 	now := nowMs()
 	id := newIDAt("p", now)
 	hlc, err := nextHLC(tx, p.s.deviceID, now)
 	if err != nil {
 		return Post{}, err
 	}
-	if _, err := tx.Exec(`INSERT INTO posts (id, body, created_at, updated_at, reply_to, repost_of, hlc, sync_state) VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
-		id, body, now, now, replyTo, repostOf, hlc); err != nil {
+	if _, err := tx.Exec(`INSERT INTO posts (id, body, created_at, updated_at, reply_to, hlc, sync_state) VALUES (?, ?, ?, ?, ?, ?, 1)`,
+		id, body, now, now, replyTo, hlc); err != nil {
 		return Post{}, err
 	}
 	if err := setTags(tx, id, in.Tags, now, hlc); err != nil {
@@ -929,7 +962,7 @@ func (p *Posts) Create(in NewPost) (Post, error) {
 		return Post{}, err
 	}
 	posts := []Post{{ID: id, Body: body, CreatedAt: now, Tags: []string{}, Attachments: []Attachment{},
-		ReplyTo: replyTo.String, RepostOf: repostOf.String}}
+		ReplyTo: replyTo.String}}
 	if err := p.s.fill(posts); err != nil {
 		return Post{}, err
 	}
@@ -1039,16 +1072,15 @@ func (p *Posts) Update(id string, in NewPost) (Post, error) {
 	}
 	post := Post{ID: id, Body: body, Tags: []string{}, Attachments: []Attachment{}}
 	err = tx.QueryRow(`UPDATE posts SET body = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ? AND deleted_at IS NULL AND purged_at IS NULL
-		RETURNING created_at, COALESCE(reply_to, ''), COALESCE(repost_of, ''), favorite`,
-		body, now, hlc, id).Scan(&post.CreatedAt, &post.ReplyTo, &post.RepostOf, &post.Favorite)
+		RETURNING created_at, COALESCE(reply_to, ''), favorite`,
+		body, now, hlc, id).Scan(&post.CreatedAt, &post.ReplyTo, &post.Favorite)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Post{}, errors.New("this post was deleted")
 	}
 	if err != nil {
 		return Post{}, err
 	}
-	// A retweet may be left with nothing of its own; any other post can't.
-	if body == "" && len(in.Attachments) == 0 && (post.RepostOf == "" || post.RepostOf == deletedRef) {
+	if body == "" && len(in.Attachments) == 0 {
 		return Post{}, errors.New("a post needs some text or an attachment")
 	}
 	if err := setTags(tx, id, in.Tags, now, hlc); err != nil {
@@ -1206,8 +1238,8 @@ func (p *Posts) SetTask(id string, line int, done bool) (Post, error) {
 	}
 	post := Post{ID: id, Body: strings.Join(lines, "\n"), Tags: []string{}, Attachments: []Attachment{}}
 	if err := tx.QueryRow(`UPDATE posts SET body = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ?
-		RETURNING created_at, COALESCE(reply_to, ''), COALESCE(repost_of, ''), favorite`,
-		post.Body, now, hlc, id).Scan(&post.CreatedAt, &post.ReplyTo, &post.RepostOf, &post.Favorite); err != nil {
+		RETURNING created_at, COALESCE(reply_to, ''), favorite`,
+		post.Body, now, hlc, id).Scan(&post.CreatedAt, &post.ReplyTo, &post.Favorite); err != nil {
 		return Post{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -1256,9 +1288,8 @@ func (p *Posts) SetFavorite(id string, favorite bool) error {
 }
 
 // Delete moves a post to the trash, from which Restore brings it back. The
-// trash keeps it for 30 days (trashDays), until Tori starts after that. Retweets
-// of the post that added nothing go with it; quotes and replies stay, and
-// show it was deleted.
+// trash keeps it for 30 days (trashDays), until Tori starts after that.
+// Replies stay, and show it was deleted.
 func (p *Posts) Delete(id string) error {
 	defer p.s.read()()
 	tx, err := p.s.db.Begin()
@@ -1275,10 +1306,6 @@ func (p *Posts) Delete(id string) error {
 		now, now, hlc, id); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`UPDATE posts SET deleted_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE repost_of = ? AND deleted_at IS NULL AND purged_at IS NULL AND `+isPlainRepost,
-		now, now, hlc, id); err != nil {
-		return err
-	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
@@ -1286,7 +1313,7 @@ func (p *Posts) Delete(id string) error {
 	return nil
 }
 
-// Restore brings back a deleted post, and the retweets deleted with it.
+// Restore brings back a deleted post.
 func (p *Posts) Restore(id string) error {
 	defer p.s.read()()
 	tx, err := p.s.db.Begin()
@@ -1306,8 +1333,8 @@ func (p *Posts) Restore(id string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`UPDATE posts SET deleted_at = NULL, updated_at = ?, hlc = ?, sync_state = 1 WHERE purged_at IS NULL AND (id = ? OR (repost_of = ? AND deleted_at = ? AND `+isPlainRepost+`))`,
-		now, hlc, id, id, at); err != nil {
+	if _, err := tx.Exec(`UPDATE posts SET deleted_at = NULL, updated_at = ?, hlc = ?, sync_state = 1 WHERE purged_at IS NULL AND id = ?`,
+		now, hlc, id); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -1317,8 +1344,7 @@ func (p *Posts) Restore(id string) error {
 	return nil
 }
 
-// DeleteForever removes a post in the trash for good, with the retweets
-// that went with it, after asking.
+// DeleteForever removes a post in the trash for good, after asking.
 func (p *Posts) DeleteForever(ctx context.Context, id string) (bool, error) {
 	res, err := mygo.Dialog.Message(mygo.MessageOptions{
 		Parent:  mygo.CallerWindow(ctx),
@@ -1336,7 +1362,7 @@ func (p *Posts) DeleteForever(ctx context.Context, id string) (bool, error) {
 // purge is DeleteForever once asked.
 func (p *Posts) purge(id string) error {
 	defer p.s.read()()
-	err := p.s.purge(`deleted_at IS NOT NULL AND purged_at IS NULL AND (id = ? OR (repost_of = ? AND `+isPlainRepost+`))`, id, id)
+	err := p.s.purge(`deleted_at IS NOT NULL AND purged_at IS NULL AND id = ?`, id)
 	if err != nil {
 		return err
 	}

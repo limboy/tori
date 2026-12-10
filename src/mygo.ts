@@ -69,9 +69,14 @@ export interface FeedPage {
   hasMore: boolean;
   /**
    * Root is the post that started a thread, for a thread's view: the
-   * conversation is it and the replies under it, the rest quote them.
+   * conversation is it and the replies under it, the rest link to them.
    */
   root?: string;
+  /**
+   * Backlinks are the posts of the page that a thread shows only because
+   * they link to its conversation, rather than reply in it.
+   */
+  backlinks?: string[];
 }
 
 /** Font is the typeface of posts and the composer. */
@@ -85,17 +90,14 @@ export interface Look {
 }
 
 /**
- * NewPost is what the composer sends. A retweet with no text and no
- * attachments brings the post it names back to the top of the timeline; with
- * them, it quotes that post. ReplyTo and RepostOf only count when the post is
- * created: an edit keeps what the post replied to or retweeted.
+ * NewPost is what the composer sends. ReplyTo only counts when the post is
+ * created: an edit keeps what the post replied to.
  */
 export interface NewPost {
   body: string;
   tags: string[];
   attachments: string[];
   replyTo: string;
-  repostOf: string;
 }
 
 /** Post is one post of the feed. */
@@ -109,22 +111,27 @@ export interface Post {
   tags: string[];
   attachments: Attachment[];
   /**
-   * ReplyTo is the post this one replies to, and RepostOf the post it
-   * retweets: "" for none, "deleted" for one that was removed for good.
+   * ReplyTo is the post this one replies to: "" for none, "deleted" for
+   * one that was removed for good.
    */
   replyTo: string;
-  repostOf: string;
   /**
-   * Ref is the post ReplyTo or RepostOf names, to show with this one. It
-   * is missing when that post was deleted.
+   * Ref is the post ReplyTo names, to show with this one. It is missing
+   * when that post was deleted.
    */
   ref?: Post;
   /**
-   * Replies counts the replies to this post, and Quotes the retweets of it
-   * that add something of their own.
+   * Links are the other posts this one links to, tori://post/<id>, in the
+   * order it names them, to show as cards with it; those deleted are left
+   * out.
+   */
+  links?: Post[];
+  /**
+   * Replies counts the replies to this post, and Backlinks the other posts
+   * that link to it, tori://post/<id>.
    */
   replies: number;
-  quotes: number;
+  backlinks: number;
 }
 
 /** PostLink asks a window to show a post's thread. */
@@ -136,7 +143,7 @@ export interface PostLink {
 export interface Query {
   /**
    * View is "all", "favorites", "tasks", "untagged", "trash", a tag's ID, or
-   * "thread:<post ID>" for that post's conversation and its quotes.
+   * "thread:<post ID>" for that post's conversation and its backlinks.
    */
   view: string;
   search: string;
@@ -210,21 +217,17 @@ export const Posts = {
   days: bind<[string], DayCount[]>("Posts.Days", (view: string) => [view]),
   /**
    * Delete moves a post to the trash, from which Restore brings it back. The
-   * trash keeps it for 30 days (trashDays), until Tori starts after that. Retweets
-   * of the post that added nothing go with it; quotes and replies stay, and
-   * show it was deleted.
+   * trash keeps it for 30 days (trashDays), until Tori starts after that.
+   * Replies stay, and show it was deleted.
    */
   delete: bind<[string], void>("Posts.Delete", (id: string) => [id]),
-  /**
-   * DeleteForever removes a post in the trash for good, with the retweets
-   * that went with it, after asking.
-   */
+  /** DeleteForever removes a post in the trash for good, after asking. */
   deleteForever: bind<[string], boolean>("Posts.DeleteForever", (id: string) => [id]),
   /** EmptyTrash removes every post in the trash for good, after asking. */
   emptyTrash: bind<[], boolean>("Posts.EmptyTrash", () => []),
   /** List returns a page of posts, newest first. */
   list: bind<[Query], FeedPage>("Posts.List", (q: Query) => [q]),
-  /** Restore brings back a deleted post, and the retweets deleted with it. */
+  /** Restore brings back a deleted post. */
   restore: bind<[string], void>("Posts.Restore", (id: string) => [id]),
   /** SetFavorite adds a post to Favorites or removes it. */
   setFavorite: bind<[string, boolean], void>("Posts.SetFavorite", (id: string, favorite: boolean) => [id, favorite]),

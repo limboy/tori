@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -15,8 +16,17 @@ import (
 	"modernc.org/sqlite"
 )
 
-// Every connection, the app's and the CLI's, can count a post's open tasks.
+// Every connection, the app's and the CLI's, can count a post's open tasks
+// and tell whether a post links to another.
 func init() {
+	sqlite.MustRegisterDeterministicScalarFunction("links_to", 2, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		body, _ := args[0].(string)
+		if b, ok := args[0].([]byte); ok {
+			body = string(b)
+		}
+		id, _ := args[1].(string)
+		return id != "" && slices.Contains(postLinks(body), id), nil
+	})
 	sqlite.MustRegisterDeterministicScalarFunction("open_tasks", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
 		switch v := args[0].(type) {
 		case string:
@@ -49,7 +59,7 @@ func (s *Store) read() func() {
 	return s.mu.RUnlock
 }
 
-const schemaVersion = 5
+const schemaVersion = 6
 
 const schema = `
 CREATE TABLE IF NOT EXISTS sync_meta (
@@ -80,14 +90,12 @@ CREATE TABLE IF NOT EXISTS posts (
 	deleted_at INTEGER,
 	purged_at  INTEGER,
 	reply_to   TEXT,
-	repost_of  TEXT,
 	favorite   INTEGER NOT NULL DEFAULT 0 CHECK (favorite IN (0, 1)),
 	hlc        TEXT NOT NULL DEFAULT '',
 	sync_state INTEGER NOT NULL DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS posts_created ON posts(created_at, id);
 CREATE INDEX IF NOT EXISTS posts_reply_to ON posts(reply_to) WHERE reply_to IS NOT NULL;
-CREATE INDEX IF NOT EXISTS posts_repost_of ON posts(repost_of) WHERE repost_of IS NOT NULL;
 CREATE INDEX IF NOT EXISTS posts_dirty ON posts(sync_state) WHERE sync_state != 0;
 
 CREATE TABLE IF NOT EXISTS post_tags (
@@ -206,8 +214,13 @@ func (s *Store) upgradeSchema() error {
 	switch {
 	case v == schemaVersion:
 		return nil
-	case v == 4:
-		if _, err := tx.Exec(`ALTER TABLE posts ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0 CHECK (favorite IN (0, 1))`); err != nil {
+	case v == 4 || v == 5:
+		if v == 4 {
+			if _, err := tx.Exec(`ALTER TABLE posts ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0 CHECK (favorite IN (0, 1))`); err != nil {
+				return err
+			}
+		}
+		if err := dropRetweets(tx); err != nil {
 			return err
 		}
 	case v == 0:
@@ -236,6 +249,55 @@ func (s *Store) upgradeSchema() error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// dropRetweets upgrades a v5 library to v6, which has no retweets: posts
+// link to each other instead, and the post linked to lists them as its
+// backlinks. A quote keeps what it said and links to the post it quoted; a
+// plain retweet said nothing, so it goes for good, its favorite moving to
+// the post it retweeted. Then posts lose repost_of.
+func dropRetweets(tx *sql.Tx) error {
+	var dev string
+	if err := tx.QueryRow(`SELECT value FROM sync_meta WHERE key = 'device_id'`).Scan(&dev); err != nil {
+		return fmt.Errorf("reading the device ID: %w", err)
+	}
+	now := nowMs()
+	hlc, err := nextHLC(tx, dev, now)
+	if err != nil {
+		return err
+	}
+	const plain = `purged_at IS NULL AND repost_of IS NOT NULL AND repost_of != '' AND body = ''
+		AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.post_id = posts.id AND a.deleted_at IS NULL)`
+	stamp := []any{now, hlc}
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`CREATE TEMP TABLE plain_retweets AS SELECT id, repost_of, favorite FROM posts WHERE ` + plain, nil},
+		// What answered or quoted a plain retweet answers or quotes its post.
+		{`UPDATE posts SET reply_to = (SELECT r.repost_of FROM plain_retweets r WHERE r.id = posts.reply_to), updated_at = ?, hlc = ?, sync_state = 1
+			WHERE reply_to IN (SELECT id FROM plain_retweets)`, stamp},
+		{`UPDATE posts SET repost_of = (SELECT r.repost_of FROM plain_retweets r WHERE r.id = posts.repost_of), updated_at = ?, hlc = ?, sync_state = 1
+			WHERE repost_of IN (SELECT id FROM plain_retweets)`, stamp},
+		{`UPDATE posts SET favorite = 1, updated_at = ?, hlc = ?, sync_state = 1
+			WHERE favorite = 0 AND id IN (SELECT repost_of FROM plain_retweets WHERE favorite = 1)`, stamp},
+		{`UPDATE post_tags SET deleted_at = ?1, updated_at = ?1, hlc = ?2, sync_state = 1
+			WHERE deleted_at IS NULL AND post_id IN (SELECT id FROM plain_retweets)`, stamp},
+		{`UPDATE posts SET body = '', favorite = 0, deleted_at = COALESCE(deleted_at, ?1), purged_at = ?1, updated_at = ?1, hlc = ?2, sync_state = 1
+			WHERE id IN (SELECT id FROM plain_retweets)`, stamp},
+		{`DROP TABLE plain_retweets`, nil},
+		// A quote links to what it quoted, unless that was deleted for good.
+		{`UPDATE posts SET body = CASE WHEN body = '' THEN 'tori://post/' || repost_of ELSE body || char(10) || char(10) || 'tori://post/' || repost_of END,
+			updated_at = ?, hlc = ?, sync_state = 1
+			WHERE purged_at IS NULL AND repost_of IS NOT NULL AND repost_of NOT IN ('', ?)`, []any{now, hlc, deletedRef}},
+		{`DROP INDEX IF EXISTS posts_repost_of`, nil},
+		{`ALTER TABLE posts DROP COLUMN repost_of`, nil},
+	} {
+		if _, err := tx.Exec(q.sql, q.args...); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // trashDays is how long the trash keeps a deleted post.
@@ -325,8 +387,8 @@ func (s *Store) Cleanup() error {
 }
 
 // purge removes for good the posts that cond, on posts, selects, tombstoning
-// them, their post_tags, attachments and files. Replies to and quotes of them
-// keep a mark that they had one.
+// them, their post_tags, attachments and files. Replies to them keep a mark
+// that they had one.
 func (s *Store) purge(cond string, args ...any) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -401,10 +463,8 @@ func (s *Store) purge(cond string, args ...any) error {
 		for _, id := range chunk {
 			refArgs = append(refArgs, id)
 		}
-		for _, col := range []string{"reply_to", "repost_of"} {
-			if _, err := tx.Exec(`UPDATE posts SET `+col+` = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE purged_at IS NULL AND `+col+` IN (`+in+`)`, refArgs...); err != nil {
-				return err
-			}
+		if _, err := tx.Exec(`UPDATE posts SET reply_to = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE purged_at IS NULL AND reply_to IN (`+in+`)`, refArgs...); err != nil {
+			return err
 		}
 	}
 

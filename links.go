@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -35,6 +36,40 @@ func postLinkID(raw string) (string, bool) {
 		return "", false
 	}
 	return id, true
+}
+
+// postLinkRe finds post links in a post's text, as the timeline makes them
+// clickable, and inlineCodeRe the `code` spans that keep one from being a link.
+var (
+	postLinkRe   = regexp.MustCompile(`tori://post/(p_[0-9a-zA-Z][0-9a-zA-Z_-]{0,60}[0-9a-zA-Z])`)
+	inlineCodeRe = regexp.MustCompile("`[^`\n]+`")
+)
+
+// mayLink is true of a body, as body, that might link to a post: a cheap
+// test before postLinks reads it.
+const mayLink = `body LIKE '%tori://post/%'`
+
+// postLinks lists the posts a post's text links to, each once, in the order
+// it first names them. Links in code, a ``` block or a `span`, are code.
+// src/markdown.tsx reads links the same way, to file backlinks under them.
+func postLinks(body string) []string {
+	var out []string
+	inCode := false
+	for _, line := range strings.Split(body, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			inCode = !inCode
+			continue
+		}
+		if inCode || !strings.Contains(line, "tori://post/") {
+			continue
+		}
+		for _, m := range postLinkRe.FindAllStringSubmatch(inlineCodeRe.ReplaceAllString(line, ""), -1) {
+			if !slices.Contains(out, m[1]) {
+				out = append(out, m[1])
+			}
+		}
+	}
+	return out
 }
 
 // mains are the main windows, oldest first. A window's page asks for the

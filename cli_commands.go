@@ -60,10 +60,11 @@ type cliPost struct {
 	Attachments []cliAttachment `json:"attachments"`
 	Tasks       []cliTask       `json:"tasks,omitempty"`
 	ReplyTo     string          `json:"replyTo,omitempty"`
-	RepostOf    string          `json:"repostOf,omitempty"`
 	Ref         *cliPost        `json:"ref,omitempty"`
 	Replies     int             `json:"replies"`
-	Quotes      int             `json:"quotes"`
+	Backlinks   int             `json:"backlinks"`
+	// LinksTo are the posts this one links to, tori://post/<id>.
+	LinksTo []string `json:"linksTo,omitempty"`
 }
 
 type cliFeedPage struct {
@@ -73,10 +74,12 @@ type cliFeedPage struct {
 }
 
 type cliThread struct {
-	Root       string    `json:"root"`
-	Posts      []cliPost `json:"posts"`
-	HasMore    bool      `json:"hasMore"`
-	NextCursor string    `json:"nextCursor,omitempty"`
+	Root  string    `json:"root"`
+	Posts []cliPost `json:"posts"`
+	// Backlinks are the posts listed only because they link to the thread.
+	Backlinks  []string `json:"backlinks,omitempty"`
+	HasMore    bool     `json:"hasMore"`
+	NextCursor string   `json:"nextCursor,omitempty"`
 }
 
 type cliTaskItem struct {
@@ -228,7 +231,7 @@ func cliRegistry() []*cliCmdDef {
 		},
 		{
 			Path:    []string{"post", "thread"},
-			Summary: "Fetch a post's full thread (root, replies, and quotes) in chronological order",
+			Summary: "Fetch a post's full thread (root, replies, and posts linking to it) in chronological order",
 			Args:    []cliArgDef{{Name: "id", Required: true, Description: "Any post ID in the thread"}},
 			Flags: []cliFlagDef{
 				{Name: "limit", Short: "n", Type: "int", Default: 200, Description: "Maximum posts to return (1-200)"},
@@ -240,7 +243,7 @@ func cliRegistry() []*cliCmdDef {
 		{
 			Path:    []string{"post", "create"},
 			Aliases: []string{"new", "add"},
-			Summary: "Create a post, reply, quote, or retweet",
+			Summary: "Create a post or reply",
 			Args:    []cliArgDef{{Name: "body", Required: false, Variadic: true, Description: "Post body text (or '-' for stdin)"}},
 			Flags: []cliFlagDef{
 				{Name: "body", Type: "string", Description: "Post body text"},
@@ -253,7 +256,6 @@ func cliRegistry() []*cliCmdDef {
 				{Name: "attach-text-file", Type: "string[]", Description: "Attach text from a file (repeatable)"},
 				{Name: "attach-id", Type: "string[]", Description: "Attach an existing unattached attachment ID (repeatable)"},
 				{Name: "reply-to", Type: "string", Description: "Reply to post ID or tori://post/<id>"},
-				{Name: "repost-of", Type: "string", Description: "Retweet or quote post ID or tori://post/<id>"},
 			},
 			Mutates: true,
 			Examples: []string{
@@ -327,7 +329,7 @@ func cliRegistry() []*cliCmdDef {
 		{
 			Path:     []string{"post", "delete"},
 			Aliases:  []string{"rm"},
-			Summary:  "Move a post (and its plain retweets) to the trash",
+			Summary:  "Move a post to the trash",
 			Args:     []cliArgDef{{Name: "id", Required: true, Description: "Post ID or tori://post/<id>"}},
 			Mutates:  true,
 			Examples: []string{"tori post delete p_01j..."},
@@ -968,9 +970,9 @@ func toCLIPost(p Post, metas map[string]postMeta, tagMap map[string]cliTagRef, f
 		Attachments: make([]cliAttachment, 0, len(p.Attachments)),
 		Tasks:       parseTasks(p.Body),
 		ReplyTo:     p.ReplyTo,
-		RepostOf:    p.RepostOf,
 		Replies:     p.Replies,
-		Quotes:      p.Quotes,
+		Backlinks:   p.Backlinks,
+		LinksTo:     postLinks(p.Body),
 	}
 	if m, ok := metas[p.ID]; ok {
 		if m.updatedAt > 0 {
@@ -1363,6 +1365,7 @@ func runPostThreadCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 	return cliThread{
 		Root:       page.Root,
 		Posts:      posts,
+		Backlinks:  page.Backlinks,
 		HasMore:    page.HasMore,
 		NextCursor: nextCursor,
 	}, nil
@@ -1380,21 +1383,12 @@ func runPostCreateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 		return nil, err
 	}
 
-	var replyTo, repostOf string
+	var replyTo string
 	if p.has("reply-to") {
 		replyTo, err = parsePostID(p.str("reply-to"))
 		if err != nil {
 			return nil, err
 		}
-	}
-	if p.has("repost-of") {
-		repostOf, err = parsePostID(p.str("repost-of"))
-		if err != nil {
-			return nil, err
-		}
-	}
-	if replyTo != "" && repostOf != "" {
-		return nil, usageErr("a post can specify --reply-to or --repost-of, not both")
 	}
 
 	attachFiles := p.list("attach")
@@ -1403,8 +1397,8 @@ func runPostCreateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 	attachIDs := p.list("attach-id")
 
 	trimmedBody := strings.TrimSpace(body)
-	if trimmedBody == "" && len(attachFiles) == 0 && len(attachTexts) == 0 && len(attachTextFiles) == 0 && len(attachIDs) == 0 && repostOf == "" {
-		return nil, usageErr("a post needs some text, an attachment, or --repost-of")
+	if trimmedBody == "" && len(attachFiles) == 0 && len(attachTexts) == 0 && len(attachTextFiles) == 0 && len(attachIDs) == 0 {
+		return nil, usageErr("a post needs some text or an attachment")
 	}
 	if len([]rune(trimmedBody)) > maxBody {
 		return nil, usageErr("posts are %d characters at most", maxBody)
@@ -1412,11 +1406,6 @@ func runPostCreateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 
 	if replyTo != "" {
 		if err := checkActiveTargetPost(ctx.store, replyTo); err != nil {
-			return nil, err
-		}
-	}
-	if repostOf != "" {
-		if err := checkActiveTargetPost(ctx.store, repostOf); err != nil {
 			return nil, err
 		}
 	}
@@ -1477,7 +1466,6 @@ func runPostCreateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 		Tags:        tagIDs,
 		Attachments: allAttIDs,
 		ReplyTo:     replyTo,
-		RepostOf:    repostOf,
 	})
 	if err != nil {
 		batch.rollback()

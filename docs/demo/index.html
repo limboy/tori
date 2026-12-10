@@ -48,7 +48,7 @@
   const img = (id, name) => ({ id, kind: "image", name, mime: "image/svg+xml", size: 48000, url: `/docs/demo/${name}` });
 
   let nid = 1;
-  const post = (createdAt, body, tagIds, attachments = [], replyTo = "", repostOf = "") => ({ id: "p_demo" + String(nid++).padStart(2, "0"), createdAt, body, favorite: false, tags: tagIds, attachments, replyTo, repostOf });
+  const post = (createdAt, body, tagIds, attachments = [], replyTo = "") => ({ id: "p_demo" + String(nid++).padStart(2, "0"), createdAt, body, favorite: false, tags: tagIds, attachments, replyTo });
   let posts = [
     post(at(4, 9, 12), "> The best way to have a good idea is to have lots of ideas.\n\nLinus Pauling. Copying this into every notebook I own.", ["reading", "ideas"]),
     post(at(4, 18, 40), "Seed order arrived: three kinds of strawberries, sugar snap peas, and far too many sunflowers.", ["garden"]),
@@ -69,17 +69,18 @@
   posts.unshift({ ...post(at(5, 22, 15), "Draft of a rant about seed catalogues. Nobody needs to read this.", ["garden"]), deleted: true });
 
   const live = () => posts.filter((p) => !p.deleted);
-  const plain = (p) => p.repostOf !== "" && p.repostOf !== "deleted" && !p.body && !p.attachments.length;
-  const own = ({ deleted, ...p }) => ({ ...p, replies: live().filter((x) => x.replyTo === p.id).length, quotes: live().filter((x) => x.repostOf === p.id && !plain(x)).length });
-  // A post as Posts.List returns it: with the post it replies to or retweets.
+  const linksTo = (p, id) => p.id !== id && p.body.includes("tori://post/" + id);
+  const own = ({ deleted, ...p }) => ({ ...p, replies: live().filter((x) => x.replyTo === p.id).length, backlinks: live().filter((x) => linksTo(x, p.id)).length });
+  // A post as Posts.List returns it: with the post it replies to, and those it links to.
   const shown = (p) => {
-    const r = live().find((x) => x.id === (p.repostOf || p.replyTo));
-    return { ...own(p), ref: r ? own(r) : undefined };
+    const r = live().find((x) => x.id === p.replyTo);
+    const links = [...p.body.matchAll(/tori:\/\/post\/(p_\w+)/g)].map((m) => live().find((x) => x.id === m[1] && x.id !== p.id)).filter(Boolean).map(own);
+    return { ...own(p), ref: r ? own(r) : undefined, links };
   };
   const target = (id) => {
     const t = live().find((x) => x.id === id);
     if (!t) throw new Error("that post was deleted");
-    return plain(t) ? t.repostOf : id;
+    return id;
   };
   const threadOf = (id) => {
     let root = id;
@@ -89,17 +90,14 @@
       grew = false;
       for (const p of posts) if (ids.has(p.replyTo) && !ids.has(p.id)) ids.add(p.id), (grew = true);
     }
-    // With the quotes of its posts, but not plain retweets or what replies to a quote.
-    for (const p of posts) if (ids.has(p.repostOf) && !plain(p)) ids.add(p.id);
     return ids;
   };
-  // The trash: deleted posts, but for plain retweets that went with theirs.
-  const trashed = () => posts.filter((p) => p.deleted && !(plain(p) && !live().some((x) => x.id === p.repostOf)));
+  // The trash: deleted posts.
+  const trashed = () => posts.filter((p) => p.deleted);
   const purge = (gone) => {
     posts = posts.filter((p) => !gone.includes(p));
     for (const p of posts) {
       if (p.replyTo !== "" && p.replyTo !== "deleted" && !posts.some((x) => x.id === p.replyTo)) p.replyTo = "deleted";
-      if (p.repostOf !== "" && p.repostOf !== "deleted" && !posts.some((x) => x.id === p.repostOf)) p.repostOf = "deleted";
     }
     emit("posts");
     return true;
@@ -191,7 +189,7 @@
       return out;
     },
     "Posts.Create": (i) => {
-      const p = post(Date.now(), i.body.trim(), i.tags, [], i.replyTo ? target(i.replyTo) : "", i.repostOf ? target(i.repostOf) : "");
+      const p = post(Date.now(), i.body.trim(), i.tags, [], i.replyTo ? target(i.replyTo) : "");
       posts.push(p);
       emit("posts");
       return shown(p);
@@ -203,8 +201,8 @@
       emit("posts");
       return shown(p);
     },
-    "Posts.Delete": (id) => { posts.filter((p) => p.id === id || (p.repostOf === id && plain(p))).forEach((p) => (p.deleted = true)); emit("posts"); },
-    "Posts.Restore": (id) => { posts.filter((p) => p.id === id || (p.repostOf === id && plain(p))).forEach((p) => (p.deleted = false)); emit("posts"); },
+    "Posts.Delete": (id) => { posts.filter((p) => p.id === id).forEach((p) => (p.deleted = true)); emit("posts"); },
+    "Posts.Restore": (id) => { posts.filter((p) => p.id === id).forEach((p) => (p.deleted = false)); emit("posts"); },
     "Posts.SetFavorite": (id, favorite) => {
       const p = live().find((p) => p.id === id);
       if (!p) throw new Error("not found");
@@ -220,7 +218,7 @@
       emit("posts");
       return shown(p);
     },
-    "Posts.DeleteForever": (id) => confirm("Delete this post forever?") && purge(posts.filter((p) => p.deleted && (p.id === id || (p.repostOf === id && plain(p))))),
+    "Posts.DeleteForever": (id) => confirm("Delete this post forever?") && purge(posts.filter((p) => p.deleted && p.id === id)),
     "Posts.EmptyTrash": () => trashed().length > 0 && confirm("Empty the trash?") && purge(posts.filter((p) => p.deleted)),
     "Links.Take": () => "",
     "Files.AddText": (text) => ({ id: "a" + nid++, kind: "text", name: "Pasted text", mime: "text/plain", size: text.length, text }),

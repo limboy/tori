@@ -135,6 +135,45 @@ function inlineOf(text: string, onOpenPost?: (id: string) => void): ComponentChi
   return out;
 }
 
+const POST_LINK = /tori:\/\/post\/(p_[0-9a-zA-Z][0-9a-zA-Z_-]{0,60}[0-9a-zA-Z])/g;
+
+/**
+ * The posts a post's text links to, each once, in the order it first names
+ * them. Links in code, a ``` block or a `span`, are code. It reads them as
+ * postLinks in links.go does, which counts a post's backlinks.
+ */
+export function postLinks(src: string) {
+  const out: string[] = [];
+  if (!src.includes("tori://post/")) return out;
+  let code = false;
+  for (const line of src.split("\n")) {
+    if (line.trim().startsWith("```")) {
+      code = !code;
+      continue;
+    }
+    if (code || !line.includes("tori://post/")) continue;
+    for (const m of line.replace(/`[^`\n]+`/g, "").matchAll(POST_LINK)) if (!out.includes(m[1]!)) out.push(m[1]!);
+  }
+  return out;
+}
+
+/**
+ * A post's text with the lines that are only a link to one of ids made
+ * blank, as those posts show as cards instead. Every other line keeps its
+ * place, so tasks keep their line numbers.
+ */
+function withoutLinkLines(src: string, ids: string[]) {
+  let code = false;
+  return src
+    .split("\n")
+    .map((line) => {
+      if (line.trim().startsWith("```")) code = !code;
+      const m = code ? null : /^tori:\/\/post\/(\S+)$/.exec(line.trim());
+      return m && ids.includes(m[1]!) ? "" : line;
+    })
+    .join("\n");
+}
+
 /** How many tasks a post's text has left to tick, as it shows them. */
 export function openTasks(src: string) {
   let n = 0;
@@ -145,19 +184,22 @@ export function openTasks(src: string) {
 /**
  * Post text. With onToggle, tasks can be ticked: it gets the line of the
  * body the task is on and whether it is now done. onOpenPost opens the post
- * a post link names.
+ * a post link names. A line that is only a link to one of cards is left
+ * out: that post shows as a card under the text.
  */
 export function Markdown({
   text,
   onToggle,
   onOpenPost,
+  cards,
 }: {
   text: string;
   onToggle?: (line: number, done: boolean) => void;
   onOpenPost?: (id: string) => void;
+  cards?: string[];
 }) {
   const inline = (s: string) => inlineOf(s, onOpenPost);
-  const blocks = parse(text);
+  const blocks = parse(cards?.length ? withoutLinkLines(text, cards) : text);
   if (!blocks.length) return null;
   return (
     <div class="md">

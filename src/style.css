@@ -150,9 +150,7 @@ button.time:hover { color: var(--ink-2); text-decoration: underline; }
 .replies-link { border: 0; background: none; padding: 0 4px; font-size: 12px; color: var(--link); }
 .replies-link:hover { text-decoration: underline; }
 
-/* Replies, retweets and quotes: the post they refer to. */
-.post-label { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; margin-bottom: -4px; padding: 0; border: 0; background: none; font-size: 12px; font-weight: 500; color: var(--faint); }
-.post-label:hover { color: var(--ink-2); }
+/* Replies: the post they answer. */
 .ref { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 9px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); text-align: left; }
 button.ref:hover { border-color: var(--faint); }
 .ref-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
