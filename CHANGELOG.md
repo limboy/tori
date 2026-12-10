@@ -3,6 +3,12 @@
 Each version's section is what Tori's update window shows when that version
 is out. Add one, under a `## <version>` heading, before tagging a release.
 
+## 0.2.0
+
+- Tags can be nested: write a tag like `#work/ideas` to file it under `work`.
+- Each post now has an actions menu for the things you can do with it.
+- Tags now appear after the time in a post's details line.
+
 ## 0.1.3
 
 - Right-clicking an empty part of the window no longer shows a menu with Reload. Text fields and selected text keep their usual menu, for spelling, Copy and Paste.
