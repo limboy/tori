@@ -3,6 +3,12 @@
 Each version's section is what Tori's update window shows when that version
 is out. Add one, under a `## <version>` heading, before tagging a release.
 
+## 0.3.2
+
+- A new Tasks view in the sidebar lists the open checklist tasks from all your posts.
+- Retweets are replaced by post links: link to another post, and the linked post shows a backlink to the posts that mention it.
+- Tighter spacing in a post's details line and action buttons.
+
 ## 0.3.1
 
 - When you type with an input method such as Chinese or Japanese, pressing Enter to confirm a word no longer sends the post. Press Enter again to post. Picking or naming a tag works the same way.
