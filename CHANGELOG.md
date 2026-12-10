@@ -3,6 +3,10 @@
 Each version's section is what Tori's update window shows when that version
 is out. Add one, under a `## <version>` heading, before tagging a release.
 
+## 0.1.3
+
+- Right-clicking an empty part of the window no longer shows a menu with Reload. Text fields and selected text keep their usual menu, for spelling, Copy and Paste.
+
 ## 0.1.2
 
 - Deleted posts now go to a Trash, where you can restore them.
