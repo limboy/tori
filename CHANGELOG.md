@@ -3,6 +3,10 @@
 Each version's section is what Tori's update window shows when that version
 is out. Add one, under a `## <version>` heading, before tagging a release.
 
+## 0.3.1
+
+- When you type with an input method such as Chinese or Japanese, pressing Enter to confirm a word no longer sends the post. Press Enter again to post. Picking or naming a tag works the same way.
+
 ## 0.3.0
 
 - Use a post's menu to add it to Favorites or remove it. Find your saved posts under Favorites in the sidebar.
