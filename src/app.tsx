@@ -763,10 +763,7 @@ export function App() {
                         </>
                       )}
                       <div class="meta">
-                        {p.tags.map((id) => {
-                          const t = byId.get(id);
-                          return t ? <TagPill key={id} tag={t} onClick={() => go(id)} /> : null;
-                        })}
+                        {/* The time leads the row so it sits in the same place on every post. */}
                         {trash ? (
                           // A deleted post's thread doesn't show it.
                           <span class="time" title={new Date(p.createdAt).toLocaleString()}>
@@ -791,6 +788,10 @@ export function App() {
                             </button>
                           )
                         ) : null}
+                        {p.tags.map((id) => {
+                          const t = byId.get(id);
+                          return t ? <TagPill key={id} tag={t} onClick={() => go(id)} /> : null;
+                        })}
                         {trash ? (
                           <span class="acts">
                             <button class="act" title="Put back in the timeline" onClick={() => restorePost(p)}>

@@ -126,11 +126,11 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; -
 .post.fresh { animation: fresh 0.9s ease-out; }
 @keyframes fresh { from { background: light-dark(#fff6d6, #3a3320); } }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 30px; }
-.time { padding: 0; border: 0; background: none; font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; margin-left: 2px; }
+.time { padding: 0; border: 0; background: none; font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
 button.time:hover { color: var(--ink-2); text-decoration: underline; }
 .stats { padding: 0 4px; font-size: 12px; color: var(--faint); }
-/* Set off from tag pills, but flush with the text when it leads the row. */
-.time:first-child { margin-left: 0; }
+/* Tag pills follow the time and reply count, set off from them a little. */
+.meta > :not(.tag-pill) + .tag-pill { margin-left: 4px; }
 .acts { margin-left: auto; display: flex; gap: 2px; opacity: 0; transition: opacity 0.12s; }
 .post:hover .acts, .post:focus-within .acts { opacity: 1; }
 @media (hover: none) { .acts { opacity: 1; } }
