@@ -404,7 +404,7 @@ func cliRegistry() []*cliCmdDef {
 		{
 			Path:    []string{"tag", "delete"},
 			Aliases: []string{"rm"},
-			Summary: "Delete a tag (keeps posts)",
+			Summary: "Delete a tag and any tags nested under it (keeps posts)",
 			Args:    []cliArgDef{{Name: "tag", Required: true, Description: "Tag name, #name, or ID"}},
 			Flags: []cliFlagDef{
 				{Name: "yes", Short: "y", Type: "bool", Description: "Confirm deletion"},
@@ -717,39 +717,39 @@ func parseTimeWindow(p *parsedArgs, now time.Time) (fromMs, toMs int64, err erro
 	return fromMs, toMs, nil
 }
 
-func resolveTag(store *Store, tags *[]Tag, selector string, createMissing bool) (Tag, bool, error) {
+func resolveTag(store *Store, tags *[]Tag, selector string, createMissing bool) (Tag, []string, error) {
 	sel := strings.TrimSpace(selector)
 	if sel == "" {
-		return Tag{}, false, usageErr("empty tag selector")
+		return Tag{}, nil, usageErr("empty tag selector")
 	}
 	for _, t := range *tags {
 		if t.ID == sel {
-			return t, false, nil
+			return t, nil, nil
 		}
 	}
 	norm := canonTagName(sel)
 	for _, t := range *tags {
-		if strings.EqualFold(t.Name, norm) {
-			return t, false, nil
+		if equalTagName(t.Name, norm) {
+			return t, nil, nil
 		}
 	}
 	if stripped, ok := strings.CutPrefix(norm, "#"); ok {
 		stripped = canonTagName(stripped)
 		if stripped != "" {
 			for _, t := range *tags {
-				if strings.EqualFold(t.Name, stripped) {
-					return t, false, nil
+				if equalTagName(t.Name, stripped) {
+					return t, nil, nil
 				}
 			}
 			norm = stripped
 		}
 	}
 	if !createMissing {
-		return Tag{}, false, notFoundErr("tag %q not found (run 'tori tag list' or pass --create-tags)", selector)
+		return Tag{}, nil, notFoundErr("tag %q not found (run 'tori tag list' or pass --create-tags)", selector)
 	}
-	created, err := (&Tags{store}).Create(TagInput{Name: norm})
+	created, createdIDs, err := (&Tags{store}).create(TagInput{Name: norm})
 	if err != nil {
-		return Tag{}, false, usageErr("%v", err)
+		return Tag{}, nil, usageErr("%v", err)
 	}
 	// Creating a nested tag may have made its parents too.
 	if all, err := (&Tags{store}).List(); err == nil {
@@ -757,7 +757,7 @@ func resolveTag(store *Store, tags *[]Tag, selector string, createMissing bool) 
 	} else {
 		*tags = append(*tags, created)
 	}
-	return created, true, nil
+	return created, createdIDs, nil
 }
 
 func rollbackTags(store *Store, ids []string) {
@@ -1419,14 +1419,12 @@ func runPostCreateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 	var createdTagIDs []string
 	seenTag := map[string]bool{}
 	for _, sel := range p.list("tag") {
-		t, createdTag, err := resolveTag(ctx.store, &allTags, sel, createTags)
+		t, newIDs, err := resolveTag(ctx.store, &allTags, sel, createTags)
 		if err != nil {
 			rollbackTags(ctx.store, createdTagIDs)
 			return nil, err
 		}
-		if createdTag {
-			createdTagIDs = append(createdTagIDs, t.ID)
-		}
+		createdTagIDs = append(createdTagIDs, newIDs...)
 		if !seenTag[t.ID] {
 			seenTag[t.ID] = true
 			tagIDs = append(tagIDs, t.ID)
@@ -1582,14 +1580,12 @@ func runPostUpdateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 	case p.has("tag"):
 		seen := map[string]bool{}
 		for _, sel := range p.list("tag") {
-			t, createdTag, err := resolveTag(ctx.store, &allTags, sel, createTags)
+			t, newIDs, err := resolveTag(ctx.store, &allTags, sel, createTags)
 			if err != nil {
 				rollbackTags(ctx.store, createdTagIDs)
 				return nil, err
 			}
-			if createdTag {
-				createdTagIDs = append(createdTagIDs, t.ID)
-			}
+			createdTagIDs = append(createdTagIDs, newIDs...)
 			if !seen[t.ID] {
 				seen[t.ID] = true
 				nextTags = append(nextTags, t.ID)
@@ -1612,14 +1608,12 @@ func runPostUpdateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 			}
 		}
 		for _, sel := range p.list("add-tag") {
-			t, createdTag, err := resolveTag(ctx.store, &allTags, sel, createTags)
+			t, newIDs, err := resolveTag(ctx.store, &allTags, sel, createTags)
 			if err != nil {
 				rollbackTags(ctx.store, createdTagIDs)
 				return nil, err
 			}
-			if createdTag {
-				createdTagIDs = append(createdTagIDs, t.ID)
-			}
+			createdTagIDs = append(createdTagIDs, newIDs...)
 			if !seen[t.ID] {
 				seen[t.ID] = true
 				nextTags = append(nextTags, t.ID)
@@ -2008,14 +2002,14 @@ func runTagCreateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 		return nil, usageErr("invalid color %q (expected #rrggbb)", p.str("color"))
 	}
 
-	cleanName := strings.Join(strings.Fields(name), " ")
+	cleanName := canonTagName(name)
 	tagsSvc := &Tags{ctx.store}
 	existingList, err := tagsSvc.List()
 	if err != nil {
 		return nil, err
 	}
 	for _, t := range existingList {
-		if strings.EqualFold(t.Name, cleanName) {
+		if equalTagName(t.Name, cleanName) {
 			if p.bool("if-not-exists") {
 				return t, nil
 			}
@@ -2108,13 +2102,26 @@ func runTagDeleteCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	nested := 0
+	for _, t := range allTags {
+		if isNestedTagName(t.Name, target.Name) {
+			nested++
+		}
+	}
 	if !p.bool("yes") {
+		if nested > 0 {
+			return nil, confirmErr("deleting tag %q and %d nested tag(s) requires --yes", target.Name, nested)
+		}
 		return nil, confirmErr("deleting tag %q requires --yes", target.Name)
 	}
 	if err := tagsSvc.Delete(target.ID); err != nil {
 		return nil, err
 	}
-	return map[string]any{"id": target.ID, "name": target.Name, "deleted": true}, nil
+	res := map[string]any{"id": target.ID, "name": target.Name, "deleted": true}
+	if nested > 0 {
+		res["nestedDeleted"] = nested
+	}
+	return res, nil
 }
 
 func runTagReorderCmd(ctx *cliCtx, p *parsedArgs) (any, error) {

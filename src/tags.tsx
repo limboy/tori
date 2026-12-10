@@ -29,23 +29,34 @@ export function Tile({ tag, size = 24, soft = false }: { tag: Pick<Tag, "icon" |
 // ---- Nesting ----
 // Tags nest by name: "Reading/Books" sits under "Reading".
 
+export const MAX_TAG_PART = 40;
+export const MAX_TAG_DEPTH = 5;
+export const MAX_TAG_LEN = MAX_TAG_DEPTH * MAX_TAG_PART + (MAX_TAG_DEPTH - 1);
+
+const foldASCII = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+const canonTagName = (q: string) =>
+  q
+    .split("/")
+    .map((p) => p.trim().replace(/\s+/g, " "))
+    .join("/");
+
 /** The last part of a nested tag's name: "Books" of "Reading/Books". */
 export const leafName = (name: string) => name.slice(name.lastIndexOf("/") + 1);
 
 /** Whether the tag named name is nested, at any depth, under the one named parent. */
-export const isNestedUnder = (name: string, parent: string) => name.toLowerCase().startsWith(parent.toLowerCase() + "/");
+export const isNestedUnder = (name: string, parent: string) => foldASCII(name).startsWith(foldASCII(parent) + "/");
 
 export type TagNode = { tag: Tag; depth: number; children: TagNode[] };
 
 /** The tags as a tree, each level in the user's order. A tag whose parent
  * is missing (renamed elsewhere mid-sync, say) sits at the top level. */
 export function tagTree(tags: Tag[]): TagNode[] {
-  const byName = new Map(tags.map((t) => [t.name.toLowerCase(), t.id]));
+  const byName = new Map(tags.map((t) => [foldASCII(t.name), t.id]));
   const nodes = new Map(tags.map((t) => [t.id, { tag: t, depth: 0, children: [] } as TagNode]));
   const roots: TagNode[] = [];
   for (const t of tags) {
     const i = t.name.lastIndexOf("/");
-    const parent = i > 0 ? nodes.get(byName.get(t.name.slice(0, i).toLowerCase()) ?? "") : undefined;
+    const parent = i > 0 ? nodes.get(byName.get(foldASCII(t.name.slice(0, i))) ?? "") : undefined;
     (parent ?? { children: roots }).children.push(nodes.get(t.id)!);
   }
   const deepen = (list: TagNode[], depth: number) =>
@@ -108,7 +119,7 @@ export function TagPill({ tag, onClick }: { tag: Tag; onClick: () => void }) {
 
 /** Tags matching q, best matches first, then by how often they are used. */
 export function matchTags(tags: Tag[], q: string): Tag[] {
-  const s = q.trim().toLowerCase();
+  const s = canonTagName(q).toLowerCase();
   // Keep the user's own order, so rows never move while a menu is open.
   if (!s) return tags;
   const starts = (t: Tag) => Number(t.name.toLowerCase().startsWith(s) || leafName(t.name).toLowerCase().startsWith(s));
@@ -116,12 +127,10 @@ export function matchTags(tags: Tag[], q: string): Tag[] {
 }
 
 export function canCreate(tags: Tag[], q: string) {
-  const s = q
-    .split("/")
-    .map((p) => p.trim().replace(/\s+/g, " "))
-    .join("/")
-    .toLowerCase();
-  return !!s && !tags.some((t) => t.name.toLowerCase() === s);
+  const parts = q.split("/").map((p) => p.trim().replace(/\s+/g, " "));
+  if (parts.length > MAX_TAG_DEPTH || parts.some((p) => !p || [...p].length > MAX_TAG_PART)) return false;
+  const s = foldASCII(parts.join("/"));
+  return !tags.some((t) => foldASCII(t.name) === s);
 }
 
 /** The options of a tag picker. The last index is "Create" when offered. */
@@ -130,6 +139,7 @@ export function TagOptions(props: {
   selected: string[];
   hi: number;
   create?: string;
+  empty?: string;
   onPick: (id: string) => void;
   onCreate: (name: string) => void;
   onHover?: (i: number) => void;
@@ -161,10 +171,10 @@ export function TagOptions(props: {
           onClick={() => props.onCreate(create)}
         >
           <span class="plus">+</span>
-          <span class="name">Create “{create.trim()}”</span>
+          <span class="name">Create “{canonTagName(create)}”</span>
         </button>
       ) : null}
-      {!items.length && !create ? <div class="pop-hint">No tags yet. Type a name to create one.</div> : null}
+      {!items.length && !create ? <div class="pop-hint">{props.empty ?? "No tags yet. Type a name to create one."}</div> : null}
     </div>
   );
 }
@@ -186,6 +196,16 @@ export function TagMenu(props: {
   const items = matchTags(props.tags, q);
   const create = canCreate(props.tags, q) ? q : undefined;
   const total = items.length + (create ? 1 : 0);
+  const empty = (() => {
+    if (!q.trim()) return undefined;
+    const parts = q.split("/").map((p) => p.trim().replace(/\s+/g, " "));
+    const prefix =
+      parts.length >= 2 &&
+      parts.length <= MAX_TAG_DEPTH &&
+      parts[parts.length - 1] === "" &&
+      parts.slice(0, -1).every((p) => p !== "" && [...p].length <= MAX_TAG_PART);
+    return prefix ? "Type a name after / to nest a tag." : "Not a valid tag name.";
+  })();
 
   useEffect(() => {
     const away = (e: MouseEvent) => {
@@ -241,7 +261,7 @@ export function TagMenu(props: {
           }
         }}
       />
-      <TagOptions items={items} selected={props.selected} hi={hi} create={create} onPick={props.onToggle} onCreate={props.onCreate} onHover={setHi} />
+      <TagOptions items={items} selected={props.selected} hi={hi} create={create} empty={empty} onPick={props.onToggle} onCreate={props.onCreate} onHover={setHi} />
     </div>
   );
 }
@@ -297,7 +317,7 @@ export function TagEditor(props: {
             type="text"
             autoFocus
             value={name}
-            maxLength={200}
+            maxLength={MAX_TAG_LEN}
             onInput={(e) => {
               setName(e.currentTarget.value);
               setErr("");
@@ -394,7 +414,7 @@ export function TagContextMenu(props: {
       <button class="menu-item" role="menuitem" onClick={act(props.onEdit)}>
         Edit tag…
       </button>
-      <button class="menu-item" role="menuitem" onClick={act(props.onNew)}>
+      <button class="menu-item" role="menuitem" disabled={tag.name.split("/").length >= MAX_TAG_DEPTH} onClick={act(props.onNew)}>
         New nested tag…
       </button>
       <div class="menu-sep" role="separator" />

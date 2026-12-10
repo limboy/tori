@@ -919,32 +919,40 @@ export function App() {
               // A reply or quote from a thread stays in it, on the part it went to.
               if (thread && (p.replyTo || (p.repostOf && !isPlain(p)))) return setPart(p.repostOf ? "quotes" : "replies");
               if (thread) setView(back);
-              else if (view !== "all" && view !== "untagged" && !p.tags.includes(view)) setView("all");
+              else if (
+                view !== "all" &&
+                view !== "untagged" &&
+                !p.tags.some((id) => id === view || (viewTag && isNestedUnder(byId.get(id)?.name ?? "", viewTag.name)))
+              )
+                setView("all");
               else if (view === "untagged" && p.tags.length) setView("all");
             }}
           />
         </div>
       </main>
 
-      {menu && byId.has(menu.tag.id) ? (
-        <TagContextMenu
-          tag={byId.get(menu.tag.id)!}
-          x={menu.x}
-          y={menu.y}
-          canMoveUp={(siblingsOf(tagTree(tags), menu.tag.id)?.index ?? 0) > 0}
-          canMoveDown={(() => {
-            const at = siblingsOf(tagTree(tags), menu.tag.id);
-            return !!at && at.index < at.ids.length - 1;
-          })()}
-          nested={nestedCount(menu.tag)}
-          onShow={() => go(menu.tag.id)}
-          onEdit={() => setEditor({ tag: menu.tag })}
-          onNew={() => setEditor({ parent: byId.get(menu.tag.id) })}
-          onMove={(by) => moveTag(menu.tag, by)}
-          onDelete={() => deleteTag(menu.tag)}
-          onClose={closeMenu}
-        />
-      ) : null}
+      {menu && byId.has(menu.tag.id)
+        ? (() => {
+            const mt = byId.get(menu.tag.id)!;
+            const at = siblingsOf(tagTree(tags), mt.id);
+            return (
+              <TagContextMenu
+                tag={mt}
+                x={menu.x}
+                y={menu.y}
+                canMoveUp={(at?.index ?? 0) > 0}
+                canMoveDown={!!at && at.index < at.ids.length - 1}
+                nested={nestedCount(mt)}
+                onShow={() => go(mt.id)}
+                onEdit={() => setEditor({ tag: mt })}
+                onNew={() => setEditor({ parent: mt })}
+                onMove={(by) => moveTag(mt, by)}
+                onDelete={() => deleteTag(mt)}
+                onClose={closeMenu}
+              />
+            );
+          })()
+        : null}
 
       {editor ? (
         <TagEditor

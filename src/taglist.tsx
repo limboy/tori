@@ -81,18 +81,24 @@ export function TagList(props: {
     });
 
   // Opening a tag hidden in a collapsed parent, from a post's pill say, shows it.
+  const revealed = useRef("");
   useEffect(() => {
     const t = props.tags.find((x) => x.id === props.view);
-    if (!t) return;
-    const hiders = props.tags.filter((x) => collapsed.has(x.id) && isNestedUnder(t.name, x.name));
-    if (hiders.length) {
-      setCollapsed((c) => {
-        const next = new Set(c);
-        hiders.forEach((x) => next.delete(x.id));
-        localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next]));
-        return next;
-      });
+    if (!t) {
+      revealed.current = "";
+      return;
     }
+    const key = `${props.view}\0${t.name}`;
+    if (revealed.current === key) return;
+    revealed.current = key;
+    setCollapsed((c) => {
+      const hiders = props.tags.filter((x) => c.has(x.id) && isNestedUnder(t.name, x.name));
+      if (!hiders.length) return c;
+      const next = new Set(c);
+      hiders.forEach((x) => next.delete(x.id));
+      localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next]));
+      return next;
+    });
   }, [props.view, props.tags]);
 
   const [drag, setDrag] = useState<Drag | null>(null);

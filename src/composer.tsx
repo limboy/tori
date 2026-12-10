@@ -164,7 +164,7 @@ export function Composer(props: {
 
   const detect = (el: HTMLTextAreaElement) => {
     const before = el.value.slice(0, el.selectionStart);
-    const m = /(^|\s)#([^\s#]{0,200})$/.exec(before);
+    const m = /(^|\s)#([^\s#]{0,204})$/.exec(before);
     if (m) {
       const start = before.length - m[2]!.length - 1;
       setHash((h) => ({ start, q: m[2]!, hi: h && h.start === start ? Math.min(h.hi, 50) : 0 }));

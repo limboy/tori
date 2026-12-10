@@ -202,6 +202,30 @@ func canonTagName(name string) string {
 	return strings.Join(parts, "/")
 }
 
+// foldASCII lowercases only ASCII letters, matching SQLite's COLLATE NOCASE.
+func foldASCII(s string) string {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 'A' && s[i] <= 'Z' {
+			b := []byte(s)
+			for ; i < len(b); i++ {
+				if b[i] >= 'A' && b[i] <= 'Z' {
+					b[i] += 'a' - 'A'
+				}
+			}
+			return string(b)
+		}
+	}
+	return s
+}
+
+func equalTagName(a, b string) bool {
+	return foldASCII(a) == foldASCII(b)
+}
+
+func isNestedTagName(name, parent string) bool {
+	return strings.HasPrefix(foldASCII(name), foldASCII(parent)+"/")
+}
+
 // maxTagDepth is how deep tags nest: "A/B/C/D/E" at most.
 const maxTagDepth = 5
 
@@ -255,10 +279,11 @@ func nextTagPos(tx *sql.Tx) (string, error) {
 
 // ensureParents makes the tags a nested name sits under, those that don't
 // exist yet, with the given icon and colour, at the end of the list. It
-// returns the name spelled as its existing parents are.
-func ensureParents(tx *sql.Tx, name, icon, color string, now int64, hlc string) (string, error) {
+// returns the name spelled as its existing parents are, and the IDs created.
+func ensureParents(tx *sql.Tx, name, icon, color string, now int64, hlc string) (string, []string, error) {
 	parts := strings.Split(name, "/")
 	prefix := ""
+	var created []string
 	for _, part := range parts[:len(parts)-1] {
 		want := part
 		if prefix != "" {
@@ -269,65 +294,73 @@ func ensureParents(tx *sql.Tx, name, icon, color string, now int64, hlc string) 
 		if errors.Is(err, sql.ErrNoRows) {
 			pos, err := nextTagPos(tx)
 			if err != nil {
-				return "", err
+				return "", nil, err
 			}
+			id := newIDAt("t", now)
 			if _, err := tx.Exec(`INSERT INTO tags (id, name, icon, color, position, created_at, updated_at, hlc, sync_state)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`, newIDAt("t", now), want, icon, color, pos, now, now, hlc); err != nil {
-				return "", err
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`, id, want, icon, color, pos, now, now, hlc); err != nil {
+				return "", nil, err
 			}
+			created = append(created, id)
 			have = want
 		} else if err != nil {
-			return "", err
+			return "", nil, err
 		}
 		prefix = have
 	}
 	if prefix == "" {
-		return name, nil
+		return name, created, nil
 	}
-	return prefix + "/" + parts[len(parts)-1], nil
+	return prefix + "/" + parts[len(parts)-1], created, nil
 }
 
 // Create adds a tag at the end of the list, and the tags it nests under
 // that don't exist yet.
 func (t *Tags) Create(in TagInput) (Tag, error) {
+	g, _, err := t.create(in)
+	return g, err
+}
+
+func (t *Tags) create(in TagInput) (Tag, []string, error) {
 	defer t.s.read()()
 	in, err := cleanTag(in)
 	if err != nil {
-		return Tag{}, err
+		return Tag{}, nil, err
 	}
 	tx, err := t.s.db.Begin()
 	if err != nil {
-		return Tag{}, err
+		return Tag{}, nil, err
 	}
 	defer tx.Rollback()
 
 	now := nowMs()
 	hlc, err := nextHLC(tx, t.s.deviceID, now)
 	if err != nil {
-		return Tag{}, err
+		return Tag{}, nil, err
 	}
-	if in.Name, err = ensureParents(tx, in.Name, in.Icon, in.Color, now, hlc); err != nil {
-		return Tag{}, err
+	var parentIDs []string
+	if in.Name, parentIDs, err = ensureParents(tx, in.Name, in.Icon, in.Color, now, hlc); err != nil {
+		return Tag{}, nil, err
 	}
 	pos, err := nextTagPos(tx)
 	if err != nil {
-		return Tag{}, err
+		return Tag{}, nil, err
 	}
 	g := Tag{ID: newIDAt("t", now), Name: in.Name, Icon: in.Icon, Color: in.Color}
 	_, err = tx.Exec(`INSERT INTO tags (id, name, icon, color, position, created_at, updated_at, hlc, sync_state)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`,
 		g.ID, g.Name, g.Icon, g.Color, pos, now, now, hlc)
 	if isDuplicate(err) {
-		return Tag{}, fmt.Errorf("there is already a tag named %q", in.Name)
+		return Tag{}, nil, fmt.Errorf("there is already a tag named %q", in.Name)
 	}
 	if err != nil {
-		return Tag{}, err
+		return Tag{}, nil, err
 	}
 	if err := tx.Commit(); err != nil {
-		return Tag{}, err
+		return Tag{}, nil, err
 	}
 	Changed.Broadcast(Change{What: "tags"})
-	return g, nil
+	return g, append(parentIDs, g.ID), nil
 }
 
 // Update renames a tag or changes its icon or colour. Posts refer to tags
@@ -354,7 +387,7 @@ func (t *Tags) Update(id string, in TagInput) error {
 	if err != nil {
 		return err
 	}
-	if strings.HasPrefix(strings.ToLower(in.Name), strings.ToLower(old)+"/") {
+	if isNestedTagName(in.Name, old) {
 		return errors.New("a tag can't go inside itself")
 	}
 	now := nowMs()
@@ -362,7 +395,7 @@ func (t *Tags) Update(id string, in TagInput) error {
 	if err != nil {
 		return err
 	}
-	if in.Name, err = ensureParents(tx, in.Name, in.Icon, in.Color, now, hlc); err != nil {
+	if in.Name, _, err = ensureParents(tx, in.Name, in.Icon, in.Color, now, hlc); err != nil {
 		return err
 	}
 	// The tags nested under it, to rename with it.
@@ -383,6 +416,11 @@ func (t *Tags) Update(id string, in TagInput) error {
 		rows.Close()
 		if err := rows.Err(); err != nil {
 			return err
+		}
+		for _, n := range nested {
+			if strings.Count(in.Name+n.pos[len(old):], "/")+1 > maxTagDepth {
+				return fmt.Errorf("tags nest %d deep at most", maxTagDepth)
+			}
 		}
 	}
 	if _, err := tx.Exec(`UPDATE tags SET name = ?, icon = ?, color = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ?`,

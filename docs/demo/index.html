@@ -105,21 +105,61 @@
     return true;
   };
   // Tags nest by name: a tag's view and count take in the tags under it.
-  const under = (name, parent) => name.toLowerCase().startsWith(parent.toLowerCase() + "/");
+  const fold = (s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+  const under = (name, parent) => fold(name).startsWith(fold(parent) + "/");
+  const cleanName = (raw) => {
+    const parts = raw.split("/").map((x) => x.trim().replace(/\s+/g, " "));
+    if (parts.some((p) => !p)) throw new Error(parts.length === 1 ? "give the tag a name" : "a nested tag needs a name between each /");
+    if (parts.some((p) => [...p].length > 40)) throw new Error(parts.length === 1 ? "tag names are 40 characters at most" : "each part of a nested tag is 40 characters at most");
+    if (parts.length > 5) throw new Error("tags nest 5 deep at most");
+    return parts.join("/");
+  };
+  const ensureParents = (name, icon, color) => {
+    const parts = name.split("/");
+    let prefix = "";
+    for (const part of parts.slice(0, -1)) {
+      const want = prefix ? prefix + "/" + part : part;
+      const existing = tags.find((t) => fold(t.name) === fold(want));
+      if (existing) prefix = existing.name;
+      else {
+        tags.push({ id: "t" + nid++, name: want, icon, color });
+        prefix = want;
+      }
+    }
+    return prefix ? prefix + "/" + parts[parts.length - 1] : name;
+  };
   const subtree = (id) => { const t = tags.find((x) => x.id === id); return new Set(t ? tags.filter((x) => x === t || under(x.name, t.name)).map((x) => x.id) : [id]); };
   const tagged = (p, id) => { const ids = subtree(id); return p.tags.some((x) => ids.has(x)); };
   const emit = (what) => (listeners["tori:changed"] || []).forEach((f) => f({ what }));
   const api = {
     "Tags.List": () => tags.map((t) => ({ ...t, count: live().filter((p) => tagged(p, t.id)).length })),
     "Tags.Create": (i) => {
-      const parts = i.name.split("/").map((x) => x.trim());
-      for (let n = 1; n < parts.length; n++) {
-        const name = parts.slice(0, n).join("/");
-        if (!tags.some((t) => t.name.toLowerCase() === name.toLowerCase())) tags.push({ id: "t" + nid++, name, icon: i.icon || "🏷️", color: i.color || "#55555c" });
-      }
-      const t = { id: "t" + nid++, name: parts.join("/"), icon: i.icon || "🏷️", color: i.color || "#55555c" }; tags.push(t); emit("tags"); return { ...t, count: 0 };
+      const raw = cleanName(i.name);
+      const icon = (i.icon || "").trim() || "🏷️";
+      const color = /^#[0-9a-fA-F]{6}$/.test(i.color || "") ? i.color : "#55555c";
+      if (tags.some((t) => fold(t.name) === fold(raw))) throw new Error(`there is already a tag named "${raw}"`);
+      const name = ensureParents(raw, icon, color);
+      const t = { id: "t" + nid++, name, icon, color }; tags.push(t); emit("tags"); return { ...t, count: 0 };
     },
-    "Tags.Update": (id, i) => { const t = tags.find((x) => x.id === id); const old = t.name; tags.forEach((x) => under(x.name, old) && (x.name = i.name + x.name.slice(old.length))); Object.assign(t, i); emit("tags"); },
+    "Tags.Update": (id, i) => {
+      const t = tags.find((x) => x.id === id);
+      if (!t) throw new Error("not found");
+      const raw = cleanName(i.name);
+      const icon = (i.icon || "").trim() || "🏷️";
+      const color = /^#[0-9a-fA-F]{6}$/.test(i.color || "") ? i.color : "#55555c";
+      const old = t.name;
+      if (under(raw, old)) throw new Error("a tag can't go inside itself");
+      const nested = raw !== old ? tags.filter((x) => x.id !== id && under(x.name, old)) : [];
+      if (nested.some((x) => (raw + x.name.slice(old.length)).split("/").length > 5)) throw new Error("tags nest 5 deep at most");
+      const conflicts = [raw, ...nested.map((x) => raw + x.name.slice(old.length))];
+      for (const c of conflicts) {
+        if (tags.some((x) => x.id !== id && !nested.includes(x) && fold(x.name) === fold(c))) throw new Error(`there is already a tag named "${c}"`);
+      }
+      const name = ensureParents(raw, icon, color);
+      nested.forEach((x) => (x.name = name + x.name.slice(old.length)));
+      Object.assign(t, { name, icon, color });
+      emit("tags");
+    },
     "Tags.Delete": (id) => { const ids = subtree(id); tags.splice(0, tags.length, ...tags.filter((t) => !ids.has(t.id))); posts.forEach((p) => (p.tags = p.tags.filter((x) => !ids.has(x)))); emit("tags"); },
     "Tags.Reorder": (ids) => { tags.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)); emit("tags"); },
     "Posts.Counts": () => ({ all: live().length, untagged: live().filter((p) => !p.tags.length).length, trash: trashed().length }),

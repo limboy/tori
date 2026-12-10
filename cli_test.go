@@ -877,3 +877,65 @@ func TestCLIToriFormatPrecedence(t *testing.T) {
 		t.Fatalf("--help with bad TORI_FORMAT failed: code=%d out=%q err=%q", code, out, errOut)
 	}
 }
+
+func TestCLINestedTags(t *testing.T) {
+	lib := newTestLib(t)
+
+	// Canonicalization and --if-not-exists for slash-spaced nested names.
+	created := mustCLIJSON[Tag](t, lib, "", "tag", "create", "Reading / Books")
+	if created.Name != "Reading/Books" {
+		t.Fatalf("created name = %q, want Reading/Books", created.Name)
+	}
+	same := mustCLIJSON[Tag](t, lib, "", "tag", "create", "Reading / Books", "--if-not-exists")
+	if same.ID != created.ID {
+		t.Fatalf("--if-not-exists returned %+v, want %+v", same, created)
+	}
+
+	// task list --tag includes tasks from nested tags.
+	post := mustCLIJSON[cliPost](t, lib, "", "post", "create", "- [ ] Read chapter 1", "--tag", "Reading / Books")
+	tasks := mustCLIJSON[cliTaskList](t, lib, "", "task", "list", "--tag", "Reading")
+	if len(tasks.Tasks) != 1 || tasks.Tasks[0].PostID != post.ID || tasks.Tasks[0].Text != "Read chapter 1" {
+		t.Fatalf("task list --tag Reading = %+v", tasks.Tasks)
+	}
+
+	// Failed post create / update rolls back both leaf and auto-created parent tags.
+	code, _, _ := runCLIWith(t, lib, "", "post", "create", "x", "--create-tags", "--tag", "GhostParent/Child", "--tag", "bad//tag")
+	if code != exitUsage {
+		t.Fatalf("expected exit 2, got %d", code)
+	}
+	existing := mustCLIJSON[cliPost](t, lib, "", "post", "create", "base")
+	missingFile := filepath.Join(t.TempDir(), "missing.png")
+	code, _, _ = runCLIWith(t, lib, "", "post", "update", existing.ID, "--create-tags", "--add-tag", "GhostParent2/Child", "--add-attach", missingFile)
+	if code != exitNotFound {
+		t.Fatalf("expected exit 3, got %d", code)
+	}
+
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(lib, "tori.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var ghostCount int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM tags WHERE name IN ('GhostParent', 'GhostParent/Child', 'GhostParent2', 'GhostParent2/Child')`).Scan(&ghostCount); err != nil {
+		t.Fatal(err)
+	}
+	if ghostCount != 0 {
+		t.Fatalf("leaked %d nested tag row(s) after failed command", ghostCount)
+	}
+
+	// tag delete warns about nested tags and deletes them alongside the target.
+	code, _, errOut := runCLIWith(t, lib, "", "tag", "delete", "Reading")
+	if code != exitUsage || !strings.Contains(errOut, `"confirmation_required"`) || !strings.Contains(errOut, "1 nested tag") {
+		t.Fatalf("tag delete without --yes got exit %d stderr=%s", code, errOut)
+	}
+	delRes := mustCLIJSON[map[string]any](t, lib, "", "tag", "delete", "Reading", "--yes")
+	if delRes["deleted"] != true || delRes["nestedDeleted"] != float64(1) {
+		t.Fatalf("tag delete res = %+v", delRes)
+	}
+	after := mustCLIJSON[[]Tag](t, lib, "", "tag", "list")
+	for _, tg := range after {
+		if tg.Name == "Reading" || tg.Name == "Reading/Books" {
+			t.Fatalf("tag %q survived delete", tg.Name)
+		}
+	}
+}
