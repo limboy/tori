@@ -169,7 +169,10 @@ export interface SettingsInfo {
 
 /**
  * Tag is a first-class tag: a name, an icon and a colour, with the number of
- * posts that carry it.
+ * posts that carry it or a tag nested under it.
+ *
+ * Tags nest by name: "Reading/Books" sits under "Reading". A nested tag's
+ * parents always exist, made as needed when it is created or renamed.
  */
 export interface Tag {
   id: string;
@@ -239,9 +242,15 @@ export const Posts = {
 
 /** Tags manages the tag list. */
 export const Tags = {
-  /** Create adds a tag at the end of the list. */
+  /**
+   * Create adds a tag at the end of the list, and the tags it nests under
+   * that don't exist yet.
+   */
   create: bind<[TagInput], Tag>("Tags.Create", (in_: TagInput) => [in_]),
-  /** Delete removes a tag from the list and from its posts. The posts stay. */
+  /**
+   * Delete removes a tag, and the tags nested under it, from the list and
+   * from their posts. The posts stay.
+   */
   delete: bind<[string], void>("Tags.Delete", (id: string) => [id]),
   /** List returns every tag, in the user's order, with its post count. */
   list: bind<[], Tag[]>("Tags.List", () => []),
@@ -249,7 +258,9 @@ export const Tags = {
   reorder: bind<[string[]], void>("Tags.Reorder", (ids: string[]) => [ids]),
   /**
    * Update renames a tag or changes its icon or colour. Posts refer to tags
-   * by ID, so every post shows the change at once.
+   * by ID, so every post shows the change at once. A renamed tag takes the
+   * tags nested under it along, and may move under another: "Books" renamed
+   * "Reading/Books" goes under Reading, made if need be.
    */
   update: bind<[string, TagInput], void>("Tags.Update", (id: string, in_: TagInput) => [id, in_]),
 } as const;

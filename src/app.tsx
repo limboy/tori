@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { isCallError } from "mygo-runtime";
 import { Files, Links, Posts, Tags, events, type Counts, type DayCount, type Post, type Tag, type TagInput } from "./mygo";
 import { Markdown } from "./markdown";
-import { COLORS, TagContextMenu, TagEditor, TagPill, Tile } from "./tags";
+import { COLORS, TagContextMenu, TagEditor, TagPill, Tile, isNestedUnder, siblingsOf, tagTree, treeOrder } from "./tags";
 import { Composer, Glyph, REPLY_ICON, RETWEET_ICON, isVideo, sizeLabel, snippet, type Context } from "./composer";
 import { Video } from "./video";
 import { Menu } from "./menu";
@@ -34,7 +34,7 @@ const clock = (ms: number) => {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
-type Editor = { tag?: Tag } | null;
+type Editor = { tag?: Tag; parent?: Tag } | null;
 
 /** A retweet with nothing of its own: it shows the post it retweets. */
 const isPlain = (p: Post) => !!p.repostOf && !p.body && !p.attachments.length;
@@ -278,7 +278,7 @@ export function App() {
       } else if (/^[0-9]$/.test(e.key)) {
         e.preventDefault();
         const n = Number(e.key);
-        go(n === 0 ? "all" : (tags[n - 1]?.id ?? view));
+        go(n === 0 ? "all" : (tagTree(tags)[n - 1]?.tag.id ?? view));
       }
     };
     window.addEventListener("keydown", onKey);
@@ -319,9 +319,12 @@ export function App() {
     requestAnimationFrame(() => draftRef.current?.focus());
   };
 
+  // A nested tag may come with new parents, and a renamed one moves the
+  // tags under it: the list is loaded again after either.
   const createTag = async (name: string) => {
     const t = await Tags.create({ name, icon: "🏷️", color: COLORS[tags.length % COLORS.length]! });
     setTags((ts) => [...ts, t]);
+    loadTags();
     return t;
   };
 
@@ -332,8 +335,12 @@ export function App() {
       setTags((ts) => [...ts, t]);
       go(t.id);
     }
+    loadTags();
     setEditor(null);
   };
+
+  /** How many tags are nested under t. */
+  const nestedCount = (t: Tag) => tags.filter((x) => isNestedUnder(x.name, t.name)).length;
 
   const deleteTag = async (t: Tag) => {
     try {
@@ -342,16 +349,22 @@ export function App() {
       return showToast(message(e));
     }
     setEditor(null);
-    if (view === t.id) setView("all");
+    const shown = byId.get(view);
+    if (view === t.id || (shown && isNestedUnder(shown.name, t.name))) setView("all");
     showToast(`Deleted ${t.name}`);
   };
 
+  // Up or down among its siblings, taking the tags nested under it along.
   const moveTag = (t: Tag, by: -1 | 1) => {
-    const ids = tags.map((x) => x.id);
-    const i = ids.indexOf(t.id);
+    const tree = tagTree(tags);
+    const at = siblingsOf(tree, t.id);
+    if (!at) return;
+    const sib = [...at.ids];
+    const i = at.index;
     const j = i + by;
-    if (i < 0 || j < 0 || j >= ids.length) return;
-    [ids[i], ids[j]] = [ids[j]!, ids[i]!];
+    if (j < 0 || j >= sib.length) return;
+    [sib[i], sib[j]] = [sib[j]!, sib[i]!];
+    const ids = treeOrder(tree, at.parent, sib);
     setTags(ids.map((id) => byId.get(id)!));
     Tags.reorder(ids).catch((e) => showToast(message(e)));
   };
@@ -918,10 +931,15 @@ export function App() {
           tag={byId.get(menu.tag.id)!}
           x={menu.x}
           y={menu.y}
-          canMoveUp={tags[0]?.id !== menu.tag.id}
-          canMoveDown={tags[tags.length - 1]?.id !== menu.tag.id}
+          canMoveUp={(siblingsOf(tagTree(tags), menu.tag.id)?.index ?? 0) > 0}
+          canMoveDown={(() => {
+            const at = siblingsOf(tagTree(tags), menu.tag.id);
+            return !!at && at.index < at.ids.length - 1;
+          })()}
+          nested={nestedCount(menu.tag)}
           onShow={() => go(menu.tag.id)}
           onEdit={() => setEditor({ tag: menu.tag })}
+          onNew={() => setEditor({ parent: byId.get(menu.tag.id) })}
           onMove={(by) => moveTag(menu.tag, by)}
           onDelete={() => deleteTag(menu.tag)}
           onClose={closeMenu}
@@ -931,6 +949,8 @@ export function App() {
       {editor ? (
         <TagEditor
           tag={editor.tag}
+          parent={editor.parent}
+          nested={editor.tag ? nestedCount(editor.tag) : 0}
           defaultColor={COLORS[tags.length % COLORS.length]!}
           onSave={saveTag}
           onDelete={editor.tag ? () => deleteTag(editor.tag!) : undefined}

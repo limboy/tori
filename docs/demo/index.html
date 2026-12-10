@@ -39,7 +39,7 @@
     { id: "questions", name: "Questions", icon: "⁉️", color: "#3f9b5c" },
     { id: "decisions", name: "Decisions", icon: "🧭", color: "#c4473a" },
     { id: "garden", name: "Garden", icon: "🌱", color: "#1f8a9e" },
-    { id: "silkies", name: "Silkies", icon: "🐔", color: "#c9962a" },
+    { id: "silkies", name: "Garden/Silkies", icon: "🐔", color: "#c9962a" },
   ];
 
   const day = 86400000;
@@ -104,12 +104,23 @@
     emit("posts");
     return true;
   };
+  // Tags nest by name: a tag's view and count take in the tags under it.
+  const under = (name, parent) => name.toLowerCase().startsWith(parent.toLowerCase() + "/");
+  const subtree = (id) => { const t = tags.find((x) => x.id === id); return new Set(t ? tags.filter((x) => x === t || under(x.name, t.name)).map((x) => x.id) : [id]); };
+  const tagged = (p, id) => { const ids = subtree(id); return p.tags.some((x) => ids.has(x)); };
   const emit = (what) => (listeners["tori:changed"] || []).forEach((f) => f({ what }));
   const api = {
-    "Tags.List": () => tags.map((t) => ({ ...t, count: live().filter((p) => p.tags.includes(t.id)).length })),
-    "Tags.Create": (i) => { const t = { id: "t" + nid++, name: i.name, icon: i.icon || "🏷️", color: i.color || "#55555c" }; tags.push(t); emit("tags"); return { ...t, count: 0 }; },
-    "Tags.Update": (id, i) => { Object.assign(tags.find((t) => t.id === id), i); emit("tags"); },
-    "Tags.Delete": (id) => { tags.splice(tags.findIndex((t) => t.id === id), 1); posts.forEach((p) => (p.tags = p.tags.filter((x) => x !== id))); emit("tags"); },
+    "Tags.List": () => tags.map((t) => ({ ...t, count: live().filter((p) => tagged(p, t.id)).length })),
+    "Tags.Create": (i) => {
+      const parts = i.name.split("/").map((x) => x.trim());
+      for (let n = 1; n < parts.length; n++) {
+        const name = parts.slice(0, n).join("/");
+        if (!tags.some((t) => t.name.toLowerCase() === name.toLowerCase())) tags.push({ id: "t" + nid++, name, icon: i.icon || "🏷️", color: i.color || "#55555c" });
+      }
+      const t = { id: "t" + nid++, name: parts.join("/"), icon: i.icon || "🏷️", color: i.color || "#55555c" }; tags.push(t); emit("tags"); return { ...t, count: 0 };
+    },
+    "Tags.Update": (id, i) => { const t = tags.find((x) => x.id === id); const old = t.name; tags.forEach((x) => under(x.name, old) && (x.name = i.name + x.name.slice(old.length))); Object.assign(t, i); emit("tags"); },
+    "Tags.Delete": (id) => { const ids = subtree(id); tags.splice(0, tags.length, ...tags.filter((t) => !ids.has(t.id))); posts.forEach((p) => (p.tags = p.tags.filter((x) => !ids.has(x)))); emit("tags"); },
     "Tags.Reorder": (ids) => { tags.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)); emit("tags"); },
     "Posts.Counts": () => ({ all: live().length, untagged: live().filter((p) => !p.tags.length).length, trash: trashed().length }),
     "Posts.List": (q) => {
@@ -117,7 +128,7 @@
       let root;
       if (q.view === "untagged") ps = ps.filter((p) => !p.tags.length);
       else if (q.view?.startsWith("thread:")) { const ids = threadOf(q.view.slice(7)); ps = ps.filter((p) => ids.has(p.id)); root = [...ids][0]; }
-      else if (q.view && q.view !== "all" && q.view !== "trash") ps = ps.filter((p) => p.tags.includes(q.view));
+      else if (q.view && q.view !== "all" && q.view !== "trash") ps = ps.filter((p) => tagged(p, q.view));
       if (q.search) ps = ps.filter((p) => p.body.toLowerCase().includes(q.search.toLowerCase()));
       if (q.from) ps = ps.filter((p) => p.createdAt >= q.from);
       if (q.to) ps = ps.filter((p) => p.createdAt < q.to);
@@ -126,7 +137,7 @@
     "Posts.Days": (view) => {
       let ps = view === "trash" ? trashed() : live();
       if (view === "untagged") ps = ps.filter((p) => !p.tags.length);
-      else if (view && view !== "all" && view !== "trash") ps = ps.filter((p) => p.tags.includes(view));
+      else if (view && view !== "all" && view !== "trash") ps = ps.filter((p) => tagged(p, view));
       const pad = (n) => String(n).padStart(2, "0");
       const out = [];
       for (const p of ps.slice().sort((a, b) => a.createdAt - b.createdAt)) {

@@ -26,6 +26,77 @@ export function Tile({ tag, size = 24, soft = false }: { tag: Pick<Tag, "icon" |
   );
 }
 
+// ---- Nesting ----
+// Tags nest by name: "Reading/Books" sits under "Reading".
+
+/** The last part of a nested tag's name: "Books" of "Reading/Books". */
+export const leafName = (name: string) => name.slice(name.lastIndexOf("/") + 1);
+
+/** Whether the tag named name is nested, at any depth, under the one named parent. */
+export const isNestedUnder = (name: string, parent: string) => name.toLowerCase().startsWith(parent.toLowerCase() + "/");
+
+export type TagNode = { tag: Tag; depth: number; children: TagNode[] };
+
+/** The tags as a tree, each level in the user's order. A tag whose parent
+ * is missing (renamed elsewhere mid-sync, say) sits at the top level. */
+export function tagTree(tags: Tag[]): TagNode[] {
+  const byName = new Map(tags.map((t) => [t.name.toLowerCase(), t.id]));
+  const nodes = new Map(tags.map((t) => [t.id, { tag: t, depth: 0, children: [] } as TagNode]));
+  const roots: TagNode[] = [];
+  for (const t of tags) {
+    const i = t.name.lastIndexOf("/");
+    const parent = i > 0 ? nodes.get(byName.get(t.name.slice(0, i).toLowerCase()) ?? "") : undefined;
+    (parent ?? { children: roots }).children.push(nodes.get(t.id)!);
+  }
+  const deepen = (list: TagNode[], depth: number) =>
+    list.forEach((n) => {
+      n.depth = depth;
+      deepen(n.children, depth + 1);
+    });
+  deepen(roots, 0);
+  return roots;
+}
+
+/** The tree's tag IDs, each tag followed by those nested under it. Under
+ * parent ("" for the top level), siblings go in the given order instead. */
+export function treeOrder(nodes: TagNode[], parent?: string, siblings?: string[]): string[] {
+  const out: string[] = [];
+  const walk = (list: TagNode[], key: string) => {
+    let order = list;
+    if (siblings && key === parent) {
+      const at = new Map(list.map((n) => [n.tag.id, n]));
+      order = siblings.map((id) => at.get(id)!).filter(Boolean);
+    }
+    for (const n of order) {
+      out.push(n.tag.id);
+      walk(n.children, n.tag.id);
+    }
+  };
+  walk(nodes, "");
+  return out;
+}
+
+/** Where a tag sits among its siblings: their IDs, its index, and its parent's ID ("" at the top). */
+export function siblingsOf(nodes: TagNode[], id: string): { parent: string; ids: string[]; index: number } | null {
+  const find = (list: TagNode[], parent: string): ReturnType<typeof siblingsOf> => {
+    const index = list.findIndex((n) => n.tag.id === id);
+    if (index >= 0) return { parent, ids: list.map((n) => n.tag.id), index };
+    for (const n of list) {
+      const r = find(n.children, n.tag.id);
+      if (r) return r;
+    }
+    return null;
+  };
+  return find(nodes, "");
+}
+
+/** What deleting a tag says when it asks once more. */
+export function deleteLabel(tag: Tag, nested: number) {
+  const untag = tag.count ? `untag ${tag.count} post${tag.count === 1 ? "" : "s"}` : "";
+  if (nested) return `Delete ${nested + 1} tags` + (untag ? `, ${untag}` : "");
+  return untag ? `Delete and ${untag}` : "Yes, delete it";
+}
+
 export function TagPill({ tag, onClick }: { tag: Tag; onClick: () => void }) {
   return (
     <button class="tag-pill" onClick={onClick} title={`Show ${tag.name}`}>
@@ -40,13 +111,16 @@ export function matchTags(tags: Tag[], q: string): Tag[] {
   const s = q.trim().toLowerCase();
   // Keep the user's own order, so rows never move while a menu is open.
   if (!s) return tags;
-  return tags
-    .filter((t) => t.name.toLowerCase().includes(s))
-    .sort((a, b) => Number(b.name.toLowerCase().startsWith(s)) - Number(a.name.toLowerCase().startsWith(s)));
+  const starts = (t: Tag) => Number(t.name.toLowerCase().startsWith(s) || leafName(t.name).toLowerCase().startsWith(s));
+  return tags.filter((t) => t.name.toLowerCase().includes(s)).sort((a, b) => starts(b) - starts(a));
 }
 
 export function canCreate(tags: Tag[], q: string) {
-  const s = q.trim().toLowerCase();
+  const s = q
+    .split("/")
+    .map((p) => p.trim().replace(/\s+/g, " "))
+    .join("/")
+    .toLowerCase();
   return !!s && !tags.some((t) => t.name.toLowerCase() === s);
 }
 
@@ -175,14 +249,18 @@ export function TagMenu(props: {
 /** The dialog that creates or edits a tag. */
 export function TagEditor(props: {
   tag?: Tag;
+  /** A new tag's parent: the name starts out nested under it. */
+  parent?: Tag;
+  /** How many tags are nested under the tag, to go with it if deleted. */
+  nested?: number;
   defaultColor: string;
   onSave: (input: TagInput) => Promise<void>;
   onDelete?: () => Promise<void>;
   onClose: () => void;
 }) {
-  const [name, setName] = useState(props.tag?.name ?? "");
-  const [icon, setIcon] = useState(props.tag?.icon ?? "🌱");
-  const [color, setColor] = useState(props.tag?.color ?? props.defaultColor);
+  const [name, setName] = useState(props.tag?.name ?? (props.parent ? props.parent.name + "/" : ""));
+  const [icon, setIcon] = useState(props.tag?.icon ?? props.parent?.icon ?? "🌱");
+  const [color, setColor] = useState(props.tag?.color ?? props.parent?.color ?? props.defaultColor);
   const [err, setErr] = useState("");
   const [confirm, setConfirm] = useState(false);
   const icons = ICONS.includes(icon) ? ICONS : [icon, ...ICONS.slice(0, -1)];
@@ -219,7 +297,7 @@ export function TagEditor(props: {
             type="text"
             autoFocus
             value={name}
-            maxLength={40}
+            maxLength={200}
             onInput={(e) => {
               setName(e.currentTarget.value);
               setErr("");
@@ -228,6 +306,7 @@ export function TagEditor(props: {
               if (e.key === "Enter" && !e.isComposing) save();
             }}
           />
+          <span class="field-hint">Use / to nest it under another tag, like Reading/Books.</span>
         </div>
         <div class="field">
           <span class="label">Icon</span>
@@ -262,7 +341,7 @@ export function TagEditor(props: {
           {props.onDelete ? (
             confirm ? (
               <button class="btn danger solid" autoFocus onClick={() => props.onDelete!()}>
-                {props.tag?.count ? `Delete and untag ${props.tag.count} post${props.tag.count === 1 ? "" : "s"}` : "Yes, delete it"}
+                {deleteLabel(props.tag!, props.nested ?? 0)}
               </button>
             ) : (
               <button class="btn danger" onClick={() => setConfirm(true)}>
@@ -290,8 +369,11 @@ export function TagContextMenu(props: {
   y: number;
   canMoveUp: boolean;
   canMoveDown: boolean;
+  /** How many tags are nested under it, to go with it. */
+  nested: number;
   onShow: () => void;
   onEdit: () => void;
+  onNew: () => void;
   onMove: (by: -1 | 1) => void;
   onDelete: () => void;
   onClose: () => void;
@@ -312,6 +394,9 @@ export function TagContextMenu(props: {
       <button class="menu-item" role="menuitem" onClick={act(props.onEdit)}>
         Edit tag…
       </button>
+      <button class="menu-item" role="menuitem" onClick={act(props.onNew)}>
+        New nested tag…
+      </button>
       <div class="menu-sep" role="separator" />
       <button class="menu-item" role="menuitem" disabled={!props.canMoveUp} onClick={act(() => props.onMove(-1))}>
         Move up
@@ -322,7 +407,7 @@ export function TagContextMenu(props: {
       <div class="menu-sep" role="separator" />
       {confirm ? (
         <button class="menu-item danger confirm" role="menuitem" ref={(b) => b?.focus()} onClick={act(props.onDelete)}>
-          {tag.count ? `Delete and untag ${tag.count} post${tag.count === 1 ? "" : "s"}` : "Yes, delete it"}
+          {deleteLabel(tag, props.nested)}
         </button>
       ) : (
         <button class="menu-item danger" role="menuitem" onClick={() => setConfirm(true)}>

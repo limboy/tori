@@ -377,7 +377,7 @@ func cliRegistry() []*cliCmdDef {
 			Path:    []string{"tag", "create"},
 			Aliases: []string{"new", "add"},
 			Summary: "Create a new tag",
-			Args:    []cliArgDef{{Name: "name", Required: true, Description: "Tag name (up to 40 characters)"}},
+			Args:    []cliArgDef{{Name: "name", Required: true, Description: "Tag name (up to 40 characters); nest with /, like Reading/Books"}},
 			Flags: []cliFlagDef{
 				{Name: "icon", Type: "string", Description: "Emoji icon (default 🏷️)"},
 				{Name: "color", Type: "string", Description: "Hex color as #rrggbb (default #55555c)"},
@@ -727,14 +727,14 @@ func resolveTag(store *Store, tags *[]Tag, selector string, createMissing bool) 
 			return t, false, nil
 		}
 	}
-	norm := strings.Join(strings.Fields(sel), " ")
+	norm := canonTagName(sel)
 	for _, t := range *tags {
 		if strings.EqualFold(t.Name, norm) {
 			return t, false, nil
 		}
 	}
 	if stripped, ok := strings.CutPrefix(norm, "#"); ok {
-		stripped = strings.Join(strings.Fields(stripped), " ")
+		stripped = canonTagName(stripped)
 		if stripped != "" {
 			for _, t := range *tags {
 				if strings.EqualFold(t.Name, stripped) {
@@ -751,7 +751,12 @@ func resolveTag(store *Store, tags *[]Tag, selector string, createMissing bool) 
 	if err != nil {
 		return Tag{}, false, usageErr("%v", err)
 	}
-	*tags = append(*tags, created)
+	// Creating a nested tag may have made its parents too.
+	if all, err := (&Tags{store}).List(); err == nil {
+		*tags = all
+	} else {
+		*tags = append(*tags, created)
+	}
 	return created, true, nil
 }
 
@@ -1861,8 +1866,9 @@ func runTaskListCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		where = append(where, "EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id AND pt.tag_id = ? AND pt.deleted_at IS NULL)")
-		args = append(args, tag.ID)
+		// The tag's tasks, and those of the tags nested under it.
+		where = append(where, "EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id AND pt.deleted_at IS NULL AND pt.tag_id IN ("+tagSubtree+"))")
+		args = append(args, tag.ID, tag.ID)
 	}
 	if s := strings.TrimSpace(p.str("search")); s != "" {
 		esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
