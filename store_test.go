@@ -470,6 +470,98 @@ func TestIncompatibleOldSchemaVersion(t *testing.T) {
 	}
 }
 
+func TestFavoritesMigrationFromV4(t *testing.T) {
+	posts, _, _ := openTest(t)
+	post, err := posts.Create(NewPost{Body: "pre-upgrade post", Tags: []string{starterTags[0].ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Recreate the v4 schema around existing data.
+	if _, err := posts.s.db.Exec(`DROP INDEX posts_favorites; ALTER TABLE posts DROP COLUMN favorite; PRAGMA user_version = 4`); err != nil {
+		t.Fatal(err)
+	}
+	dir, deviceID := posts.s.dir, posts.s.deviceID
+	if err := posts.s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	upgraded, err := OpenStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upgraded.Close()
+	if upgraded.deviceID != deviceID {
+		t.Fatal("upgrade replaced the library's device ID")
+	}
+	posts = &Posts{upgraded}
+	page, err := posts.List(Query{View: starterTags[0].ID})
+	if err != nil || len(page.Posts) != 1 || page.Posts[0].ID != post.ID || page.Posts[0].Body != post.Body || page.Posts[0].Favorite {
+		t.Fatalf("existing post after upgrade = %+v, %v", page, err)
+	}
+	if err := posts.SetFavorite(post.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := OpenStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	page, err = (&Posts{reopened}).List(Query{View: "favorites"})
+	if err != nil || len(page.Posts) != 1 || page.Posts[0].ID != post.ID || !page.Posts[0].Favorite {
+		t.Fatalf("favorites after reopening = %+v, %v", page, err)
+	}
+}
+
+func TestFavorites(t *testing.T) {
+	posts, _, _ := openTest(t)
+	post, err := posts.Create(NewPost{Body: "- [ ] keep this"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repost, err := posts.Create(NewPost{RepostOf: post.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := posts.SetFavorite(post.ID, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkFavorites := func(want int) {
+		t.Helper()
+		counts, err := posts.Counts()
+		if err != nil || counts.Favorites != want {
+			t.Fatalf("favorite count = %d, want %d, err = %v", counts.Favorites, want, err)
+		}
+		page, err := posts.List(Query{View: "favorites"})
+		if err != nil || len(page.Posts) != want || want > 0 && (page.Posts[0].ID != post.ID || !page.Posts[0].Favorite) {
+			t.Fatalf("favorites = %+v, want %d, err = %v", page, want, err)
+		}
+	}
+	checkFavorites(1)
+	page, err := posts.List(Query{Limit: 1})
+	if err != nil || len(page.Posts) != 1 || page.Posts[0].ID != repost.ID || page.Posts[0].Ref == nil || !page.Posts[0].Ref.Favorite {
+		t.Fatalf("retweet of favorite = %+v, %v", page, err)
+	}
+	if edited, err := posts.Update(post.ID, NewPost{Body: "- [ ] revised"}); err != nil || !edited.Favorite {
+		t.Fatalf("favorite after editing = %+v, %v", edited, err)
+	}
+	if ticked, err := posts.SetTask(post.ID, 0, true); err != nil || !ticked.Favorite {
+		t.Fatalf("favorite after ticking a task = %+v, %v", ticked, err)
+	}
+	if err := posts.Delete(post.ID); err != nil {
+		t.Fatal(err)
+	}
+	checkFavorites(0)
+	if err := posts.Restore(post.ID); err != nil {
+		t.Fatal(err)
+	}
+	checkFavorites(1)
+	if err := posts.SetFavorite(post.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	checkFavorites(0)
+}
+
 func TestSetTask(t *testing.T) {
 	posts, _, _ := openTest(t)
 	p, _ := posts.Create(NewPost{Body: "groceries\n- [ ] milk\n- [x] eggs\n1. [ ] bread\nnot - [ ] a task"})

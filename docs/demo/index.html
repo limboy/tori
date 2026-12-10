@@ -8,7 +8,7 @@
   Tori's real UI on made-up data, for the README screenshots.
   With the dev server running (`bun run dev:web`), open
   http://localhost:5173/docs/demo/ or run docs/demo/screenshots.sh.
-  Query parameters: ?dark  ?view=<tag or Trash>  ?compose  ?editor
+  Query parameters: ?dark  ?view=<tag, Favorites or Trash>  ?compose  ?editor
 -->
 <link rel="stylesheet" href="/src/style.css" />
 <style>
@@ -48,7 +48,7 @@
   const img = (id, name) => ({ id, kind: "image", name, mime: "image/svg+xml", size: 48000, url: `/docs/demo/${name}` });
 
   let nid = 1;
-  const post = (createdAt, body, tagIds, attachments = [], replyTo = "", repostOf = "") => ({ id: "p_demo" + String(nid++).padStart(2, "0"), createdAt, body, tags: tagIds, attachments, replyTo, repostOf });
+  const post = (createdAt, body, tagIds, attachments = [], replyTo = "", repostOf = "") => ({ id: "p_demo" + String(nid++).padStart(2, "0"), createdAt, body, favorite: false, tags: tagIds, attachments, replyTo, repostOf });
   let posts = [
     post(at(4, 9, 12), "> The best way to have a good idea is to have lots of ideas.\n\nLinus Pauling. Copying this into every notebook I own.", ["reading", "ideas"]),
     post(at(4, 18, 40), "Seed order arrived: three kinds of strawberries, sugar snap peas, and far too many sunflowers.", ["garden"]),
@@ -162,11 +162,12 @@
     },
     "Tags.Delete": (id) => { const ids = subtree(id); tags.splice(0, tags.length, ...tags.filter((t) => !ids.has(t.id))); posts.forEach((p) => (p.tags = p.tags.filter((x) => !ids.has(x)))); emit("tags"); },
     "Tags.Reorder": (ids) => { tags.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)); emit("tags"); },
-    "Posts.Counts": () => ({ all: live().length, untagged: live().filter((p) => !p.tags.length).length, trash: trashed().length }),
+    "Posts.Counts": () => ({ all: live().length, favorites: live().filter((p) => p.favorite).length, untagged: live().filter((p) => !p.tags.length).length, trash: trashed().length }),
     "Posts.List": (q) => {
       let ps = (q.view === "trash" ? trashed() : live()).slice().reverse();
       let root;
       if (q.view === "untagged") ps = ps.filter((p) => !p.tags.length);
+      else if (q.view === "favorites") ps = ps.filter((p) => p.favorite);
       else if (q.view?.startsWith("thread:")) { const ids = threadOf(q.view.slice(7)); ps = ps.filter((p) => ids.has(p.id)); root = [...ids][0]; }
       else if (q.view && q.view !== "all" && q.view !== "trash") ps = ps.filter((p) => tagged(p, q.view));
       if (q.search) ps = ps.filter((p) => p.body.toLowerCase().includes(q.search.toLowerCase()));
@@ -177,6 +178,7 @@
     "Posts.Days": (view) => {
       let ps = view === "trash" ? trashed() : live();
       if (view === "untagged") ps = ps.filter((p) => !p.tags.length);
+      else if (view === "favorites") ps = ps.filter((p) => p.favorite);
       else if (view && view !== "all" && view !== "trash") ps = ps.filter((p) => tagged(p, view));
       const pad = (n) => String(n).padStart(2, "0");
       const out = [];
@@ -203,6 +205,12 @@
     },
     "Posts.Delete": (id) => { posts.filter((p) => p.id === id || (p.repostOf === id && plain(p))).forEach((p) => (p.deleted = true)); emit("posts"); },
     "Posts.Restore": (id) => { posts.filter((p) => p.id === id || (p.repostOf === id && plain(p))).forEach((p) => (p.deleted = false)); emit("posts"); },
+    "Posts.SetFavorite": (id, favorite) => {
+      const p = live().find((p) => p.id === id);
+      if (!p) throw new Error("not found");
+      p.favorite = favorite;
+      emit("posts");
+    },
     "Posts.SetTask": (id, line, done) => {
       const p = live().find((p) => p.id === id);
       if (!p) throw new Error("this post was deleted");

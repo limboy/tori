@@ -10,6 +10,7 @@ import { TagList } from "./taglist";
 import { ANY_TIME, Heatmap, bounds, inRange, isAnyTime, rangeLabel, rangePhrase, type Range } from "./dates";
 
 const PAGE = 50;
+const VIEW_NAMES = { all: "All posts", favorites: "Favorites", untagged: "Untagged", trash: "Trash" } as const;
 const message = (e: unknown) => (isCallError(e) || e instanceof Error ? e.message : String(e));
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -44,6 +45,7 @@ const countLabel = (p: Post) =>
   [p.replies ? plural(p.replies, "reply", "replies") : "", p.quotes ? plural(p.quotes, "quote", "quotes") : ""].filter(Boolean).join(" · ");
 
 const ALL_ICON = "M3 4.5h10M3 8h10M3 11.5h6";
+const FAVORITE_ICON = "M8 2l1.8 3.7 4.1.6-3 2.9.7 4.1L8 11.4l-3.6 1.9.7-4.1-3-2.9 4.1-.6z";
 const UNTAGGED_ICON = "M3 3h5.5l4.5 4.5-5.5 5.5L3 8.5zM6 6h.01";
 const TRASH_ICON = "M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4";
 const RESTORE_ICON = "M3 8a5 5 0 1 0 1.5-3.6M3 2.5v2.5h2.5";
@@ -78,7 +80,7 @@ function FixedRow(props: { name: string; path: string; color: string; count: num
 
 export function App() {
   const [tags, setTags] = useState<Tag[]>([]);
-  const [counts, setCounts] = useState<Counts>({ all: 0, untagged: 0, trash: 0 });
+  const [counts, setCounts] = useState<Counts>({ all: 0, favorites: 0, untagged: 0, trash: 0 });
   const [view, setView] = useState("all");
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
@@ -135,6 +137,7 @@ export function App() {
   const byId = useMemo(() => new Map(tags.map((t) => [t.id, t])), [tags]);
   const viewTag = byId.get(view);
   const thread = view.startsWith("thread:");
+  const favorites = view === "favorites";
   // The trash shows deleted posts, to restore or delete for good, and no composer.
   const trash = view === "trash";
   // A thread shows all of itself, whatever the date range.
@@ -369,6 +372,8 @@ export function App() {
     Tags.reorder(ids).catch((e) => showToast(message(e)));
   };
 
+  const toggleFavorite = (p: Post) => Posts.setFavorite(p.id, !p.favorite).catch((e) => showToast(message(e)));
+
   const removePost = async (p: Post) => {
     try {
       await Posts.delete(p.id);
@@ -461,8 +466,9 @@ export function App() {
     else groups.push({ key: k, label: dayLabel(p.createdAt), items: [p] });
   }
 
-  const title = thread ? "Thread" : trash ? "Trash" : viewTag ? viewTag.name : view === "untagged" ? "Untagged" : "All posts";
-  const total = thread ? posts.length : trash ? counts.trash : viewTag ? viewTag.count : view === "untagged" ? counts.untagged : counts.all;
+  const fixedView = favorites || trash || view === "untagged" ? view : "all";
+  const title = thread ? "Thread" : viewTag?.name ?? VIEW_NAMES[fixedView];
+  const total = thread ? posts.length : viewTag?.count ?? counts[fixedView];
   const before = new Map(visible.map((p, i) => [p.id, visible[i - 1]?.id]));
   // In a thread, new posts carry on from its latest reply: its quotes are
   // shown, but a reply to a quote would start a thread of its own.
@@ -607,9 +613,10 @@ export function App() {
             />
           </div>
           <div class="list">
-            <FixedRow name="All posts" path={ALL_ICON} color="#2b2b30" count={counts.all} current={view === "all"} onClick={() => go("all")} />
-            <FixedRow name="Untagged" path={UNTAGGED_ICON} color="#8e8e93" count={counts.untagged} current={view === "untagged"} onClick={() => go("untagged")} />
-            <FixedRow name="Trash" path={TRASH_ICON} color="#636366" count={counts.trash} current={trash} onClick={() => go("trash")} />
+            <FixedRow name={VIEW_NAMES.all} path={ALL_ICON} color="#2b2b30" count={counts.all} current={view === "all"} onClick={() => go("all")} />
+            <FixedRow name={VIEW_NAMES.favorites} path={FAVORITE_ICON} color="#93601b" count={counts.favorites} current={favorites} onClick={() => go("favorites")} />
+            <FixedRow name={VIEW_NAMES.untagged} path={UNTAGGED_ICON} color="#8e8e93" count={counts.untagged} current={view === "untagged"} onClick={() => go("untagged")} />
+            <FixedRow name={VIEW_NAMES.trash} path={TRASH_ICON} color="#636366" count={counts.trash} current={trash} onClick={() => go("trash")} />
           </div>
           <div class="list">
             <div class="list-head">
@@ -706,7 +713,7 @@ export function App() {
                 {query ? (
                   <>
                     <strong>No posts match “{query}”</strong>
-                    {dated ? "Try fewer words, or another date." : "Try fewer words, or another tag."}
+                    {dated ? "Try fewer words, or another date." : favorites ? "Try fewer words, or switch views." : "Try fewer words, or another tag."}
                   </>
                 ) : trash && !dated ? (
                   <>
@@ -724,6 +731,10 @@ export function App() {
                 ) : viewTag ? (
                   <>
                     <strong>Nothing in {viewTag.name} yet</strong>What you write below is tagged {viewTag.name}.
+                  </>
+                ) : favorites ? (
+                  <>
+                    <strong>No favorites yet</strong>Use a post's ellipsis menu to add it to Favorites.
                   </>
                 ) : view === "untagged" ? (
                   <>
@@ -760,6 +771,8 @@ export function App() {
                   const plain = isPlain(p);
                   // A plain retweet stands for the post it retweets: its counts, its thread.
                   const src = plain ? p.ref : p;
+                  // A favorited quote stays in Favorites if it is edited into a plain retweet.
+                  const favoritePost = p.favorite ? p : src ?? p;
                   const stats = src ? countLabel(src) : "";
                   // In a thread, a reply right under its post needs no card,
                   // and a quote listed under the post it quotes needs none either.
@@ -859,9 +872,13 @@ export function App() {
                                 <Glyph d={RETWEET_ICON} />
                                 Retweet
                               </button>
-                              <div class="menu-sep" role="separator" />
                             </>
                           )}
+                          <button class="menu-item" role="menuitem" onClick={menuAct(() => toggleFavorite(favoritePost))}>
+                            <Glyph d={FAVORITE_ICON} />
+                            {favoritePost.favorite ? "Remove from Favorites" : "Add to Favorites"}
+                          </button>
+                          <div class="menu-sep" role="separator" />
                           <button class="menu-item" role="menuitem" onClick={menuAct(() => setEditing(p.id))}>
                             <Glyph d={EDIT_ICON} />
                             Edit

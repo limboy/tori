@@ -71,6 +71,7 @@ type Post struct {
 	Body string `json:"body"`
 	// CreatedAt is in milliseconds since the Unix epoch.
 	CreatedAt   int64        `json:"createdAt"`
+	Favorite    bool         `json:"favorite"`
 	Tags        []string     `json:"tags"`
 	Attachments []Attachment `json:"attachments"`
 	// ReplyTo is the post this one replies to, and RepostOf the post it
@@ -100,9 +101,8 @@ type NewPost struct {
 
 // Query selects a page of the feed.
 type Query struct {
-	// View is "all", "untagged", "trash", a tag's ID, or "thread:<post ID>": the
-	// thread that post is part of, from the post that started it, with the
-	// quotes of its posts.
+	// View is "all", "favorites", "untagged", "trash", a tag's ID, or
+	// "thread:<post ID>" for that post's conversation and its quotes.
 	View   string `json:"view"`
 	Search string `json:"search"`
 	// From and To, in milliseconds since the Unix epoch, keep posts written
@@ -125,11 +125,12 @@ type FeedPage struct {
 	Root string `json:"root,omitempty"`
 }
 
-// Counts are the numbers beside All posts, Untagged and Trash.
+// Counts are the numbers beside the built-in views.
 type Counts struct {
-	All      int `json:"all"`
-	Untagged int `json:"untagged"`
-	Trash    int `json:"trash"`
+	All       int `json:"all"`
+	Favorites int `json:"favorites"`
+	Untagged  int `json:"untagged"`
+	Trash     int `json:"trash"`
 }
 
 // Change tells every window what changed, so that it reloads.
@@ -539,15 +540,15 @@ func (t *Tags) Reorder(ids []string) error {
 // Posts manages the feed.
 type Posts struct{ s *Store }
 
-// Counts returns how many posts there are, how many have no tag, and how
-// many are in the trash.
+// Counts returns the number of posts in each built-in view.
 func (p *Posts) Counts() (Counts, error) {
 	defer p.s.read()()
 	var c Counts
 	err := p.s.db.QueryRow(`SELECT COUNT(*),
+		COALESCE(SUM(favorite), 0),
 		COALESCE(SUM(NOT EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = posts.id AND pt.deleted_at IS NULL)), 0),
 		(SELECT COUNT(*) FROM posts p WHERE `+inTrash+`)
-		FROM posts WHERE deleted_at IS NULL AND purged_at IS NULL`).Scan(&c.All, &c.Untagged, &c.Trash)
+		FROM posts WHERE deleted_at IS NULL AND purged_at IS NULL`).Scan(&c.All, &c.Favorites, &c.Untagged, &c.Trash)
 	return c, err
 }
 
@@ -605,7 +606,7 @@ func (p *Posts) List(q Query) (FeedPage, error) {
 }
 
 // viewWhere is the condition, on posts as p, that selects a view's posts:
-// "all", "untagged", "trash", a tag's ID, or "thread:<post ID>".
+// "all", "favorites", "untagged", "trash", a tag's ID, or "thread:<post ID>".
 func (s *Store) viewWhere(view string) ([]string, []any, error) {
 	if view == "trash" {
 		return []string{inTrash}, nil, nil
@@ -613,6 +614,8 @@ func (s *Store) viewWhere(view string) ([]string, []any, error) {
 	where := []string{"p.deleted_at IS NULL", "p.purged_at IS NULL"}
 	switch view {
 	case "", "all":
+	case "favorites":
+		where = append(where, "p.favorite = 1")
 	case "untagged":
 		where = append(where, "NOT EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id AND pt.deleted_at IS NULL)")
 	default:
@@ -672,7 +675,7 @@ func (p *Posts) Days(view string) ([]DayCount, error) {
 }
 
 // postCols are the columns scanPosts reads, of posts as p.
-const postCols = `p.id, p.body, p.created_at, COALESCE(p.reply_to, ''), COALESCE(p.repost_of, '')`
+const postCols = `p.id, p.body, p.created_at, COALESCE(p.reply_to, ''), COALESCE(p.repost_of, ''), p.favorite`
 
 // scanPosts reads the rows of a query for postCols.
 func scanPosts(rows *sql.Rows, err error) ([]Post, error) {
@@ -683,7 +686,7 @@ func scanPosts(rows *sql.Rows, err error) ([]Post, error) {
 	out := []Post{}
 	for rows.Next() {
 		x := Post{Tags: []string{}, Attachments: []Attachment{}}
-		if err := rows.Scan(&x.ID, &x.Body, &x.CreatedAt, &x.ReplyTo, &x.RepostOf); err != nil {
+		if err := rows.Scan(&x.ID, &x.Body, &x.CreatedAt, &x.ReplyTo, &x.RepostOf, &x.Favorite); err != nil {
 			return nil, err
 		}
 		out = append(out, x)
@@ -1031,8 +1034,8 @@ func (p *Posts) Update(id string, in NewPost) (Post, error) {
 	}
 	post := Post{ID: id, Body: body, Tags: []string{}, Attachments: []Attachment{}}
 	err = tx.QueryRow(`UPDATE posts SET body = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ? AND deleted_at IS NULL AND purged_at IS NULL
-		RETURNING created_at, COALESCE(reply_to, ''), COALESCE(repost_of, '')`,
-		body, now, hlc, id).Scan(&post.CreatedAt, &post.ReplyTo, &post.RepostOf)
+		RETURNING created_at, COALESCE(reply_to, ''), COALESCE(repost_of, ''), favorite`,
+		body, now, hlc, id).Scan(&post.CreatedAt, &post.ReplyTo, &post.RepostOf, &post.Favorite)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Post{}, errors.New("this post was deleted")
 	}
@@ -1182,8 +1185,8 @@ func (p *Posts) SetTask(id string, line int, done bool) (Post, error) {
 	}
 	post := Post{ID: id, Body: strings.Join(lines, "\n"), Tags: []string{}, Attachments: []Attachment{}}
 	if err := tx.QueryRow(`UPDATE posts SET body = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ?
-		RETURNING created_at, COALESCE(reply_to, ''), COALESCE(repost_of, '')`,
-		post.Body, now, hlc, id).Scan(&post.CreatedAt, &post.ReplyTo, &post.RepostOf); err != nil {
+		RETURNING created_at, COALESCE(reply_to, ''), COALESCE(repost_of, ''), favorite`,
+		post.Body, now, hlc, id).Scan(&post.CreatedAt, &post.ReplyTo, &post.RepostOf, &post.Favorite); err != nil {
 		return Post{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -1195,6 +1198,40 @@ func (p *Posts) SetTask(id string, line int, done bool) (Post, error) {
 	}
 	Changed.Broadcast(Change{What: "posts"})
 	return posts[0], nil
+}
+
+// SetFavorite adds a post to Favorites or removes it.
+func (p *Posts) SetFavorite(id string, favorite bool) error {
+	defer p.s.read()()
+	tx, err := p.s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var current bool
+	err = tx.QueryRow(`SELECT favorite FROM posts WHERE id = ? AND deleted_at IS NULL AND purged_at IS NULL`, id).Scan(&current)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if current == favorite {
+		return nil
+	}
+	now := nowMs()
+	hlc, err := nextHLC(tx, p.s.deviceID, now)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE posts SET favorite = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ?`, favorite, now, hlc, id); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	Changed.Broadcast(Change{What: "posts"})
+	return nil
 }
 
 // Delete moves a post to the trash, from which Restore brings it back. The

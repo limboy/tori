@@ -607,9 +607,21 @@ func TestCLIDaysAndExport(t *testing.T) {
 	if err := os.WriteFile(attFile, []byte("attachment body"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	mustCLIJSON[cliPost](t, lib, "", "post", "create", "hello export", "--tag", "Ideas", "--attach", attFile)
+	post := mustCLIJSON[cliPost](t, lib, "", "post", "create", "hello export", "--tag", "Ideas", "--attach", attFile)
+	store, err := OpenStore(lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := (&Posts{store}).SetFavorite(post.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	page := mustCLIJSON[cliFeedPage](t, lib, "", "search", "export", "--view", "favorites")
+	if len(page.Posts) != 1 || page.Posts[0].ID != post.ID || !page.Posts[0].Favorite {
+		t.Fatalf("favorite search results = %+v", page)
+	}
 
-	days := mustCLIJSON[[]DayCount](t, lib, "", "days")
+	days := mustCLIJSON[[]DayCount](t, lib, "", "days", "--view", "favorites")
 	if len(days) != 1 || days[0].Count != 1 {
 		t.Fatalf("days = %+v", days)
 	}
@@ -619,8 +631,13 @@ func TestCLIDaysAndExport(t *testing.T) {
 	if expRes.Posts != 1 || expRes.Path != outPath {
 		t.Fatalf("expRes = %+v", expRes)
 	}
-	if _, err := os.Stat(outPath); err != nil {
-		t.Fatalf("export json missing: %v", err)
+	data, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var exported exportFile
+	if err := json.Unmarshal(data, &exported); err != nil || len(exported.Posts) != 1 || !exported.Posts[0].Favorite {
+		t.Fatalf("exported posts = %+v, %v", exported.Posts, err)
 	}
 	attDirEntries, err := os.ReadDir(expRes.AttachmentsDir)
 	if err != nil || len(attDirEntries) != 1 {
@@ -628,7 +645,7 @@ func TestCLIDaysAndExport(t *testing.T) {
 	}
 
 	expStdout := mustCLIJSON[cliExportStdout](t, lib, "", "export", "--stdout")
-	if expStdout.App != "Tori" || len(expStdout.Posts) != 1 || len(expStdout.Posts[0].Attachments) != 1 {
+	if expStdout.App != "Tori" || len(expStdout.Posts) != 1 || !expStdout.Posts[0].Favorite || len(expStdout.Posts[0].Attachments) != 1 {
 		t.Fatalf("expStdout = %+v", expStdout)
 	}
 }

@@ -55,6 +55,7 @@ type cliPost struct {
 	UpdatedAt   string          `json:"updatedAt,omitempty"`
 	DeletedAt   string          `json:"deletedAt,omitempty"`
 	Deleted     bool            `json:"deleted,omitempty"`
+	Favorite    bool            `json:"favorite,omitempty"`
 	Tags        []cliTagRef     `json:"tags"`
 	Attachments []cliAttachment `json:"attachments"`
 	Tasks       []cliTask       `json:"tasks,omitempty"`
@@ -508,7 +509,7 @@ func cliRegistry() []*cliCmdDef {
 
 func postListFlags() []cliFlagDef {
 	return []cliFlagDef{
-		{Name: "view", Type: "string", Default: "all", Enum: []string{"all", "untagged", "trash"}, Description: "Feed view to list"},
+		{Name: "view", Type: "string", Default: "all", Enum: []string{"all", "favorites", "untagged", "trash"}, Description: "Feed view to list"},
 		{Name: "tag", Short: "t", Type: "string", Description: "Filter by tag name, #name, or ID"},
 		{Name: "search", Short: "q", Type: "string", Description: "Search in post body and attachment names"},
 		{Name: "from", Type: "string", Description: "Start time bound (inclusive)"},
@@ -521,7 +522,7 @@ func postListFlags() []cliFlagDef {
 
 func searchFlags() []cliFlagDef {
 	return []cliFlagDef{
-		{Name: "view", Type: "string", Default: "all", Enum: []string{"all", "untagged", "trash"}, Description: "Feed view to search"},
+		{Name: "view", Type: "string", Default: "all", Enum: []string{"all", "favorites", "untagged", "trash"}, Description: "Feed view to search"},
 		{Name: "tag", Short: "t", Type: "string", Description: "Filter by tag name, #name, or ID"},
 		{Name: "from", Type: "string", Description: "Start time bound (inclusive)"},
 		{Name: "to", Type: "string", Description: "End time bound (exclusive)"},
@@ -544,7 +545,7 @@ func trashListFlags() []cliFlagDef {
 
 func daysFlags() []cliFlagDef {
 	return []cliFlagDef{
-		{Name: "view", Type: "string", Default: "all", Enum: []string{"all", "untagged", "trash"}, Description: "Feed view to count"},
+		{Name: "view", Type: "string", Default: "all", Enum: []string{"all", "favorites", "untagged", "trash"}, Description: "Feed view to count"},
 		{Name: "tag", Short: "t", Type: "string", Description: "Filter by tag name, #name, or ID"},
 		{Name: "from", Type: "string", Description: "Start time bound (inclusive)"},
 		{Name: "to", Type: "string", Description: "End time bound (exclusive)"},
@@ -942,6 +943,7 @@ func toCLIPost(p Post, metas map[string]postMeta, tagMap map[string]cliTagRef, f
 		Body:        p.Body,
 		CreatedAt:   time.UnixMilli(p.CreatedAt).Local().Format(time.RFC3339),
 		CreatedAtMs: p.CreatedAt,
+		Favorite:    p.Favorite,
 		Tags:        make([]cliTagRef, 0, len(p.Tags)),
 		Attachments: make([]cliAttachment, 0, len(p.Attachments)),
 		Tasks:       parseTasks(p.Body),
@@ -1200,7 +1202,7 @@ func queryPostList(ctx *cliCtx, p *parsedArgs, forcedView string) (any, error) {
 		}
 	}
 	if p.has("tag") {
-		if view == "untagged" || view == "trash" {
+		if view != "all" {
 			return nil, usageErr("--tag cannot be combined with --view %s", view)
 		}
 		allTags, err := (&Tags{ctx.store}).List()
@@ -2253,7 +2255,7 @@ func runDaysCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 		view = p.str("view")
 	}
 	if p.has("tag") {
-		if view == "untagged" || view == "trash" {
+		if view != "all" {
 			return nil, usageErr("--tag cannot be combined with --view %s", view)
 		}
 		allTags, err := (&Tags{ctx.store}).List()

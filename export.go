@@ -22,6 +22,7 @@ type exportedPost struct {
 	ID          string               `json:"id"`
 	Body        string               `json:"body"`
 	CreatedAt   time.Time            `json:"createdAt"`
+	Favorite    bool                 `json:"favorite,omitempty"`
 	Tags        []string             `json:"tags"`
 	Attachments []exportedAttachment `json:"attachments,omitempty"`
 	// ReplyTo and RepostOf are the IDs of the posts this one replies to or
@@ -76,7 +77,7 @@ func (s *Store) writeExport(path string) error {
 	dirName := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)) + "-attachments"
 	out := exportFile{App: "Tori", ExportedAt: time.Now(), Tags: tags, Posts: []exportedPost{}}
 	for _, p := range posts {
-		ep := exportedPost{ID: p.ID, Body: p.Body, CreatedAt: time.UnixMilli(p.CreatedAt), Tags: []string{}, ReplyTo: p.ReplyTo, RepostOf: p.RepostOf}
+		ep := exportedPost{ID: p.ID, Body: p.Body, CreatedAt: time.UnixMilli(p.CreatedAt), Favorite: p.Favorite, Tags: []string{}, ReplyTo: p.ReplyTo, RepostOf: p.RepostOf}
 		for _, t := range p.Tags {
 			ep.Tags = append(ep.Tags, names[t])
 		}

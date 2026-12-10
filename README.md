@@ -32,6 +32,7 @@ Write a line, press Enter, and it's saved. Tags keep it findable later. Everythi
 
 **Finding and keeping**
 
+- Add or remove a post from Favorites using its ellipsis menu.
 - Search across posts and attachment names.
 - Deleted posts go to the Trash for 30 days. Restore them from there, or delete them forever.
 - Copy a post's link (`tori://post/p_...`) from its hover menu. Paste it into another post, or into any app, and clicking it opens that post's thread in Tori.
@@ -104,6 +105,7 @@ AI agents can inspect the full command and flag contract with `tori schema`.
 tori schema                                        # full JSON spec of commands, args, flags, and exit codes
 tori info                                          # library location, counts, tags, and look settings
 tori post list --limit 10                          # recent posts with resolved tags, tasks, and file paths
+tori post list --view favorites                    # saved favorites
 tori post create "Captured an idea" --tag Ideas    # create a post (use --body or --stdin for '-' lists)
 tori post update p_... --add-tag Decisions          # patch body, tags, or attachments on an existing post
 tori task list                                     # open checklist items across posts

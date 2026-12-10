@@ -28,7 +28,7 @@ func renderText(w io.Writer, v any) error {
 		}
 		fmt.Fprintf(w, "Tori %s\n", x.Version)
 		fmt.Fprintf(w, "Library: %s%s\n", x.LibraryPath, suffix)
-		fmt.Fprintf(w, "Posts: %d active, %d untagged, %d in trash\n", x.Counts.All, x.Counts.Untagged, x.Counts.Trash)
+		fmt.Fprintf(w, "Posts: %d active, %d favorites, %d untagged, %d in trash\n", x.Counts.All, x.Counts.Favorites, x.Counts.Untagged, x.Counts.Trash)
 		fmt.Fprintf(w, "Attachments: %d (%s)\n", x.Attachments, formatBytes(x.SizeBytes))
 		fmt.Fprintf(w, "Look: appearance=%s font=%s fontSize=%dpx\n", x.Look.Appearance, x.Look.Font, x.Look.FontSize)
 		if len(x.Tags) > 0 {
@@ -151,6 +151,9 @@ func renderText(w io.Writer, v any) error {
 
 func renderTextPost(w io.Writer, p cliPost) {
 	header := fmt.Sprintf("%s · %s", p.ID, p.CreatedAt)
+	if p.Favorite {
+		header += " ★"
+	}
 	if p.Deleted {
 		header += " [TRASH]"
 	}

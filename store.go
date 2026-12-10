@@ -35,7 +35,7 @@ func (s *Store) read() func() {
 	return s.mu.RUnlock
 }
 
-const schemaVersion = 4
+const schemaVersion = 5
 
 const schema = `
 CREATE TABLE IF NOT EXISTS sync_meta (
@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS posts (
 	purged_at  INTEGER,
 	reply_to   TEXT,
 	repost_of  TEXT,
+	favorite   INTEGER NOT NULL DEFAULT 0 CHECK (favorite IN (0, 1)),
 	hlc        TEXT NOT NULL DEFAULT '',
 	sync_state INTEGER NOT NULL DEFAULT 1
 );
@@ -111,6 +112,9 @@ CREATE INDEX IF NOT EXISTS attachments_post ON attachments(post_id) WHERE delete
 CREATE INDEX IF NOT EXISTS attachments_dirty ON attachments(sync_state) WHERE sync_state != 0;
 `
 
+const favoritesIndex = `CREATE INDEX IF NOT EXISTS posts_favorites ON posts(created_at, id)
+	WHERE favorite = 1 AND deleted_at IS NULL AND purged_at IS NULL`
+
 type starterTag struct {
 	ID       string
 	Position string
@@ -133,8 +137,10 @@ func OpenStore(dir string) (*Store, error) {
 	if err := os.MkdirAll(files, 0o755); err != nil {
 		return nil, err
 	}
+	// Write transactions take the lock before reading, including when both
+	// the app and CLI open a library that needs upgrading.
 	dsn := "file:" + filepath.Join(dir, "tori.db") +
-		"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
+		"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)&_txlock=immediate"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -153,54 +159,69 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
 		return err
 	}
-	if v == schemaVersion {
-		var dev string
-		err := s.db.QueryRow(`SELECT value FROM sync_meta WHERE key = 'device_id'`).Scan(&dev)
-		if errors.Is(err, sql.ErrNoRows) || (err == nil && dev == "") {
-			dev = newDeviceID()
-			if _, err := s.db.Exec(`INSERT OR REPLACE INTO sync_meta (key, value) VALUES ('device_id', ?)`, dev); err != nil {
-				return err
-			}
-		} else if err != nil {
+	if v != schemaVersion {
+		if err := s.upgradeSchema(); err != nil {
 			return err
 		}
-		s.deviceID = dev
-		return nil
 	}
-	if v > schemaVersion {
-		return fmt.Errorf("database schema v%d is newer than this version of Tori supports (v%d); update Tori", v, schemaVersion)
+	var dev string
+	err := s.db.QueryRow(`SELECT value FROM sync_meta WHERE key = 'device_id'`).Scan(&dev)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && dev == "") {
+		dev = newDeviceID()
+		if _, err := s.db.Exec(`INSERT OR REPLACE INTO sync_meta (key, value) VALUES ('device_id', ?)`, dev); err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
 	}
-	if v > 0 {
-		return fmt.Errorf("incompatible database schema v%d (expected v%d); remove tori.db to recreate", v, schemaVersion)
-	}
+	s.deviceID = dev
+	return nil
+}
 
+func (s *Store) upgradeSchema() error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(schema); err != nil {
+	// Check again with the write lock held in case another process upgraded it.
+	var v int
+	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
 		return err
 	}
-	deviceID := newDeviceID()
-	if _, err := tx.Exec(`INSERT INTO sync_meta (key, value) VALUES ('device_id', ?)`, deviceID); err != nil {
-		return err
-	}
-	now := nowMs()
-	for _, t := range starterTags {
-		if _, err := tx.Exec(`INSERT INTO tags (id, name, icon, color, position, created_at, updated_at, hlc, sync_state) VALUES (?, ?, ?, ?, ?, ?, 0, ?, 1)`,
-			t.ID, t.Name, t.Icon, t.Color, t.Position, now, starterHLC); err != nil {
+	switch {
+	case v == schemaVersion:
+		return nil
+	case v == 4:
+		if _, err := tx.Exec(`ALTER TABLE posts ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0 CHECK (favorite IN (0, 1))`); err != nil {
 			return err
 		}
+	case v == 0:
+		if _, err := tx.Exec(schema); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO sync_meta (key, value) VALUES ('device_id', ?)`, newDeviceID()); err != nil {
+			return err
+		}
+		now := nowMs()
+		for _, t := range starterTags {
+			if _, err := tx.Exec(`INSERT INTO tags (id, name, icon, color, position, created_at, updated_at, hlc, sync_state) VALUES (?, ?, ?, ?, ?, ?, 0, ?, 1)`,
+				t.ID, t.Name, t.Icon, t.Color, t.Position, now, starterHLC); err != nil {
+				return err
+			}
+		}
+	case v > schemaVersion:
+		return fmt.Errorf("database schema v%d is newer than this version of Tori supports (v%d); update Tori", v, schemaVersion)
+	default:
+		return fmt.Errorf("incompatible database schema v%d (expected v%d); remove tori.db to recreate", v, schemaVersion)
+	}
+	if _, err := tx.Exec(favoritesIndex); err != nil {
+		return err
 	}
 	if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	s.deviceID = deviceID
-	return nil
+	return tx.Commit()
 }
 
 // trashDays is how long the trash keeps a deleted post.
@@ -351,7 +372,7 @@ func (s *Store) purge(cond string, args ...any) error {
 		for _, id := range chunk {
 			postArgs = append(postArgs, id)
 		}
-		if _, err := tx.Exec(`UPDATE posts SET body = '', purged_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id IN (`+in+`)`, postArgs...); err != nil {
+		if _, err := tx.Exec(`UPDATE posts SET body = '', favorite = 0, purged_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id IN (`+in+`)`, postArgs...); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(`UPDATE post_tags SET deleted_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE deleted_at IS NULL AND post_id IN (`+in+`)`, postArgs...); err != nil {

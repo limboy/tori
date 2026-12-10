@@ -46,9 +46,10 @@ export interface Change {
   what: string;
 }
 
-/** Counts are the numbers beside All posts, Untagged and Trash. */
+/** Counts are the numbers beside the built-in views. */
 export interface Counts {
   all: number;
+  favorites: number;
   untagged: number;
   trash: number;
 }
@@ -102,6 +103,7 @@ export interface Post {
   body: string;
   /** CreatedAt is in milliseconds since the Unix epoch. */
   createdAt: number;
+  favorite: boolean;
   tags: string[];
   attachments: Attachment[];
   /**
@@ -131,9 +133,8 @@ export interface PostLink {
 /** Query selects a page of the feed. */
 export interface Query {
   /**
-   * View is "all", "untagged", "trash", a tag's ID, or "thread:<post ID>": the
-   * thread that post is part of, from the post that started it, with the
-   * quotes of its posts.
+   * View is "all", "favorites", "untagged", "trash", a tag's ID, or
+   * "thread:<post ID>" for that post's conversation and its quotes.
    */
   view: string;
   search: string;
@@ -193,10 +194,7 @@ export interface TagInput {
 
 /** Posts manages the feed. */
 export const Posts = {
-  /**
-   * Counts returns how many posts there are, how many have no tag, and how
-   * many are in the trash.
-   */
+  /** Counts returns the number of posts in each built-in view. */
   counts: bind<[], Counts>("Posts.Counts", () => []),
   /**
    * Create publishes a post with its tags and the attachments the composer
@@ -226,6 +224,8 @@ export const Posts = {
   list: bind<[Query], FeedPage>("Posts.List", (q: Query) => [q]),
   /** Restore brings back a deleted post, and the retweets deleted with it. */
   restore: bind<[string], void>("Posts.Restore", (id: string) => [id]),
+  /** SetFavorite adds a post to Favorites or removes it. */
+  setFavorite: bind<[string, boolean], void>("Posts.SetFavorite", (id: string, favorite: boolean) => [id, favorite]),
   /**
    * SetTask ticks or unticks the task on a line of a post's text, counting
    * from 0, as the post shows it.
