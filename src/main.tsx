@@ -7,4 +7,15 @@ import { followLook } from "./look";
 const settings = location.hash === "#settings";
 document.documentElement.classList.toggle("settings-page", settings);
 followLook();
+
+// The web view's own right-click menu (Reload, Inspect Element…) isn't
+// for an app. It stays where it's useful: in text fields, for spelling,
+// cut and paste, and over selected text, for Copy and Look Up.
+document.addEventListener("contextmenu", (e) => {
+  const target = e.target as Element | null;
+  if (target?.closest?.("input, textarea, [contenteditable]:not([contenteditable='false'])")) return;
+  if (!getSelection()?.isCollapsed) return;
+  e.preventDefault();
+});
+
 render(settings ? <SettingsPage /> : <App />, document.getElementById("app")!);
