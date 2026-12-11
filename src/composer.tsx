@@ -487,7 +487,6 @@ export function Composer(props: {
             {menu ? (
               <TagMenu
                 class="above"
-                title="Tags for this post"
                 tags={tags}
                 selected={chosen}
                 onToggle={(id) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]))}

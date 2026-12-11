@@ -192,7 +192,6 @@ export function TagMenu(props: {
   tags: Tag[];
   selected: string[];
   class: string;
-  title: string;
   onToggle: (id: string) => void;
   onCreate: (name: string) => void;
   onClose: () => void;
@@ -214,6 +213,9 @@ export function TagMenu(props: {
       parts.slice(0, -1).every((p) => p !== "" && [...p].length <= MAX_TAG_PART);
     return prefix ? "Type a name after / to nest a tag." : "Not a valid tag name.";
   })();
+
+  // The search field takes the keys as soon as the menu opens.
+  useEffect(() => input.current?.focus(), []);
 
   useEffect(() => {
     const away = (e: MouseEvent) => {
@@ -245,10 +247,8 @@ export function TagMenu(props: {
 
   return (
     <div class={"pop " + props.class} ref={ref}>
-      <div class="pop-hint">{props.title}</div>
       <input
         ref={input}
-        autoFocus
         placeholder="Find or create a tag"
         value={q}
         aria-label="Find or create a tag"
