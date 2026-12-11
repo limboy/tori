@@ -3,6 +3,11 @@
 Each version's section is what Tori's update window shows when that version
 is out. Add one, under a `## <version>` heading, before tagging a release.
 
+## 0.3.3
+
+- Opening the tag menu puts the cursor in its search field, so you can start typing right away.
+- The tag menu no longer has a title, so it takes up less room.
+
 ## 0.3.2
 
 - A new Tasks view in the sidebar lists the open checklist tasks from all your posts.
