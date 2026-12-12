@@ -358,6 +358,7 @@ func TestRetweetsMigrationFromV5(t *testing.T) {
 	// Recreate the v5 schema, with retweets and quotes, around existing data.
 	db := posts.s.db
 	for _, q := range []string{
+		`ALTER TABLE posts DROP COLUMN title`,
 		`ALTER TABLE posts ADD COLUMN repost_of TEXT`,
 		`CREATE INDEX posts_repost_of ON posts(repost_of) WHERE repost_of IS NOT NULL`,
 		`INSERT INTO posts (id, body, created_at, updated_at, repost_of, favorite) VALUES
@@ -502,7 +503,7 @@ func TestFavoritesMigrationFromV4(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Recreate the v4 schema around existing data.
-	if _, err := posts.s.db.Exec(`DROP INDEX posts_favorites; ALTER TABLE posts DROP COLUMN favorite; ALTER TABLE posts ADD COLUMN repost_of TEXT; PRAGMA user_version = 4`); err != nil {
+	if _, err := posts.s.db.Exec(`DROP INDEX posts_favorites; ALTER TABLE posts DROP COLUMN favorite; ALTER TABLE posts DROP COLUMN title; ALTER TABLE posts ADD COLUMN repost_of TEXT; PRAGMA user_version = 4`); err != nil {
 		t.Fatal(err)
 	}
 	dir, deviceID := posts.s.dir, posts.s.deviceID

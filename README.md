@@ -16,6 +16,13 @@ Write a line, press Enter, and it's saved. Tags keep it findable later. Everythi
 - Light Markdown: **bold**, *italic*, `code`, quotes, lists, code blocks and links.
 - Checklists: write `- [ ] milk` and tick the box right in the timeline. Tasks in the sidebar gathers every post with something left to tick, and counts the open tasks.
 
+**Articles**
+
+- For something longer than a post, open Articles in the sidebar and choose Write article: a title, tags, and as much text as you need, with `##` headings, quotes, lists and `---` rules.
+- Publish (⌘↩) posts it; Discard (Esc) throws it away, and Undo in the toast brings it back. There are no drafts.
+- An article shows in Activities as a card with its title, opening lines and reading time. Open it to read it in full, with its replies and backlinks under it, and edit it from its menu: changes save as you type.
+- The sidebar keeps them apart: Activities has posts and articles together, Posts only posts, Articles only articles.
+
 **Replies and links**
 
 - Reply to any post from its menu to keep a thought going. Replies show the post they answer, and a post with replies links to its thread, where new posts carry the thread on. Esc cancels a reply.
@@ -53,7 +60,7 @@ Write a line, press Enter, and it's saved. Tags keep it findable later. Everythi
 | `#` | Tag the post you're writing |
 | ⌘L | Jump to the composer |
 | ⌘F | Search |
-| ⌘0 | All posts |
+| ⌘0 | Activities (posts and articles) |
 | ⌘1 – ⌘9 | Open the first nine tags |
 | ⌘\ | Show or hide the sidebar |
 | ⌘E | Export |
@@ -111,6 +118,8 @@ tori post list --view tasks                        # posts with open checklist t
 tori post favorite p_...                           # add a post to Favorites
 tori post unfavorite tori://post/p_...              # remove a post from Favorites
 tori post create "Captured an idea" --tag Ideas    # create a post (use --body or --stdin for '-' lists)
+tori post create --title "On tags" --body-file essay.md  # publish an article
+tori post list --view articles                     # articles only (--view posts for posts only)
 tori post update p_... --add-tag Decisions          # patch body, tags, or attachments on an existing post
 tori task list                                     # open checklist items across posts
 tori search "architecture" --tag Ideas             # search posts and attachment names

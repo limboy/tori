@@ -1,7 +1,8 @@
 // A small Markdown renderer for posts: paragraphs, > quotes, - and 1. lists
 // with - [ ] tasks, ``` code blocks, and inline **bold**, *italic*, `code`
-// and links, among them links to posts, tori://post/<id>. It builds
-// elements, never HTML strings, so a post can't inject markup.
+// and links, among them links to posts, tori://post/<id>. Articles also have
+// # headings and --- rules. It builds elements, never HTML strings, so a
+// post can't inject markup.
 import type { ComponentChildren } from "preact";
 
 /** A list item; a task's has done, and the line of the body it is on. */
@@ -11,9 +12,11 @@ type Block =
   | { t: "p"; text: string }
   | { t: "quote"; text: string }
   | { t: "ul" | "ol"; items: Item[] }
-  | { t: "code"; text: string };
+  | { t: "code"; text: string }
+  | { t: "h"; level: 1 | 2 | 3; text: string }
+  | { t: "hr" };
 
-function parse(src: string): Block[] {
+function parse(src: string, article = false): Block[] {
   const out: Block[] = [];
   let para: string[] | null = null;
   let list: { t: "ul" | "ol"; items: Item[] } | null = null;
@@ -40,6 +43,19 @@ function parse(src: string): Block[] {
       endPara();
       endList();
       code = [];
+      continue;
+    }
+    const h = article ? /^(#{1,3})\s+(.*)$/.exec(line) : null;
+    if (h) {
+      endPara();
+      endList();
+      out.push({ t: "h", level: h[1]!.length as 1 | 2 | 3, text: h[2]!.trim() });
+      continue;
+    }
+    if (article && /^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
+      endPara();
+      endList();
+      out.push({ t: "hr" });
       continue;
     }
     const q = /^>\s?(.*)$/.exec(line);
@@ -185,26 +201,36 @@ export function openTasks(src: string) {
  * Post text. With onToggle, tasks can be ticked: it gets the line of the
  * body the task is on and whether it is now done. onOpenPost opens the post
  * a post link names. A line that is only a link to one of cards is left
- * out: that post shows as a card under the text.
+ * out: that post shows as a card under the text. An article's text also has
+ * headings and rules.
  */
 export function Markdown({
   text,
   onToggle,
   onOpenPost,
   cards,
+  article,
 }: {
   text: string;
   onToggle?: (line: number, done: boolean) => void;
   onOpenPost?: (id: string) => void;
   cards?: string[];
+  article?: boolean;
 }) {
   const inline = (s: string) => inlineOf(s, onOpenPost);
-  const blocks = parse(cards?.length ? withoutLinkLines(text, cards) : text);
+  const blocks = parse(cards?.length ? withoutLinkLines(text, cards) : text, article);
   if (!blocks.length) return null;
   return (
-    <div class="md">
+    <div class={"md" + (article ? " article" : "")}>
       {blocks.map((b, i) => {
         switch (b.t) {
+          case "h": {
+            // The article's title is its h1, so its headings start at h2.
+            const H = (["h2", "h3", "h4"] as const)[b.level - 1]!;
+            return <H key={i}>{inline(b.text)}</H>;
+          }
+          case "hr":
+            return <hr key={i} />;
           case "p":
             return <p key={i}>{inline(b.text)}</p>;
           case "quote":

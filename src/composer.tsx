@@ -66,6 +66,7 @@ export function videoSize(url: string): Promise<{ w: number; h: number } | null>
 
 /** A line of a post's text for a one-line preview, without Markdown marks. */
 export function snippet(p: Post) {
+  if (p.title) return p.title;
   const text = p.body
     .replace(/```[\s\S]*?(```|$)/g, " code ")
     .replace(/^\s*(>|[-*]|\d+\.)\s?/gm, "")
@@ -247,6 +248,7 @@ export function Composer(props: {
     setSending(true);
     setError("");
     const input = {
+    title: editing?.title ?? "",
     body: draft,
     tags: chosen,
     attachments: ready.map((f) => f.att!.id),

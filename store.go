@@ -59,7 +59,7 @@ func (s *Store) read() func() {
 	return s.mu.RUnlock
 }
 
-const schemaVersion = 6
+const schemaVersion = 7
 
 const schema = `
 CREATE TABLE IF NOT EXISTS sync_meta (
@@ -91,6 +91,7 @@ CREATE TABLE IF NOT EXISTS posts (
 	purged_at  INTEGER,
 	reply_to   TEXT,
 	favorite   INTEGER NOT NULL DEFAULT 0 CHECK (favorite IN (0, 1)),
+	title      TEXT NOT NULL DEFAULT '',
 	hlc        TEXT NOT NULL DEFAULT '',
 	sync_state INTEGER NOT NULL DEFAULT 1
 );
@@ -214,13 +215,19 @@ func (s *Store) upgradeSchema() error {
 	switch {
 	case v == schemaVersion:
 		return nil
-	case v == 4 || v == 5:
+	case v >= 4 && v <= 6:
 		if v == 4 {
 			if _, err := tx.Exec(`ALTER TABLE posts ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0 CHECK (favorite IN (0, 1))`); err != nil {
 				return err
 			}
 		}
-		if err := dropRetweets(tx); err != nil {
+		if v <= 5 {
+			if err := dropRetweets(tx); err != nil {
+				return err
+			}
+		}
+		// v7: a post with a title is an article.
+		if _, err := tx.Exec(`ALTER TABLE posts ADD COLUMN title TEXT NOT NULL DEFAULT ''`); err != nil {
 			return err
 		}
 	case v == 0:
@@ -448,7 +455,7 @@ func (s *Store) purge(cond string, args ...any) error {
 		for _, id := range chunk {
 			postArgs = append(postArgs, id)
 		}
-		if _, err := tx.Exec(`UPDATE posts SET body = '', favorite = 0, purged_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id IN (`+in+`)`, postArgs...); err != nil {
+		if _, err := tx.Exec(`UPDATE posts SET body = '', title = '', favorite = 0, purged_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id IN (`+in+`)`, postArgs...); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(`UPDATE post_tags SET deleted_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE deleted_at IS NULL AND post_id IN (`+in+`)`, postArgs...); err != nil {

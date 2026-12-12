@@ -4,13 +4,22 @@ import { Files, Links, Posts, Tags, events, type Counts, type DayCount, type Pos
 import { Markdown, openTasks, postLinks } from "./markdown";
 import { COLORS, TagContextMenu, TagEditor, TagPill, Tile, isNestedUnder, siblingsOf, tagTree, treeOrder } from "./tags";
 import { Composer, Glyph, REPLY_ICON, isVideo, sizeLabel, snippet, type Context } from "./composer";
+import { ARTICLE_ICON, ArticleCard, ArticleEditor, readTime, type ArticleText } from "./article";
 import { Video } from "./video";
 import { Menu } from "./menu";
 import { TagList } from "./taglist";
 import { ANY_TIME, Heatmap, bounds, inRange, isAnyTime, rangeLabel, rangePhrase, type Range } from "./dates";
 
 const PAGE = 50;
-const VIEW_NAMES = { all: "All posts", favorites: "Favorites", tasks: "Tasks", untagged: "Untagged", trash: "Trash" } as const;
+const VIEW_NAMES = {
+  all: "Activities",
+  posts: "Posts",
+  articles: "Articles",
+  favorites: "Favorites",
+  tasks: "Tasks",
+  untagged: "Untagged",
+  trash: "Trash",
+} as const;
 const message = (e: unknown) => (isCallError(e) || e instanceof Error ? e.message : String(e));
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -36,11 +45,14 @@ const clock = (ms: number) => {
 };
 
 type Editor = { tag?: Tag; parent?: Tag } | null;
+/** The article being written: a new one, maybe brought back after it was closed, or one being edited. */
+type Writing = { post?: Post; seed?: ArticleText } | null;
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 type Part = "replies" | "backlinks";
 
-const ALL_ICON = "M3 4.5h10M3 8h10M3 11.5h6";
+const ALL_ICON = "M2 8.5h2.5l1.8-4.5 3.4 8 1.8-3.5H14";
+const POSTS_ICON = "M3 4.5h10M3 8h10M3 11.5h6";
 const FAVORITE_ICON = "M8 2l1.8 3.7 4.1.6-3 2.9.7 4.1L8 11.4l-3.6 1.9.7-4.1-3-2.9 4.1-.6z";
 const TASKS_ICON = "M4 2.5h8A1.5 1.5 0 0 1 13.5 4v8a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 12V4A1.5 1.5 0 0 1 4 2.5zM5.5 8.2l1.8 1.8 3.2-3.8";
 const UNTAGGED_ICON = "M3 3h5.5l4.5 4.5-5.5 5.5L3 8.5zM6 6h.01";
@@ -85,7 +97,7 @@ function FixedRow(props: { name: string; path: string; color: string; count: num
 
 export function App() {
   const [tags, setTags] = useState<Tag[]>([]);
-  const [counts, setCounts] = useState<Counts>({ all: 0, favorites: 0, tasks: 0, untagged: 0, trash: 0 });
+  const [counts, setCounts] = useState<Counts>({ all: 0, posts: 0, articles: 0, favorites: 0, tasks: 0, untagged: 0, trash: 0 });
   const [view, setView] = useState("all");
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
@@ -112,6 +124,10 @@ export function App() {
   };
   // The post whose edit form shows in its place.
   const [editing, setEditing] = useState<string | null>(null);
+  // The article editor, which shows in place of the timeline.
+  const [writing, setWriting] = useState<Writing>(null);
+  // What the new article being written holds, to bring it back if it is closed.
+  const writingText = useRef<ArticleText | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   const [lightbox, setLightbox] = useState<string | null>(null);
   const [openText, setOpenText] = useState<Set<string>>(new Set());
@@ -151,6 +167,7 @@ export function App() {
   const viewTag = byId.get(view);
   const thread = view.startsWith("thread:");
   const favorites = view === "favorites";
+  const articles = view === "articles";
   const tasks = view === "tasks";
   // The trash shows deleted posts, to restore or delete for good, and no composer.
   const trash = view === "trash";
@@ -218,7 +235,7 @@ export function App() {
     return events.toriChanged.on((c) => {
       loadTags();
       if (c.what === "library") {
-        // Settings opened another library: start over in All posts.
+        // Settings opened another library: start over in Activities.
         setView("all");
         setSearch("");
         setQuery("");
@@ -293,7 +310,7 @@ export function App() {
     return () => mq.removeEventListener("change", on);
   }, []);
 
-  // Shortcuts: ⌘F search, ⌘\ sidebar, ⌘0 all posts, ⌘1–9 tags, ⌘L the composer.
+  // Shortcuts: ⌘F search, ⌘\ sidebar, ⌘0 Activities, ⌘1–9 tags, ⌘L the composer.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
@@ -317,7 +334,28 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [tags, view]);
 
+  // A new article closed before it was published can be brought back once.
+  const closeWriting = () => {
+    const text = writingText.current;
+    writingText.current = null;
+    const isNew = writing && !writing.post;
+    setWriting(null);
+    if (isNew && text && (text.title.trim() || text.body.trim()))
+      showToast("Article discarded", () => {
+        setWriting({ seed: text });
+        writingText.current = text;
+        setToast(null);
+      });
+  };
+
+  const startArticle = () => {
+    writingText.current = null;
+    setEditing(null);
+    setWriting({});
+  };
+
   const go = (v: string) => {
+    if (writing) closeWriting();
     setView(v);
     setEditing(null);
     if (narrow) setSide(false);
@@ -332,6 +370,7 @@ export function App() {
     focusOn.current = id;
     setContext(null);
     setEditing(null);
+    if (writing) closeWriting();
     setSearch("");
     setView(`thread:${id}`);
   };
@@ -498,9 +537,12 @@ export function App() {
     else groups.push({ key: k, label: dayLabel(p.createdAt), items: [p] });
   }
 
-  const fixedView = favorites || tasks || trash || view === "untagged" ? view : "all";
-  const title = thread ? "Thread" : viewTag?.name ?? VIEW_NAMES[fixedView];
-  const total = thread ? posts.length : viewTag?.count ?? counts[fixedView];
+  const fixedView = favorites || tasks || trash || articles || view === "untagged" || view === "posts" ? view : "all";
+  // An article's thread reads as the article, with its replies under it.
+  const rootPost = thread ? posts.find((p) => p.id === root) : undefined;
+  const reading = !!rootPost?.title;
+  const title = thread ? (reading ? "Article" : "Thread") : viewTag?.name ?? VIEW_NAMES[fixedView as keyof typeof VIEW_NAMES];
+  const total = thread ? posts.length : viewTag?.count ?? counts[fixedView as keyof typeof VIEW_NAMES];
   const before = new Map(visible.map((p, i) => [p.id, visible[i - 1]?.id]));
   // In a thread, new posts carry on from its latest reply.
   const last = thread ? conversation[conversation.length - 1] : undefined;
@@ -523,13 +565,33 @@ export function App() {
   // The other posts a post links to, which show as cards under its text.
   const cardsOf = (p: Post) => postLinks(p.body).filter((id) => id !== p.id);
 
+  // An article shows as a card, except in its own thread, where it is read in full.
+  const asCard = (p: Post) => !!p.title && !(thread && p.id === root);
+
   const content = (p: Post) => {
+    if (asCard(p)) return <ArticleCard post={p} onOpen={() => openThread(p.id)} />;
     const imgs = p.attachments.filter((a) => a.kind === "image");
     const videos = p.attachments.filter((a) => a.url && !badVideos.has(a.id) && isVideo(a));
     const others = p.attachments.filter((a) => a.kind !== "image" && !videos.includes(a));
     return (
       <>
-        {p.body ? <Markdown text={p.body} cards={cardsOf(p)} onToggle={trash ? undefined : (line, done) => toggleTask(p, line, done)} onOpenPost={openThread} /> : null}
+        {p.title ? (
+          <header class="reader-head">
+            <h1 class="reader-title">{p.title}</h1>
+            <span class="reader-meta">
+              {dayLabel(p.createdAt)} · {readTime(p.body)}
+            </span>
+          </header>
+        ) : null}
+        {p.body ? (
+          <Markdown
+            text={p.body}
+            article={!!p.title}
+            cards={cardsOf(p)}
+            onToggle={trash ? undefined : (line, done) => toggleTask(p, line, done)}
+            onOpenPost={openThread}
+          />
+        ) : null}
         {imgs.length ? (
           <div class={"images" + (imgs.length === 1 ? " one" : "")}>
             {imgs.map((a) => (
@@ -615,9 +677,10 @@ export function App() {
         <span class="ref-main">
           <span class="ref-meta">
             {label ? `${label} · ` : ""}
+            {r.title ? `Article · ${readTime(r.body)} · ` : ""}
             {dayLabel(r.createdAt)} · {clock(r.createdAt)}
           </span>
-          <span class="ref-text">{snippet(r)}</span>
+          <span class={"ref-text" + (r.title ? " ref-title" : "")}>{snippet(r)}</span>
         </span>
         {img ? <img src={img.url} alt="" loading="lazy" /> : null}
       </button>
@@ -633,7 +696,9 @@ export function App() {
           ? `${shown} ${posts.length === 1 && !hasMore ? "post" : "posts"} · ${rangeLabel(range)}`
           : tasks
             ? `${total} open ${total === 1 ? "task" : "tasks"}`
-            : `${total} ${total === 1 ? "post" : "posts"}`;
+            : articles
+              ? `${total} ${total === 1 ? "article" : "articles"}`
+              : `${total} ${total === 1 ? "post" : "posts"}`;
 
   return (
     <div class="app">
@@ -661,6 +726,8 @@ export function App() {
           </div>
           <div class="list">
             <FixedRow name={VIEW_NAMES.all} path={ALL_ICON} color="#2b2b30" count={counts.all} current={view === "all"} onClick={() => go("all")} />
+            <FixedRow name={VIEW_NAMES.posts} path={POSTS_ICON} color="#5a5a60" count={counts.posts} current={view === "posts"} onClick={() => go("posts")} />
+            <FixedRow name={VIEW_NAMES.articles} path={ARTICLE_ICON} color="#b5532f" count={counts.articles} current={articles} onClick={() => go("articles")} />
             <FixedRow name={VIEW_NAMES.favorites} path={FAVORITE_ICON} color="#93601b" count={counts.favorites} current={favorites} onClick={() => go("favorites")} />
             <FixedRow name={VIEW_NAMES.tasks} path={TASKS_ICON} color="#3a7d5c" count={counts.tasks} current={tasks} onClick={() => go("tasks")} />
             <FixedRow name={VIEW_NAMES.untagged} path={UNTAGGED_ICON} color="#8e8e93" count={counts.untagged} current={view === "untagged"} onClick={() => go("untagged")} />
@@ -703,7 +770,29 @@ export function App() {
       {narrow ? <button class={"side-scrim" + (side ? "" : " closed")} aria-label="Close sidebar" tabIndex={side ? 0 : -1} onClick={() => setSide(false)} /> : null}
 
       <main class="main">
-        <header class={"head" + (side && !narrow ? "" : " inset")}>
+        {writing ? (
+          <ArticleEditor
+            key={writing.post?.id ?? "new"}
+            tags={tags}
+            post={writing.post}
+            seed={writing.seed}
+            headClass={"head" + (side && !narrow ? "" : " inset")}
+            revealSidebar={() => setSide(true)}
+            onCreateTag={createTag}
+            onChange={(t) => {
+              if (!writing.post) writingText.current = t;
+            }}
+            onPublished={(p) => {
+              writingText.current = null;
+              setWriting(null);
+              openThread(p.id);
+            }}
+            onSaved={(p) => setPosts((ps) => ps.map((x) => (x.id === p.id ? p : x)))}
+            onClose={closeWriting}
+          />
+        ) : null}
+        {/* Hidden, not gone, while an article is written, so the composer keeps its draft. */}
+        <header class={"head" + (side && !narrow ? "" : " inset")} hidden={!!writing}>
           <button class="icon-btn reveal" aria-label="Show sidebar" title="Show sidebar (⌘\)" onClick={() => setSide(true)}>
             <SidebarIcon />
           </button>
@@ -737,10 +826,19 @@ export function App() {
               Empty Trash
             </button>
           ) : null}
+          {articles ? (
+            <button class="write-btn" onClick={startArticle}>
+              <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true">
+                <path d="M7 2.5v9M2.5 7h9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+              </svg>
+              Write article
+            </button>
+          ) : null}
         </header>
 
         <div
           class="feed"
+          hidden={!!writing}
           ref={feed}
           onScroll={(e) => {
             const el = e.currentTarget;
@@ -788,6 +886,14 @@ export function App() {
                   <>
                     <strong>Nothing to do</strong>Write a line like “- [ ] call the bank” in a post, and it waits here until you tick it.
                   </>
+                ) : articles ? (
+                  <>
+                    <strong>No articles yet</strong>Use Write article for something longer than a post: a title, headings and room to think.
+                  </>
+                ) : view === "posts" ? (
+                  <>
+                    <strong>No posts yet</strong>Write anything below and press Enter.
+                  </>
                 ) : view === "untagged" ? (
                   <>
                     <strong>Every post has a tag</strong>Nice and tidy.
@@ -825,11 +931,15 @@ export function App() {
                   // In a thread, a reply right under its post needs no card.
                   const showRef = !!p.replyTo && !(thread && before.get(p.id) === p.replyTo);
                   return (
-                    <article key={p.id} data-post={p.id} class={"post" + (fresh === p.id ? " fresh" : "") + (postMenu?.id === p.id ? " menu-open" : "")}>
+                    <article
+                      key={p.id}
+                      data-post={p.id}
+                      class={"post" + (reading && p.id === root ? " reader" : "") + (fresh === p.id ? " fresh" : "") + (postMenu?.id === p.id ? " menu-open" : "")}
+                    >
                       {showRef ? card(p.ref, "The post this replies to was deleted", "Replying to") : null}
                       {content(p)}
-                      {/* Under the post it links to, a backlink needs no card of it. */}
-                      {cardsOf(p)
+                      {/* Under the post it links to, a backlink needs no card of it; an article's card has none. */}
+                      {(asCard(p) ? [] : cardsOf(p))
                         .filter((id) => !(shownPart === "backlinks" && placedUnder.get(p.id) === id))
                         .map((id) =>
                           card(
@@ -926,7 +1036,7 @@ export function App() {
                             {p.favorite ? "Remove from Favorites" : "Add to Favorites"}
                           </button>
                           <div class="menu-sep" role="separator" />
-                          <button class="menu-item" role="menuitem" onClick={menuAct(() => setEditing(p.id))}>
+                          <button class="menu-item" role="menuitem" onClick={menuAct(() => (p.title ? setWriting({ post: p }) : setEditing(p.id)))}>
                             <Glyph d={EDIT_ICON} />
                             Edit
                           </button>
@@ -963,8 +1073,8 @@ export function App() {
           ) : null}
         </div>
 
-        {/* Hidden rather than gone in the trash, so a draft survives a look in it. */}
-        <div class="composer-slot" hidden={trash}>
+        {/* Hidden rather than gone in the trash and Articles, so a draft survives a look in them. */}
+        <div class="composer-slot" hidden={trash || articles || !!writing}>
           <Composer
             tags={tags}
             viewTag={viewTag}
@@ -983,6 +1093,7 @@ export function App() {
               if (thread) setView(back);
               else if (
                 view !== "all" &&
+                view !== "posts" &&
                 view !== "untagged" &&
                 !(tasks && openTasks(p.body) > 0) &&
                 !p.tags.some((id) => id === view || (viewTag && isNestedUnder(byId.get(id)?.name ?? "", viewTag.name)))

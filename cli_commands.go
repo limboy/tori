@@ -49,6 +49,7 @@ type cliAttachment struct {
 type cliPost struct {
 	ID          string          `json:"id"`
 	URL         string          `json:"url"`
+	Title       string          `json:"title,omitempty"`
 	Body        string          `json:"body"`
 	CreatedAt   string          `json:"createdAt"`
 	CreatedAtMs int64           `json:"createdAtMs"`
@@ -243,9 +244,10 @@ func cliRegistry() []*cliCmdDef {
 		{
 			Path:    []string{"post", "create"},
 			Aliases: []string{"new", "add"},
-			Summary: "Create a post or reply",
+			Summary: "Create a post, reply, or article",
 			Args:    []cliArgDef{{Name: "body", Required: false, Variadic: true, Description: "Post body text (or '-' for stdin)"}},
 			Flags: []cliFlagDef{
+				{Name: "title", Type: "string", Description: "Title; makes the post an article (long-form, up to 100000 characters)"},
 				{Name: "body", Type: "string", Description: "Post body text"},
 				{Name: "body-file", Type: "string", Description: "Read post body from a file"},
 				{Name: "stdin", Type: "bool", Description: "Read post body from stdin"},
@@ -263,6 +265,7 @@ func cliRegistry() []*cliCmdDef {
 				`tori post create --body "- [ ] Buy milk" --tag Reading`,
 				`tori post create "Check this chart" --attach ./chart.png`,
 				`tori post create "Follow-up" --reply-to p_01j...`,
+				`tori post create --title "Why I stopped using folders" --body-file essay.md --tag Ideas`,
 			},
 			Run: runPostCreateCmd,
 		},
@@ -272,6 +275,7 @@ func cliRegistry() []*cliCmdDef {
 			Summary: "Patch an existing post's body, tags, or attachments",
 			Args:    []cliArgDef{{Name: "id", Required: true, Description: "Post ID or tori://post/<id>"}},
 			Flags: []cliFlagDef{
+				{Name: "title", Type: "string", Description: "Replace an article's title"},
 				{Name: "body", Type: "string", Description: "Replace post body"},
 				{Name: "body-file", Type: "string", Description: "Replace post body from a file"},
 				{Name: "stdin", Type: "bool", Description: "Replace post body from stdin"},
@@ -531,7 +535,7 @@ func cliRegistry() []*cliCmdDef {
 
 func postListFlags() []cliFlagDef {
 	return []cliFlagDef{
-		{Name: "view", Type: "string", Default: "all", Enum: []string{"all", "favorites", "tasks", "untagged", "trash"}, Description: "Feed view to list"},
+		{Name: "view", Type: "string", Default: "all", Enum: []string{"all", "posts", "articles", "favorites", "tasks", "untagged", "trash"}, Description: "Feed view to list"},
 		{Name: "tag", Short: "t", Type: "string", Description: "Filter by tag name, #name, or ID"},
 		{Name: "search", Short: "q", Type: "string", Description: "Search in post body and attachment names"},
 		{Name: "from", Type: "string", Description: "Start time bound (inclusive)"},
@@ -544,7 +548,7 @@ func postListFlags() []cliFlagDef {
 
 func searchFlags() []cliFlagDef {
 	return []cliFlagDef{
-		{Name: "view", Type: "string", Default: "all", Enum: []string{"all", "favorites", "tasks", "untagged", "trash"}, Description: "Feed view to search"},
+		{Name: "view", Type: "string", Default: "all", Enum: []string{"all", "posts", "articles", "favorites", "tasks", "untagged", "trash"}, Description: "Feed view to search"},
 		{Name: "tag", Short: "t", Type: "string", Description: "Filter by tag name, #name, or ID"},
 		{Name: "from", Type: "string", Description: "Start time bound (inclusive)"},
 		{Name: "to", Type: "string", Description: "End time bound (exclusive)"},
@@ -567,7 +571,7 @@ func trashListFlags() []cliFlagDef {
 
 func daysFlags() []cliFlagDef {
 	return []cliFlagDef{
-		{Name: "view", Type: "string", Default: "all", Enum: []string{"all", "favorites", "tasks", "untagged", "trash"}, Description: "Feed view to count"},
+		{Name: "view", Type: "string", Default: "all", Enum: []string{"all", "posts", "articles", "favorites", "tasks", "untagged", "trash"}, Description: "Feed view to count"},
 		{Name: "tag", Short: "t", Type: "string", Description: "Filter by tag name, #name, or ID"},
 		{Name: "from", Type: "string", Description: "Start time bound (inclusive)"},
 		{Name: "to", Type: "string", Description: "End time bound (exclusive)"},
@@ -962,6 +966,7 @@ func toCLIPost(p Post, metas map[string]postMeta, tagMap map[string]cliTagRef, f
 	cp := cliPost{
 		ID:          p.ID,
 		URL:         "tori://post/" + p.ID,
+		Title:       p.Title,
 		Body:        p.Body,
 		CreatedAt:   time.UnixMilli(p.CreatedAt).Local().Format(time.RFC3339),
 		CreatedAtMs: p.CreatedAt,
@@ -1396,12 +1401,15 @@ func runPostCreateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 	attachTextFiles := p.list("attach-text-file")
 	attachIDs := p.list("attach-id")
 
-	trimmedBody := strings.TrimSpace(body)
-	if trimmedBody == "" && len(attachFiles) == 0 && len(attachTexts) == 0 && len(attachTextFiles) == 0 && len(attachIDs) == 0 {
-		return nil, usageErr("a post needs some text or an attachment")
+	title := cleanTitle(p.str("title"))
+	if p.has("title") && title == "" {
+		return nil, usageErr("an article needs a title")
 	}
-	if len([]rune(trimmedBody)) > maxBody {
-		return nil, usageErr("posts are %d characters at most", maxBody)
+	if err := checkPost(title, strings.TrimSpace(body), len(attachFiles)+len(attachTexts)+len(attachTextFiles)+len(attachIDs)); err != nil {
+		return nil, usageErr("%s", err.Error())
+	}
+	if title != "" && replyTo != "" {
+		return nil, usageErr("an article can't be a reply")
 	}
 
 	if replyTo != "" {
@@ -1462,6 +1470,7 @@ func runPostCreateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 	}
 
 	created, err := (&Posts{ctx.store}).Create(NewPost{
+		Title:       title,
 		Body:        body,
 		Tags:        tagIDs,
 		Attachments: allAttIDs,
@@ -1489,7 +1498,7 @@ func runPostUpdateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 	}
 
 	mutatingFlags := []string{
-		"body", "body-file", "stdin", "clear-body",
+		"title", "body", "body-file", "stdin", "clear-body",
 		"tag", "clear-tags", "add-tag", "remove-tag",
 		"add-attach", "add-attach-text", "add-attach-text-file", "add-attach-id",
 		"remove-attach", "clear-attachments",
@@ -1527,6 +1536,16 @@ func runPostUpdateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 	}
 	if deleted {
 		return nil, usageErr("post %s is in the trash; restore it before updating", id)
+	}
+
+	nextTitle := existing.Title
+	if p.has("title") {
+		if existing.Title == "" {
+			return nil, usageErr("post %s is not an article; only articles have titles", id)
+		}
+		if nextTitle = cleanTitle(p.str("title")); nextTitle == "" {
+			return nil, usageErr("an article needs a title")
+		}
 	}
 
 	nextBody := existing.Body
@@ -1651,6 +1670,7 @@ func runPostUpdateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 	}
 
 	updated, err := (&Posts{ctx.store}).Update(id, NewPost{
+		Title:       nextTitle,
 		Body:        nextBody,
 		Tags:        nextTags,
 		Attachments: nextAttIDs,
@@ -1658,7 +1678,7 @@ func runPostUpdateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 	if err != nil {
 		batch.rollback()
 		rollbackTags(ctx.store, createdTagIDs)
-		if strings.Contains(err.Error(), "needs some text") || strings.Contains(err.Error(), "characters at most") {
+		if strings.Contains(err.Error(), "needs some text") || strings.Contains(err.Error(), "characters at most") || strings.Contains(err.Error(), "needs a title") {
 			return nil, usageErr("%v", err)
 		}
 		return nil, err

@@ -28,7 +28,7 @@ func renderText(w io.Writer, v any) error {
 		}
 		fmt.Fprintf(w, "Tori %s\n", x.Version)
 		fmt.Fprintf(w, "Library: %s%s\n", x.LibraryPath, suffix)
-		fmt.Fprintf(w, "Posts: %d active, %d favorites, %d untagged, %d in trash; %d open tasks\n", x.Counts.All, x.Counts.Favorites, x.Counts.Untagged, x.Counts.Trash, x.Counts.Tasks)
+		fmt.Fprintf(w, "Posts: %d active (%d posts, %d articles), %d favorites, %d untagged, %d in trash; %d open tasks\n", x.Counts.All, x.Counts.Posts, x.Counts.Articles, x.Counts.Favorites, x.Counts.Untagged, x.Counts.Trash, x.Counts.Tasks)
 		fmt.Fprintf(w, "Attachments: %d (%s)\n", x.Attachments, formatBytes(x.SizeBytes))
 		fmt.Fprintf(w, "Look: appearance=%s font=%s fontSize=%dpx\n", x.Look.Appearance, x.Look.Font, x.Look.FontSize)
 		if len(x.Tags) > 0 {
@@ -154,6 +154,9 @@ func renderText(w io.Writer, v any) error {
 
 func renderTextPost(w io.Writer, p cliPost) {
 	header := fmt.Sprintf("%s · %s", p.ID, p.CreatedAt)
+	if p.Title != "" {
+		header += " · article"
+	}
 	if p.Favorite {
 		header += " ★"
 	}
@@ -177,6 +180,9 @@ func renderTextPost(w io.Writer, p cliPost) {
 		header += " · " + strings.Join(tags, " ")
 	}
 	fmt.Fprintln(w, header)
+	if p.Title != "" {
+		fmt.Fprintln(w, "# "+p.Title)
+	}
 	if p.Body != "" {
 		fmt.Fprintln(w, p.Body)
 	}

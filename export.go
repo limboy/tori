@@ -19,7 +19,9 @@ type exportFile struct {
 }
 
 type exportedPost struct {
-	ID          string               `json:"id"`
+	ID string `json:"id"`
+	// Title is an article's; plain posts have none.
+	Title       string               `json:"title,omitempty"`
 	Body        string               `json:"body"`
 	CreatedAt   time.Time            `json:"createdAt"`
 	Favorite    bool                 `json:"favorite,omitempty"`
@@ -76,7 +78,7 @@ func (s *Store) writeExport(path string) error {
 	dirName := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)) + "-attachments"
 	out := exportFile{App: "Tori", ExportedAt: time.Now(), Tags: tags, Posts: []exportedPost{}}
 	for _, p := range posts {
-		ep := exportedPost{ID: p.ID, Body: p.Body, CreatedAt: time.UnixMilli(p.CreatedAt), Favorite: p.Favorite, Tags: []string{}, ReplyTo: p.ReplyTo}
+		ep := exportedPost{ID: p.ID, Title: p.Title, Body: p.Body, CreatedAt: time.UnixMilli(p.CreatedAt), Favorite: p.Favorite, Tags: []string{}, ReplyTo: p.ReplyTo}
 		for _, t := range p.Tags {
 			ep.Tags = append(ep.Tags, names[t])
 		}

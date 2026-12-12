@@ -67,6 +67,9 @@ type Attachment struct {
 // Post is one post of the feed.
 type Post struct {
 	ID string `json:"id"`
+	// Title makes the post an article: long-form text, read on its own page.
+	// A plain post has none.
+	Title string `json:"title,omitempty"`
 	// Body is the post's text, in light Markdown.
 	Body string `json:"body"`
 	// CreatedAt is in milliseconds since the Unix epoch.
@@ -90,9 +93,12 @@ type Post struct {
 	Backlinks int `json:"backlinks"`
 }
 
-// NewPost is what the composer sends. ReplyTo only counts when the post is
-// created: an edit keeps what the post replied to.
+// NewPost is what the composer, or the article editor, sends. ReplyTo only
+// counts when the post is created: an edit keeps what the post replied to.
+// Title, given when it is created, makes the post an article, and an
+// article's edits must keep one; a plain post's edits ignore it.
 type NewPost struct {
+	Title       string   `json:"title"`
 	Body        string   `json:"body"`
 	Tags        []string `json:"tags"`
 	Attachments []string `json:"attachments"`
@@ -101,8 +107,9 @@ type NewPost struct {
 
 // Query selects a page of the feed.
 type Query struct {
-	// View is "all", "favorites", "tasks", "untagged", "trash", a tag's ID, or
-	// "thread:<post ID>" for that post's conversation and its backlinks.
+	// View is "all", "posts" (no articles), "articles", "favorites", "tasks",
+	// "untagged", "trash", a tag's ID, or "thread:<post ID>" for that post's
+	// conversation and its backlinks.
 	View   string `json:"view"`
 	Search string `json:"search"`
 	// From and To, in milliseconds since the Unix epoch, keep posts written
@@ -130,7 +137,10 @@ type FeedPage struct {
 
 // Counts are the numbers beside the built-in views.
 type Counts struct {
+	// All counts posts and articles; Posts and Articles each.
 	All       int `json:"all"`
+	Posts     int `json:"posts"`
+	Articles  int `json:"articles"`
 	Favorites int `json:"favorites"`
 	// Tasks counts the open tasks, not the posts that hold them.
 	Tasks    int `json:"tasks"`
@@ -147,6 +157,10 @@ type Change struct {
 var Changed = mygo.NewEvent[Change]("tori:changed")
 
 const maxBody = 10000
+
+// An article's text can be much longer than a post's, and its title is one line.
+const maxArticleBody = 100000
+const maxTitle = 200
 const maxUpload = 50 << 20
 
 var colorRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
@@ -550,11 +564,13 @@ func (p *Posts) Counts() (Counts, error) {
 	defer p.s.read()()
 	var c Counts
 	err := p.s.db.QueryRow(`SELECT COUNT(*),
+		COALESCE(SUM(title = ''), 0),
+		COALESCE(SUM(title != ''), 0),
 		COALESCE(SUM(favorite), 0),
 		COALESCE(SUM(CASE WHEN `+mayHaveTasks+` THEN open_tasks(body) END), 0),
 		COALESCE(SUM(NOT EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = posts.id AND pt.deleted_at IS NULL)), 0),
 		(SELECT COUNT(*) FROM posts p WHERE `+inTrash+`)
-		FROM posts WHERE deleted_at IS NULL AND purged_at IS NULL`).Scan(&c.All, &c.Favorites, &c.Tasks, &c.Untagged, &c.Trash)
+		FROM posts WHERE deleted_at IS NULL AND purged_at IS NULL`).Scan(&c.All, &c.Posts, &c.Articles, &c.Favorites, &c.Tasks, &c.Untagged, &c.Trash)
 	return c, err
 }
 
@@ -573,8 +589,8 @@ func (p *Posts) List(q Query) (FeedPage, error) {
 	}
 	if s := strings.TrimSpace(q.Search); s != "" {
 		esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
-		where = append(where, `(p.body LIKE ? ESCAPE '\' OR EXISTS (SELECT 1 FROM attachments a WHERE a.post_id = p.id AND a.deleted_at IS NULL AND a.name LIKE ? ESCAPE '\'))`)
-		args = append(args, "%"+esc+"%", "%"+esc+"%")
+		where = append(where, `(p.body LIKE ? ESCAPE '\' OR p.title LIKE ? ESCAPE '\' OR EXISTS (SELECT 1 FROM attachments a WHERE a.post_id = p.id AND a.deleted_at IS NULL AND a.name LIKE ? ESCAPE '\'))`)
+		args = append(args, "%"+esc+"%", "%"+esc+"%", "%"+esc+"%")
 	}
 	if q.From > 0 {
 		where = append(where, "p.created_at >= ?")
@@ -611,7 +627,8 @@ func (p *Posts) List(q Query) (FeedPage, error) {
 }
 
 // viewWhere is the condition, on posts as p, that selects a view's posts:
-// "all", "favorites", "tasks", "untagged", "trash", a tag's ID, or "thread:<post ID>".
+// "all", "posts", "articles", "favorites", "tasks", "untagged", "trash", a
+// tag's ID, or "thread:<post ID>".
 func (s *Store) viewWhere(view string) ([]string, []any, error) {
 	if view == "trash" {
 		return []string{inTrash}, nil, nil
@@ -619,6 +636,10 @@ func (s *Store) viewWhere(view string) ([]string, []any, error) {
 	where := []string{"p.deleted_at IS NULL", "p.purged_at IS NULL"}
 	switch view {
 	case "", "all":
+	case "posts":
+		where = append(where, "p.title = ''")
+	case "articles":
+		where = append(where, "p.title != ''")
 	case "favorites":
 		where = append(where, "p.favorite = 1")
 	case "tasks":
@@ -714,7 +735,7 @@ func (p *Posts) Days(view string) ([]DayCount, error) {
 }
 
 // postCols are the columns scanPosts reads, of posts as p.
-const postCols = `p.id, p.body, p.created_at, COALESCE(p.reply_to, ''), p.favorite`
+const postCols = `p.id, p.title, p.body, p.created_at, COALESCE(p.reply_to, ''), p.favorite`
 
 // scanPosts reads the rows of a query for postCols.
 func scanPosts(rows *sql.Rows, err error) ([]Post, error) {
@@ -725,7 +746,7 @@ func scanPosts(rows *sql.Rows, err error) ([]Post, error) {
 	out := []Post{}
 	for rows.Next() {
 		x := Post{Tags: []string{}, Attachments: []Attachment{}}
-		if err := rows.Scan(&x.ID, &x.Body, &x.CreatedAt, &x.ReplyTo, &x.Favorite); err != nil {
+		if err := rows.Scan(&x.ID, &x.Title, &x.Body, &x.CreatedAt, &x.ReplyTo, &x.Favorite); err != nil {
 			return nil, err
 		}
 		out = append(out, x)
@@ -902,6 +923,31 @@ func (s *Store) fillOwn(posts []Post) error {
 	return rows.Err()
 }
 
+// cleanTitle is an article's title as it is kept: one line, trimmed.
+func cleanTitle(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}
+
+// checkPost checks what a post or an article (one with a title) would hold.
+func checkPost(title, body string, attachments int) error {
+	if title == "" {
+		if body == "" && attachments == 0 {
+			return errors.New("a post needs some text or an attachment")
+		}
+		if utf8.RuneCountInString(body) > maxBody {
+			return fmt.Errorf("posts are %d characters at most", maxBody)
+		}
+		return nil
+	}
+	if utf8.RuneCountInString(title) > maxTitle {
+		return fmt.Errorf("titles are %d characters at most", maxTitle)
+	}
+	if utf8.RuneCountInString(body) > maxArticleBody {
+		return fmt.Errorf("articles are %d characters at most", maxArticleBody)
+	}
+	return nil
+}
+
 // target checks the post a new post replies to.
 func target(tx *sql.Tx, id string) (string, error) {
 	var found int
@@ -919,12 +965,12 @@ func target(tx *sql.Tx, id string) (string, error) {
 // added.
 func (p *Posts) Create(in NewPost) (Post, error) {
 	defer p.s.read()()
-	body := strings.TrimSpace(in.Body)
-	if body == "" && len(in.Attachments) == 0 {
-		return Post{}, errors.New("a post needs some text or an attachment")
+	title, body := cleanTitle(in.Title), strings.TrimSpace(in.Body)
+	if err := checkPost(title, body, len(in.Attachments)); err != nil {
+		return Post{}, err
 	}
-	if utf8.RuneCountInString(body) > maxBody {
-		return Post{}, fmt.Errorf("posts are %d characters at most", maxBody)
+	if title != "" && in.ReplyTo != "" {
+		return Post{}, errors.New("an article can't be a reply")
 	}
 	tx, err := p.s.db.Begin()
 	if err != nil {
@@ -945,8 +991,8 @@ func (p *Posts) Create(in NewPost) (Post, error) {
 	if err != nil {
 		return Post{}, err
 	}
-	if _, err := tx.Exec(`INSERT INTO posts (id, body, created_at, updated_at, reply_to, hlc, sync_state) VALUES (?, ?, ?, ?, ?, ?, 1)`,
-		id, body, now, now, replyTo, hlc); err != nil {
+	if _, err := tx.Exec(`INSERT INTO posts (id, title, body, created_at, updated_at, reply_to, hlc, sync_state) VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
+		id, title, body, now, now, replyTo, hlc); err != nil {
 		return Post{}, err
 	}
 	if err := setTags(tx, id, in.Tags, now, hlc); err != nil {
@@ -961,7 +1007,7 @@ func (p *Posts) Create(in NewPost) (Post, error) {
 	if err := tx.Commit(); err != nil {
 		return Post{}, err
 	}
-	posts := []Post{{ID: id, Body: body, CreatedAt: now, Tags: []string{}, Attachments: []Attachment{},
+	posts := []Post{{ID: id, Title: title, Body: body, CreatedAt: now, Tags: []string{}, Attachments: []Attachment{},
 		ReplyTo: replyTo.String}}
 	if err := p.s.fill(posts); err != nil {
 		return Post{}, err
@@ -1057,31 +1103,39 @@ func setTags(tx *sql.Tx, postID string, tags []string, now int64, hlc string) er
 func (p *Posts) Update(id string, in NewPost) (Post, error) {
 	defer p.s.read()()
 	body := strings.TrimSpace(in.Body)
-	if utf8.RuneCountInString(body) > maxBody {
-		return Post{}, fmt.Errorf("posts are %d characters at most", maxBody)
-	}
 	tx, err := p.s.db.Begin()
 	if err != nil {
 		return Post{}, err
 	}
 	defer tx.Rollback()
-	now := nowMs()
-	hlc, err := nextHLC(tx, p.s.deviceID, now)
-	if err != nil {
-		return Post{}, err
-	}
-	post := Post{ID: id, Body: body, Tags: []string{}, Attachments: []Attachment{}}
-	err = tx.QueryRow(`UPDATE posts SET body = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ? AND deleted_at IS NULL AND purged_at IS NULL
-		RETURNING created_at, COALESCE(reply_to, ''), favorite`,
-		body, now, hlc, id).Scan(&post.CreatedAt, &post.ReplyTo, &post.Favorite)
+	// A post stays a post and an article an article.
+	var was string
+	err = tx.QueryRow(`SELECT title FROM posts WHERE id = ? AND deleted_at IS NULL AND purged_at IS NULL`, id).Scan(&was)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Post{}, errors.New("this post was deleted")
 	}
 	if err != nil {
 		return Post{}, err
 	}
-	if body == "" && len(in.Attachments) == 0 {
-		return Post{}, errors.New("a post needs some text or an attachment")
+	title := ""
+	if was != "" {
+		if title = cleanTitle(in.Title); title == "" {
+			return Post{}, errors.New("an article needs a title")
+		}
+	}
+	if err := checkPost(title, body, len(in.Attachments)); err != nil {
+		return Post{}, err
+	}
+	now := nowMs()
+	hlc, err := nextHLC(tx, p.s.deviceID, now)
+	if err != nil {
+		return Post{}, err
+	}
+	post := Post{ID: id, Title: title, Body: body, Tags: []string{}, Attachments: []Attachment{}}
+	if err := tx.QueryRow(`UPDATE posts SET title = ?, body = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ?
+		RETURNING created_at, COALESCE(reply_to, ''), favorite`,
+		title, body, now, hlc, id).Scan(&post.CreatedAt, &post.ReplyTo, &post.Favorite); err != nil {
+		return Post{}, err
 	}
 	if err := setTags(tx, id, in.Tags, now, hlc); err != nil {
 		return Post{}, err
@@ -1238,8 +1292,8 @@ func (p *Posts) SetTask(id string, line int, done bool) (Post, error) {
 	}
 	post := Post{ID: id, Body: strings.Join(lines, "\n"), Tags: []string{}, Attachments: []Attachment{}}
 	if err := tx.QueryRow(`UPDATE posts SET body = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ?
-		RETURNING created_at, COALESCE(reply_to, ''), favorite`,
-		post.Body, now, hlc, id).Scan(&post.CreatedAt, &post.ReplyTo, &post.Favorite); err != nil {
+		RETURNING title, created_at, COALESCE(reply_to, ''), favorite`,
+		post.Body, now, hlc, id).Scan(&post.Title, &post.CreatedAt, &post.ReplyTo, &post.Favorite); err != nil {
 		return Post{}, err
 	}
 	if err := tx.Commit(); err != nil {

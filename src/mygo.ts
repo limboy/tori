@@ -48,7 +48,10 @@ export interface Change {
 
 /** Counts are the numbers beside the built-in views. */
 export interface Counts {
+  /** All counts posts and articles; Posts and Articles each. */
   all: number;
+  posts: number;
+  articles: number;
   favorites: number;
   /** Tasks counts the open tasks, not the posts that hold them. */
   tasks: number;
@@ -90,10 +93,13 @@ export interface Look {
 }
 
 /**
- * NewPost is what the composer sends. ReplyTo only counts when the post is
- * created: an edit keeps what the post replied to.
+ * NewPost is what the composer, or the article editor, sends. ReplyTo only
+ * counts when the post is created: an edit keeps what the post replied to.
+ * Title, given when it is created, makes the post an article, and an
+ * article's edits must keep one; a plain post's edits ignore it.
  */
 export interface NewPost {
+  title: string;
   body: string;
   tags: string[];
   attachments: string[];
@@ -103,6 +109,11 @@ export interface NewPost {
 /** Post is one post of the feed. */
 export interface Post {
   id: string;
+  /**
+   * Title makes the post an article: long-form text, read on its own page.
+   * A plain post has none.
+   */
+  title?: string;
   /** Body is the post's text, in light Markdown. */
   body: string;
   /** CreatedAt is in milliseconds since the Unix epoch. */
@@ -142,8 +153,9 @@ export interface PostLink {
 /** Query selects a page of the feed. */
 export interface Query {
   /**
-   * View is "all", "favorites", "tasks", "untagged", "trash", a tag's ID, or
-   * "thread:<post ID>" for that post's conversation and its backlinks.
+   * View is "all", "posts" (no articles), "articles", "favorites", "tasks",
+   * "untagged", "trash", a tag's ID, or "thread:<post ID>" for that post's
+   * conversation and its backlinks.
    */
   view: string;
   search: string;

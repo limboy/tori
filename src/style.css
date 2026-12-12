@@ -307,6 +307,39 @@ button.file:hover { border-color: var(--faint); }
    insets instead, centered and fitted inside a 32px margin, its ratio kept. */
 .lightbox img { position: absolute; inset: 0; margin: auto; max-width: calc(100% - 64px); max-height: calc(100% - 64px); border-radius: 8px; }
 
+/* ---- Articles ---- */
+.head[hidden], .feed[hidden] { display: none; }
+.pop.below { left: 0; top: calc(100% + 8px); }
+.write-btn { --app-region: no-drag; margin-left: auto; min-height: 28px; padding: 0 13px; border: 0; border-radius: 999px; background: var(--send); color: var(--send-ink); display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.write-btn:disabled { background: var(--send-off); }
+/* An article in a timeline: its title and opening, a click from the whole of it. */
+.article-card { display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); text-align: left; }
+.article-card:hover { border-color: var(--faint); }
+.article-kind { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.article-title { font-family: var(--post-font); font-size: calc(var(--post-size) + 4px); font-weight: 700; line-height: 1.3; color: var(--ink); overflow-wrap: anywhere; }
+.article-excerpt { font-family: var(--post-font); font-size: calc(var(--post-size) - 1px); line-height: 1.55; color: var(--ink-2); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.ref-text.ref-title { font-weight: 600; color: var(--ink); }
+/* An article read in its thread: no hover card, room around the text. */
+.post.reader, .post.reader:hover, .post.reader:focus-within, .post.reader.menu-open { background: none; }
+.post.reader { gap: 14px; padding-top: 20px; padding-bottom: 20px; }
+.reader-head { display: flex; flex-direction: column; gap: 6px; }
+.reader-title { margin: 0; font-family: var(--post-font); font-size: calc(var(--post-size) * 2); line-height: 1.2; font-weight: 700; overflow-wrap: anywhere; }
+.reader-meta { font-size: 13px; color: var(--muted); }
+.md.article { font-size: calc(var(--post-size) + 2px); line-height: 1.75; gap: 14px; }
+.md h2, .md h3, .md h4 { margin: 10px 0 -4px; line-height: 1.3; font-weight: 700; color: var(--ink); }
+.md h2 { font-size: 1.35em; }
+.md h3 { font-size: 1.15em; }
+.md h4 { font-size: 1em; }
+.md hr { width: 100%; margin: 8px 0; border: 0; border-top: 1px solid var(--line); }
+/* The editor: a title, its tags and the text, in the posts' column. */
+.writer-actions { --app-region: no-drag; margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.writer-actions .write-btn { margin-left: 0; }
+.writer-inner { max-width: var(--column); margin: 0 auto; padding: 28px calc(var(--gutter) + 14px) 48px; display: flex; flex-direction: column; gap: 14px; }
+.writer-title { width: 100%; padding: 0; border: 0; outline: none; background: transparent; font-family: var(--post-font); font-size: calc(var(--post-size) * 2); line-height: 1.25; font-weight: 700; }
+.writer-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.writer-body { width: 100%; min-height: 50vh; padding: 0; border: 0; outline: none; resize: none; overflow: hidden; background: transparent; font-family: var(--post-font); font-size: calc(var(--post-size) + 2px); line-height: 1.75; }
+.writer-foot { flex: none; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 8px calc(var(--gutter) + 14px); border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+
 @media (max-width: 760px) {
   .side { position: absolute; left: 0; top: 0; bottom: 0; z-index: 25; box-shadow: var(--pop-shadow); }
   .side.closed { width: var(--side-w); border-right-width: 1px; transform: translateX(-100%); box-shadow: none; }
