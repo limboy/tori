@@ -119,7 +119,7 @@ export function deleteLabel(tag: Tag, nested: number) {
 export function TagPill({ tag, onClick }: { tag: Tag; onClick: () => void }) {
   return (
     <button class="tag-pill" onClick={onClick} title={`Show ${tag.name}`}>
-      <Tile tag={tag} size={20} soft />
+      <Tile tag={tag} size={24} soft />
       {tag.name}
     </button>
   );

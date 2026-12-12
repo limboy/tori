@@ -1,6 +1,12 @@
 package main
 
 import (
+	"bytes"
+	"image"
+	"image/png"
+	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -187,4 +193,63 @@ func TestCLIArticles(t *testing.T) {
 	if code != exitOK || !strings.Contains(out, "· article") || !strings.Contains(out, "# On tags, again") {
 		t.Fatalf("text output (exit %d, stderr %s):\n%s", code, errOut, out)
 	}
+}
+
+func TestCLIArticleLocalMedia(t *testing.T) {
+	lib := newTestLib(t)
+	dir := t.TempDir()
+	var pic bytes.Buffer
+	if err := pngEncode(&pic, 30, 20); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"photo.png", "two words.png"} {
+		if err := os.WriteFile(filepath.Join(dir, name), pic.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	essay := "Intro\n\n![A photo](photo.png)\n\n:::gallery\n./photo.png\ntwo%20words.png\nnot a file\n:::\n\n```\n![x](photo.png)\n```\n\n![web](https://example.com/a.png)"
+	essayPath := filepath.Join(dir, "essay.md")
+	if err := os.WriteFile(essayPath, []byte(essay), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	art := mustCLIJSON[cliPost](t, lib, "", "post", "create", "--title", "Walk", "--body-file", essayPath)
+	if len(art.Attachments) != 2 {
+		t.Fatalf("attachments = %+v", art.Attachments)
+	}
+	photo, words := art.Attachments[0], art.Attachments[1]
+	if photo.Name != "photo.png" || photo.Width != 30 || photo.Height != 20 || words.Name != "two words.png" {
+		t.Fatalf("attachments = %+v", art.Attachments)
+	}
+	want := "Intro\n\n![A photo](tori://file/" + photo.ID + ")\n\n:::gallery\n![](tori://file/" + photo.ID + ")\n![](tori://file/" + words.ID +
+		")\nnot a file\n:::\n\n```\n![x](photo.png)\n```\n\n![web](https://example.com/a.png)"
+	if art.Body != want {
+		t.Fatalf("body =\n%s\nwant\n%s", art.Body, want)
+	}
+
+	// A file that isn't there stops it, before anything is written.
+	before := mustCLIJSON[cliFeedPage](t, lib, "", "post", "list")
+	if code, _, _ := runCLIWith(t, lib, "", "post", "create", "--title", "Gone", "--body", "![](/no/such/file.png)"); code == exitOK {
+		t.Fatal("a missing file should fail")
+	}
+	if after := mustCLIJSON[cliFeedPage](t, lib, "", "post", "list"); len(after.Posts) != len(before.Posts) {
+		t.Fatal("a failed create left a post")
+	}
+
+	// A post's text is only text.
+	plain := mustCLIJSON[cliPost](t, lib, "", "post", "create", "--body", "![](/no/such/file.png)")
+	if len(plain.Attachments) != 0 || plain.Body != "![](/no/such/file.png)" {
+		t.Fatalf("plain post = %+v", plain)
+	}
+
+	// A new text for an article attaches its files, keeping the ones it had.
+	abs := filepath.Join(dir, "photo.png")
+	updated := mustCLIJSON[cliPost](t, lib, "", "post", "update", art.ID, "--body", "More\n\n![Again]("+abs+")")
+	if len(updated.Attachments) != 3 || !strings.HasPrefix(updated.Body, "More\n\n![Again](tori://file/a_") {
+		t.Fatalf("updated = %+v", updated)
+	}
+}
+
+func pngEncode(w io.Writer, width, height int) error {
+	return png.Encode(w, image.NewRGBA(image.Rect(0, 0, width, height)))
 }

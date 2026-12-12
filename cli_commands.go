@@ -247,7 +247,7 @@ func cliRegistry() []*cliCmdDef {
 			Summary: "Create a post, reply, or article",
 			Args:    []cliArgDef{{Name: "body", Required: false, Variadic: true, Description: "Post body text (or '-' for stdin)"}},
 			Flags: []cliFlagDef{
-				{Name: "title", Type: "string", Description: "Title; makes the post an article (long-form, up to 100000 characters)"},
+				{Name: "title", Type: "string", Description: "Title; makes the post an article (long-form, up to 100000 characters). Its text can place files from disk: a line ![caption](path/to/file), or a bare path inside :::gallery or :::collage, attaches the file and points to it"},
 				{Name: "body", Type: "string", Description: "Post body text"},
 				{Name: "body-file", Type: "string", Description: "Read post body from a file"},
 				{Name: "stdin", Type: "bool", Description: "Read post body from stdin"},
@@ -266,6 +266,7 @@ func cliRegistry() []*cliCmdDef {
 				`tori post create "Check this chart" --attach ./chart.png`,
 				`tori post create "Follow-up" --reply-to p_01j...`,
 				`tori post create --title "Why I stopped using folders" --body-file essay.md --tag Ideas`,
+				`tori post create --title "A walk" --body-file walk.md   # its ![caption](photos/one.jpg) lines attach those files`,
 			},
 			Run: runPostCreateCmd,
 		},
@@ -1428,6 +1429,13 @@ func runPostCreateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	// An article's text may place pictures and videos from disk.
+	var media *localMedia
+	if title != "" {
+		if media, err = collectLocalMedia(body, mediaBase(p.str("body-file"))); err != nil {
+			return nil, err
+		}
+	}
 
 	allTags, err := (&Tags{ctx.store}).List()
 	if err != nil {
@@ -1457,10 +1465,18 @@ func runPostCreateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 		rollbackTags(ctx.store, createdTagIDs)
 		return nil, err
 	}
+	var mediaIDs []string
+	if media != nil {
+		if body, mediaIDs, err = media.upload(body, batch); err != nil {
+			batch.rollback()
+			rollbackTags(ctx.store, createdTagIDs)
+			return nil, err
+		}
+	}
 
 	var allAttIDs []string
 	seenAtt := map[string]bool{}
-	for _, group := range [][]string{attachIDs, uploadedIDs} {
+	for _, group := range [][]string{mediaIDs, attachIDs, uploadedIDs} {
 		for _, aid := range group {
 			if !seenAtt[aid] {
 				seenAtt[aid] = true
@@ -1549,6 +1565,7 @@ func runPostUpdateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 	}
 
 	nextBody := existing.Body
+	bodySet := false
 	if p.bool("clear-body") {
 		nextBody = ""
 	} else if bodyVal, ok, err := readTextSource(
@@ -1561,6 +1578,14 @@ func runPostUpdateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 		return nil, err
 	} else if ok {
 		nextBody = bodyVal
+		bodySet = true
+	}
+	// A new text for an article may place pictures and videos from disk.
+	var media *localMedia
+	if bodySet && nextTitle != "" {
+		if media, err = collectLocalMedia(nextBody, mediaBase(p.str("body-file"))); err != nil {
+			return nil, err
+		}
 	}
 
 	var keptAttIDs []string
@@ -1657,10 +1682,18 @@ func runPostUpdateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 		rollbackTags(ctx.store, createdTagIDs)
 		return nil, err
 	}
+	var mediaIDs []string
+	if media != nil {
+		if nextBody, mediaIDs, err = media.upload(nextBody, batch); err != nil {
+			batch.rollback()
+			rollbackTags(ctx.store, createdTagIDs)
+			return nil, err
+		}
+	}
 
 	var nextAttIDs []string
 	seenAtt := map[string]bool{}
-	for _, group := range [][]string{keptAttIDs, addExistingIDs, uploadedIDs} {
+	for _, group := range [][]string{keptAttIDs, addExistingIDs, mediaIDs, uploadedIDs} {
 		for _, aid := range group {
 			if !seenAtt[aid] {
 				seenAtt[aid] = true

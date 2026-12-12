@@ -159,7 +159,8 @@ button.ref:hover { border-color: var(--faint); }
 .ref img { flex: none; width: 52px; height: 52px; object-fit: cover; border: 1px solid var(--line); border-radius: 8px; }
 .ref.gone { font-size: 13px; color: var(--faint); }
 
-.tag-pill { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 9px 0 3px; border: 0; border-radius: 999px; background: var(--chip); font-size: 12px; font-weight: 500; color: var(--ink-2); }
+/* A post's tag reads as the composer's chip did when it was chosen (.chip). */
+.tag-pill { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px 0 4px; border: 0; border-radius: 8px; background: var(--chip); font-size: 13px; font-weight: 500; color: var(--ink); }
 .tag-pill:hover { filter: brightness(0.97); }
 
 /* Post content */
@@ -321,7 +322,7 @@ button.file:hover { border-color: var(--faint); }
 .ref-text.ref-title { font-weight: 600; color: var(--ink); }
 /* An article read in its thread: no hover card, room around the text. */
 .post.reader, .post.reader:hover, .post.reader:focus-within, .post.reader.menu-open { background: none; }
-.post.reader { gap: 14px; padding-top: 20px; padding-bottom: 20px; }
+.post.reader { gap: 14px; padding-top: 2px; padding-bottom: 20px; }
 .reader-head { display: flex; flex-direction: column; gap: 6px; }
 .reader-title { margin: 0; font-family: var(--post-font); font-size: calc(var(--post-size) * 2); line-height: 1.2; font-weight: 700; overflow-wrap: anywhere; }
 .reader-meta { font-size: 13px; color: var(--muted); }
@@ -339,6 +340,45 @@ button.file:hover { border-color: var(--faint); }
 .writer-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .writer-body { width: 100%; min-height: 50vh; padding: 0; border: 0; outline: none; resize: none; overflow: hidden; background: transparent; font-family: var(--post-font); font-size: calc(var(--post-size) + 2px); line-height: 1.75; }
 .writer-foot { flex: none; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 8px calc(var(--gutter) + 14px); border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+
+/* Pictures and videos in an article (media.tsx). One alone is as wide as
+   the text, or, standing taller than it is wide, narrowed so it stays
+   within TALL; a gallery reads across, a collage in proportional rows. */
+.media { margin: 6px 0; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.media .video { max-width: 100%; }
+.media-pic { display: block; max-width: 100%; padding: 0; border: 0; border-radius: 10px; overflow: hidden; background: var(--chip); cursor: zoom-in; }
+.media-pic img { display: block; width: 100%; height: auto; max-height: 560px; object-fit: contain; }
+.media figcaption { max-width: 100%; font-size: 13px; line-height: 1.5; color: var(--muted); text-align: center; }
+.media-strip { display: flex; gap: 8px; height: 240px; overflow-x: auto; border-radius: 10px; }
+.media-strip.portrait { height: 320px; }
+.media-item { position: relative; flex: none; min-width: 0; height: 100%; margin: 0; border-radius: 10px; overflow: hidden; }
+.media-item .media-pic { width: 100%; height: 100%; border-radius: 0; }
+.media-item .media-pic img { height: 100%; max-height: none; object-fit: cover; }
+.media-item figcaption { position: absolute; inset: auto 0 0 0; padding: 22px 10px 8px; font-size: 12.5px; line-height: 1.4; color: #fff; text-align: left; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4); background: linear-gradient(to top, rgba(0, 0, 0, 0.6), transparent); pointer-events: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.media-collage { margin: 6px 0; display: flex; flex-direction: column; gap: 6px; border-radius: 14px; overflow: hidden; }
+.media-row { display: grid; gap: 6px; min-width: 0; }
+.media-row .media-item { height: auto; border-radius: 0; }
+.media-file { margin: 4px 0; }
+.media-missing, .media-uploading { margin: 4px 0; padding: 14px; border: 1px dashed var(--line); border-radius: 10px; font-size: 13px; color: var(--faint); text-align: center; }
+.media-uploading { animation: media-pulse 1.4s ease-in-out infinite; }
+@keyframes media-pulse { 50% { opacity: 0.5; } }
+.lightbox-count { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); padding: 4px 10px; border-radius: 999px; background: rgba(0, 0, 0, 0.45); color: #fff; font-size: 12px; }
+.article-card.with-cover { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; align-content: start; }
+.article-card.with-cover > span { grid-column: 1; }
+.article-cover { grid-column: 2; grid-row: 1 / span 3; align-self: center; width: 92px; height: 92px; border-radius: 9px; object-fit: cover; background: var(--chip); }
+/* The editor's toolbar: formatting, media, and Write / Preview. */
+.writer-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px max(calc(var(--gutter) + 14px), calc((100% - var(--column)) / 2 + var(--gutter) + 14px)); border-bottom: 1px solid var(--line); }
+.writer-tools { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; }
+.tool-btn { flex: none; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--muted); display: grid; place-items: center; }
+.tool-btn:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.tool-btn:disabled { opacity: 0.35; }
+.tool-sep { flex: none; width: 1px; height: 16px; margin: 0 6px; background: var(--line); }
+.seg { flex: none; display: flex; padding: 2px; border-radius: 8px; background: var(--chip); }
+.seg button { padding: 3px 10px; border: 0; border-radius: 6px; background: transparent; font-size: 12px; color: var(--muted); }
+.seg button.on { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
+.writer-preview { min-height: 50vh; }
+.writer-empty { margin: 0; color: var(--faint); }
+.feed.writer.dragging .writer-inner { outline: 2px dashed var(--line); outline-offset: -6px; border-radius: 14px; }
 
 @media (max-width: 760px) {
   .side { position: absolute; left: 0; top: 0; bottom: 0; z-index: 25; box-shadow: var(--pop-shadow); }

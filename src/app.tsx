@@ -5,6 +5,7 @@ import { Markdown, openTasks, postLinks } from "./markdown";
 import { COLORS, TagContextMenu, TagEditor, TagPill, Tile, isNestedUnder, siblingsOf, tagTree, treeOrder } from "./tags";
 import { Composer, Glyph, REPLY_ICON, isVideo, sizeLabel, snippet, type Context } from "./composer";
 import { ARTICLE_ICON, ArticleCard, ArticleEditor, readTime, type ArticleText } from "./article";
+import { imagesOf, mediaRefs } from "./media";
 import { Video } from "./video";
 import { Menu } from "./menu";
 import { TagList } from "./taglist";
@@ -129,7 +130,9 @@ export function App() {
   // What the new article being written holds, to bring it back if it is closed.
   const writingText = useRef<ArticleText | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
-  const [lightbox, setLightbox] = useState<string | null>(null);
+  // The picture in the viewer, among the others it can step to.
+  const [lightbox, setLightbox] = useState<{ list: string[]; at: number } | null>(null);
+  const openImage = (url: string, all: string[] = [url]) => setLightbox({ list: all.includes(url) ? all : [url], at: Math.max(0, all.indexOf(url)) });
   const [openText, setOpenText] = useState<Set<string>>(new Set());
   const [badVideos, setBadVideos] = useState<Set<string>>(new Set());
   const [fresh, setFresh] = useState<string | null>(null);
@@ -570,9 +573,12 @@ export function App() {
 
   const content = (p: Post) => {
     if (asCard(p)) return <ArticleCard post={p} onOpen={() => openThread(p.id)} />;
-    const imgs = p.attachments.filter((a) => a.kind === "image");
-    const videos = p.attachments.filter((a) => a.url && !badVideos.has(a.id) && isVideo(a));
-    const others = p.attachments.filter((a) => a.kind !== "image" && !videos.includes(a));
+    // An article's text places its files; those it doesn't show after it, as a post's do.
+    const placed = p.title ? mediaRefs(p.body) : [];
+    const loose = placed.length ? p.attachments.filter((a) => !placed.includes(a.id)) : p.attachments;
+    const imgs = loose.filter((a) => a.kind === "image");
+    const videos = loose.filter((a) => a.url && !badVideos.has(a.id) && isVideo(a));
+    const others = loose.filter((a) => a.kind !== "image" && !videos.includes(a));
     return (
       <>
         {p.title ? (
@@ -587,6 +593,15 @@ export function App() {
           <Markdown
             text={p.body}
             article={!!p.title}
+            host={
+              p.title
+                ? {
+                    files: new Map(p.attachments.map((a) => [a.id, a])),
+                    onOpenImage: (url) => openImage(url, imagesOf(p.body, p.attachments)),
+                    onSize: (id, w, h) => Files.setSize(id, w, h).catch(() => {}),
+                  }
+                : undefined
+            }
             cards={cardsOf(p)}
             onToggle={trash ? undefined : (line, done) => toggleTask(p, line, done)}
             onOpenPost={openThread}
@@ -595,7 +610,7 @@ export function App() {
         {imgs.length ? (
           <div class={"images" + (imgs.length === 1 ? " one" : "")}>
             {imgs.map((a) => (
-              <button key={a.id} onClick={() => setLightbox(a.url ?? null)} aria-label={`Open ${a.name}`}>
+              <button key={a.id} onClick={() => a.url && openImage(a.url, imgs.flatMap((x) => (x.url ? [x.url] : [])))} aria-label={`Open ${a.name}`}>
                 <img src={a.url} alt={a.name} loading="lazy" />
               </button>
             ))}
@@ -779,6 +794,7 @@ export function App() {
             headClass={"head" + (side && !narrow ? "" : " inset")}
             revealSidebar={() => setSide(true)}
             onCreateTag={createTag}
+            onOpenImage={openImage}
             onChange={(t) => {
               if (!writing.post) writingText.current = t;
             }}
@@ -805,7 +821,8 @@ export function App() {
           ) : null}
           {viewTag ? <Tile tag={viewTag} size={24} /> : null}
           <span class="title">{title}</span>
-          <span class="sub">{sub}</span>
+          {/* An article reads as one piece, not a count of posts. */}
+          {reading ? null : <span class="sub">{sub}</span>}
           {backlinkCount ? (
             <div class="units thread-parts" role="radiogroup" aria-label="Show">
               <button role="radio" aria-checked={shownPart === "replies"} onClick={() => showPart("replies")}>
@@ -1141,8 +1158,27 @@ export function App() {
       ) : null}
 
       {lightbox ? (
-        <button class="lightbox" aria-label="Close image" ref={(el) => el?.focus()} onClick={() => setLightbox(null)} onKeyDown={(e) => e.key === "Escape" && setLightbox(null)}>
-          <img src={lightbox} alt="" />
+        <button
+          class="lightbox"
+          aria-label="Close image"
+          ref={(el) => el?.focus()}
+          onClick={() => setLightbox(null)}
+          onKeyDown={(e) => {
+            // The arrow keys step through the pictures it was opened among.
+            const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+            if (e.key === "Escape") setLightbox(null);
+            else if (step) {
+              e.preventDefault();
+              setLightbox((l) => l && { ...l, at: (l.at + step + l.list.length) % l.list.length });
+            }
+          }}
+        >
+          <img src={lightbox.list[lightbox.at]} alt="" />
+          {lightbox.list.length > 1 ? (
+            <span class="lightbox-count">
+              {lightbox.at + 1} / {lightbox.list.length} · ← →
+            </span>
+          ) : null}
         </button>
       ) : null}
     </div>

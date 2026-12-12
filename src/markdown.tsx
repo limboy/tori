@@ -2,8 +2,10 @@
 // with - [ ] tasks, ``` code blocks, and inline **bold**, *italic*, `code`
 // and links, among them links to posts, tori://post/<id>. Articles also have
 // # headings and --- rules. It builds elements, never HTML strings, so a
-// post can't inject markup.
+// post can't inject markup. Articles place their pictures and videos too,
+// alone or in sets (see media.tsx).
 import type { ComponentChildren } from "preact";
+import { MediaFigure, MediaSet, UPLOADING, Uploading, refOf, setClose, setOpen, type MediaHost, type Ref } from "./media";
 
 /** A list item; a task's has done, and the line of the body it is on. */
 type Item = { text: string; done?: boolean; line: number };
@@ -14,13 +16,22 @@ type Block =
   | { t: "ul" | "ol"; items: Item[] }
   | { t: "code"; text: string }
   | { t: "h"; level: 1 | 2 | 3; text: string }
-  | { t: "hr" };
+  | { t: "hr" }
+  | { t: "media"; ref: Ref }
+  | { t: "set"; refs: Ref[]; rows: number[] | null }
+  | { t: "uploading" };
 
 function parse(src: string, article = false): Block[] {
   const out: Block[] = [];
   let para: string[] | null = null;
   let list: { t: "ul" | "ol"; items: Item[] } | null = null;
   let code: string[] | null = null;
+  // The set being read, with the lines in it that aren't pictures.
+  let set: { refs: Ref[]; rows: number[] | null } | null = null;
+  const endSet = () => {
+    if (set) out.push({ t: "set", ...set });
+    set = null;
+  };
   const endPara = () => {
     if (para) out.push({ t: "p", text: para.join("\n") });
     para = null;
@@ -44,6 +55,30 @@ function parse(src: string, article = false): Block[] {
       endList();
       code = [];
       continue;
+    }
+    if (article && set) {
+      if (setClose(line)) endSet();
+      else {
+        const r = refOf(line, true);
+        if (r) set.refs.push(r);
+        else if (UPLOADING.test(line.trim())) {
+          endSet();
+          out.push({ t: "uploading" });
+          set = { refs: [], rows: null };
+        }
+      }
+      continue;
+    }
+    if (article) {
+      const open = setOpen(line);
+      const r = open ? null : refOf(line);
+      if (open || r || UPLOADING.test(line.trim())) {
+        endPara();
+        endList();
+        if (open) set = { refs: [], rows: open.rows };
+        else out.push(r ? { t: "media", ref: r } : { t: "uploading" });
+        continue;
+      }
     }
     const h = article ? /^(#{1,3})\s+(.*)$/.exec(line) : null;
     if (h) {
@@ -89,6 +124,7 @@ function parse(src: string, article = false): Block[] {
     (para ??= []).push(line);
   }
   if (code) out.push({ t: "code", text: (code as string[]).join("\n") });
+  endSet();
   endPara();
   endList();
   return out;
@@ -210,13 +246,17 @@ export function Markdown({
   onOpenPost,
   cards,
   article,
+  host,
 }: {
   text: string;
   onToggle?: (line: number, done: boolean) => void;
   onOpenPost?: (id: string) => void;
   cards?: string[];
   article?: boolean;
+  /** An article's attachments, which its text places. */
+  host?: MediaHost;
 }) {
+  const media = host ?? { files: new Map() };
   const inline = (s: string) => inlineOf(s, onOpenPost);
   const blocks = parse(cards?.length ? withoutLinkLines(text, cards) : text, article);
   if (!blocks.length) return null;
@@ -231,6 +271,12 @@ export function Markdown({
           }
           case "hr":
             return <hr key={i} />;
+          case "media":
+            return <MediaFigure key={i} r={b.ref} host={media} />;
+          case "set":
+            return <MediaSet key={i} refs={b.refs} rows={b.rows} host={media} />;
+          case "uploading":
+            return <Uploading key={i} />;
           case "p":
             return <p key={i}>{inline(b.text)}</p>;
           case "quote":

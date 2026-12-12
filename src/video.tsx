@@ -20,7 +20,17 @@ const MAX_H = 340;
  * height, its frame size. A video whose size isn't known yet stays folded
  * until it is, rather than showing a box of the wrong size, and onSize
  * gets it to keep. */
-export function Video(props: { src: string; name: string; width?: number; height?: number; onError: () => void; onSize?: (width: number, height: number) => void }) {
+export function Video(props: {
+  src: string;
+  name: string;
+  width?: number;
+  height?: number;
+  /** The most it takes, in CSS pixels; a post's limits by default. */
+  maxW?: number;
+  maxH?: number;
+  onError: () => void;
+  onSize?: (width: number, height: number) => void;
+}) {
   const ref = useRef<FullscreenVideo>(null);
   const [size, setSize] = useState(() => (props.width && props.height ? { w: props.width, h: props.height } : null));
   const [playing, setPlaying] = useState(false);
@@ -51,8 +61,10 @@ export function Video(props: { src: string; name: string; width?: number; height
   };
   const label = playing ? "Pause" : "Play";
 
-  // As wide as the column, MAX_W, the frame and MAX_H allow, never upscaled.
-  const box = size ? { width: `min(100%, ${MAX_W}px, ${size.w}px, ${(MAX_H * size.w) / size.h}px)` } : undefined;
+  // As wide as the column, the most width, the frame and the most height allow, never upscaled.
+  const maxW = props.maxW ?? MAX_W;
+  const maxH = props.maxH ?? MAX_H;
+  const box = size ? { width: `min(100%, ${maxW}px, ${size.w}px, ${(maxH * size.w) / size.h}px)` } : undefined;
 
   return (
     <div class={"video" + (playing ? " playing" : "") + (size ? " sized" : " sizing")} style={box}>

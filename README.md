@@ -18,7 +18,9 @@ Write a line, press Enter, and it's saved. Tags keep it findable later. Everythi
 
 **Articles**
 
-- For something longer than a post, open Articles in the sidebar and choose Write article: a title, tags, and as much text as you need, with `##` headings, quotes, lists and `---` rules.
+- For something longer than a post, open Articles in the sidebar and choose Write article: a title, tags, and as much text as you need, with `##` headings, quotes, lists and `---` rules. The toolbar formats the text, and Preview shows it as it will read.
+- Drop, paste or pick pictures and videos to put them where the cursor is. Each shows at a size that suits its shape: a wide one as wide as the text, a tall one narrowed to fit the window. Write a caption as `![A caption](…)`; click a picture to view it full size, and step through the article's pictures with ← →.
+- Several pictures at once become a `:::gallery`, a strip that scrolls sideways; the Collage button makes `:::collage layout="1-3"`, rows of 1 to 3 pictures that keep their proportions.
 - Publish (⌘↩) posts it; Discard (Esc) throws it away, and Undo in the toast brings it back. There are no drafts.
 - An article shows in Activities as a card with its title, opening lines and reading time. Open it to read it in full, with its replies and backlinks under it, and edit it from its menu: changes save as you type.
 - The sidebar keeps them apart: Activities has posts and articles together, Posts only posts, Articles only articles.
@@ -118,7 +120,7 @@ tori post list --view tasks                        # posts with open checklist t
 tori post favorite p_...                           # add a post to Favorites
 tori post unfavorite tori://post/p_...              # remove a post from Favorites
 tori post create "Captured an idea" --tag Ideas    # create a post (use --body or --stdin for '-' lists)
-tori post create --title "On tags" --body-file essay.md  # publish an article
+tori post create --title "On tags" --body-file essay.md  # publish an article; its ![caption](photo.jpg) lines attach those files
 tori post list --view articles                     # articles only (--view posts for posts only)
 tori post update p_... --add-tag Decisions          # patch body, tags, or attachments on an existing post
 tori task list                                     # open checklist items across posts

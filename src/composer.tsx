@@ -12,7 +12,7 @@ type Hash = { start: number; q: string; hi: number };
 
 const message = (e: unknown) => (isCallError(e) || e instanceof Error ? e.message : String(e));
 
-function toBase64(file: File): Promise<string> {
+export function toBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(String(r.result).replace(/^data:[^,]*,/, ""));

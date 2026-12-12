@@ -1531,7 +1531,7 @@ func (f *Files) Open(id string) error {
 func (f *Files) SetSize(id string, width, height int) error {
 	defer f.s.read()()
 	if width <= 0 || height <= 0 || width > 1<<15 || height > 1<<15 {
-		return errors.New("that isn't a video's size")
+		return errors.New("that isn't a picture's or video's size")
 	}
 	tx, err := f.s.db.Begin()
 	if err != nil {
