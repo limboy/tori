@@ -3,6 +3,15 @@
 Each version's section is what Tori's update window shows when that version
 is out. Add one, under a `## <version>` heading, before tagging a release.
 
+## 0.4.0
+
+- Write articles: a post with a title, in its own editor opened from the Articles view. Publish with Cmd-Return and read it in full in its thread, with headings, quotes and rules. Timelines show articles as cards, with the first picture as a cover.
+- Put pictures and videos inside an article by dropping, pasting or picking them at the cursor, with a formatting toolbar and a Write / Preview switch. Show several together as a gallery strip or collage rows, and click a picture to step through the article's pictures with the arrow keys.
+- The sidebar has new Activities, Posts and Articles views with counts. Search also matches article titles.
+- Use `--title` with `tori post create` and `tori post update` to write articles from the command line, and `--view posts|articles` to list them. Image lines in an article attach the files they point to.
+- Exports include article titles.
+- Tag pills on posts now look like the chips in the composer.
+
 ## 0.3.3
 
 - Opening the tag menu puts the cursor in its search field, so you can start typing right away.
