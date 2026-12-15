@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import type { Post } from "./mygo";
-import { REPLY_ICON } from "./composer";
+import { LikeIcon, ReplyIcon } from "./icons";
 
 type RenderPost = (post: Post, showRef: boolean) => ComponentChildren;
 
@@ -63,11 +63,8 @@ export function timeAgo(created: number, now: number) {
   return relative.format(-Math.floor(minutes / 1440), "day");
 }
 
-/** A speech bubble, for a post's comments. */
-export const COMMENT_ICON = "M3.5 3.5h9a1.5 1.5 0 0 1 1.5 1.5v5.5a1.5 1.5 0 0 1-1.5 1.5H8l-3 2.5V12H3.5A1.5 1.5 0 0 1 2 10.5V5A1.5 1.5 0 0 1 3.5 3.5z";
-
 /** The heart that adds a post to Favorites, filled once it is there. */
-export function Heart({ post, size = 17, onClick }: { post: Post; size?: number; onClick: () => void }) {
+export function Heart({ post, size = 15, onClick }: { post: Post; size?: number; onClick: () => void }) {
   return (
     <button
       class="act heart"
@@ -76,9 +73,7 @@ export function Heart({ post, size = 17, onClick }: { post: Post; size?: number;
       title={post.favorite ? "Remove from Favorites" : "Add to Favorites"}
       onClick={onClick}
     >
-      <svg width={size} height={size} viewBox="0 0 20 20" fill={post.favorite ? "currentColor" : "none"} aria-hidden="true">
-        <path d="M10 17.2 3.4 10.8C-1 6.2 5.4.3 10 5.1 14.6.3 21 6.2 16.6 10.8Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
-      </svg>
+      <LikeIcon size={size} filled={post.favorite} />
     </button>
   );
 }
@@ -88,9 +83,7 @@ export function CommentActions({ post, onFavorite, onReply }: { post: Post; onFa
     <>
       <Heart post={post} onClick={onFavorite} />
       <button class="act reply" aria-label="Reply" title="Reply" onClick={onReply}>
-        <svg width="17" height="17" viewBox="0 0 16 16" aria-hidden="true">
-          <path d={REPLY_ICON} stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round" stroke-linecap="round" />
-        </svg>
+        <ReplyIcon size={15} />
       </button>
     </>
   );

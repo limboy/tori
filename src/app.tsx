@@ -8,7 +8,8 @@ import { Composer, Glyph, isVideo, sizeLabel, snippet, type Context } from "./co
 import { ARTICLE_ICON, ArticleCard, ArticleEditor, readTime, type ArticleText } from "./article";
 import { imagesOf, mediaRefs } from "./media";
 import { Video } from "./video";
-import { COMMENT_ICON, CommentActions, Heart, PostList, timeAgo } from "./thread";
+import { CommentActions, Heart, PostList, timeAgo } from "./thread";
+import { ReplyIcon } from "./icons";
 import { Menu } from "./menu";
 import { ANY_TIME, Heatmap, bounds, inRange, isAnyTime, rangeLabel, rangePhrase, type Range } from "./dates";
 
@@ -927,7 +928,7 @@ export function App() {
                         ) : trash ? (
                           p.replies ? (
                             <span class="stat" title={replies}>
-                              <Glyph d={COMMENT_ICON} size={17} />
+                              <ReplyIcon size={15} />
                               {p.replies}
                             </span>
                           ) : null
@@ -940,7 +941,7 @@ export function App() {
                               title={p.replies ? `${commentLabel} · ${replies}` : commentLabel}
                               onClick={onComment}
                             >
-                              <Glyph d={COMMENT_ICON} size={17} />
+                              <ReplyIcon size={15} />
                               {p.replies ? p.replies : null}
                             </button>
                           </>

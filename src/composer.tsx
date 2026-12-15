@@ -4,6 +4,7 @@ import { isCallError } from "mygo-runtime";
 import { Files, Posts, type Agent, type Attachment, type Post } from "./mygo";
 import { composing } from "./keys";
 import { Avatar } from "./avatar";
+import { ReplyIcon } from "./icons";
 
 const MAX = 10000;
 const LONG_PASTE = 2000;
@@ -86,8 +87,6 @@ export function snippet(p: Post) {
   if (p.attachments.every((a) => isVideo(a))) return n === 1 ? "Video" : `${n} videos`;
   return n === 1 ? p.attachments[0]!.name : `${n} attachments`;
 }
-
-export const REPLY_ICON = "M6.5 3.5L3 7l3.5 3.5M3 7h6.5A3.5 3.5 0 0 1 13 10.5v2";
 
 export function Glyph(props: { d: string; size?: number }) {
   const n = props.size ?? 15;
@@ -352,7 +351,7 @@ export function Composer(props: {
         {context && !editing && (!comment || props.onClearContext) ? (
           <div class="context">
             <span class="what">
-              <Glyph d={REPLY_ICON} size={13} />
+              <ReplyIcon size={15} />
               {comment ? "Commenting on" : "Replying to"}
             </span>
             <span class="snip">{snippet(context.post)}</span>
