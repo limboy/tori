@@ -163,42 +163,26 @@ func (p *Posts) Counts() (Counts, error) {
 // inTrash selects, of posts as p, those the trash shows: the deleted ones.
 const inTrash = `p.deleted_at IS NOT NULL AND p.purged_at IS NULL`
 
-// threadsTree maps every post to the top-level post or article that started
-// its conversation, as threads(id, root).
-const threadsTree = `WITH RECURSIVE threads(id, root) AS (
-	SELECT id, id FROM posts WHERE reply_to IS NULL AND purged_at IS NULL
-	UNION ALL
-	SELECT c.id, t.root FROM posts c JOIN threads t ON c.reply_to = t.id WHERE c.purged_at IS NULL
-) `
-
 // List returns a page of posts, newest first.
 func (p *Posts) List(q Query) (FeedPage, error) {
 	defer p.s.read()()
 	if q.Limit <= 0 || q.Limit > 200 {
 		q.Limit = 50
 	}
-	where, args, err := p.s.viewWhere(q.View)
+	view := q.View
+	if view == "activities" && strings.TrimSpace(q.Search) != "" {
+		// Searching Activities includes comments and replies, not just the
+		// top-level posts and articles the view lists.
+		view = "all"
+	}
+	where, args, err := p.s.viewWhere(view)
 	if err != nil {
 		return FeedPage{}, err
 	}
-	with := ""
 	if s := strings.TrimSpace(q.Search); s != "" {
 		esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
-		like := "%" + esc + "%"
-		if q.View == "activities" {
-			// Searching Activities lists the top-level post or article, even
-			// when it is a comment or reply in its thread that matched.
-			with = threadsTree
-			where = append(where, `p.id IN (
-				SELECT t.root FROM threads t JOIN posts c ON c.id = t.id
-				WHERE c.deleted_at IS NULL AND c.purged_at IS NULL
-				AND (c.body LIKE ? ESCAPE '\' OR c.title LIKE ? ESCAPE '\' OR EXISTS (SELECT 1 FROM attachments a WHERE a.post_id = c.id AND a.deleted_at IS NULL AND a.name LIKE ? ESCAPE '\'))
-			)`)
-			args = append(args, like, like, like)
-		} else {
-			where = append(where, `(p.body LIKE ? ESCAPE '\' OR p.title LIKE ? ESCAPE '\' OR EXISTS (SELECT 1 FROM attachments a WHERE a.post_id = p.id AND a.deleted_at IS NULL AND a.name LIKE ? ESCAPE '\'))`)
-			args = append(args, like, like, like)
-		}
+		where = append(where, `(p.body LIKE ? ESCAPE '\' OR p.title LIKE ? ESCAPE '\' OR EXISTS (SELECT 1 FROM attachments a WHERE a.post_id = p.id AND a.deleted_at IS NULL AND a.name LIKE ? ESCAPE '\'))`)
+		args = append(args, "%"+esc+"%", "%"+esc+"%", "%"+esc+"%")
 	}
 	if q.From > 0 {
 		where = append(where, "p.created_at >= ?")
@@ -213,7 +197,7 @@ func (p *Posts) List(q Query) (FeedPage, error) {
 		args = append(args, q.BeforeTime, q.BeforeTime, q.BeforeID)
 	}
 	args = append(args, q.Limit+1)
-	list, err := scanPosts(p.s.db.Query(with+`SELECT `+postCols+` FROM posts p WHERE `+
+	list, err := scanPosts(p.s.db.Query(`SELECT `+postCols+` FROM posts p WHERE `+
 		strings.Join(where, " AND ")+` ORDER BY p.created_at DESC, p.id DESC LIMIT ?`, args...))
 	if err != nil {
 		return FeedPage{}, err
