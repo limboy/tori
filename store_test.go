@@ -224,9 +224,20 @@ func TestActivities(t *testing.T) {
 		}
 		q.BeforeTime, q.BeforeID = want.CreatedAt, want.ID
 	}
+	// Searching Activities finds the top-level post or article whose thread
+	// holds a matching comment or reply.
 	page, err := posts.List(Query{View: "activities", Search: "comment"})
-	if err != nil || len(page.Posts) != 0 {
+	if err != nil || len(page.Posts) != 2 {
 		t.Fatalf("comments in Activities search = %+v, %v", page, err)
+	}
+	for _, p := range page.Posts {
+		if p.ReplyTo != "" || (p.ID != root.ID && p.ID != article.ID) {
+			t.Fatalf("Activities search returned %+v, want the root post or article", p)
+		}
+	}
+	nested, err := posts.List(Query{View: "activities", Search: "nested"})
+	if err != nil || len(nested.Posts) != 1 || nested.Posts[0].ID != root.ID {
+		t.Fatalf("nested reply in Activities search = %+v, %v", nested, err)
 	}
 }
 

@@ -663,7 +663,7 @@ export function App() {
               ref={searchRef}
               type="search"
               placeholder="Search"
-              aria-label="Search posts"
+              aria-label="Search posts, comments and replies"
               value={search}
               onInput={(e) => setSearch(e.currentTarget.value)}
               onKeyDown={(e) => e.key === "Escape" && setSearch("")}

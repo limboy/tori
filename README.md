@@ -27,7 +27,7 @@ Write a line, press Enter, and it's saved. Search finds it again later. Tori sto
 - Several pictures at once become a `:::gallery`, a strip that scrolls sideways; the Collage button makes `:::collage layout="1-3"`, rows of 1 to 3 pictures that keep their proportions.
 - Publish (⌘↩) posts it; Discard throws it away, and Undo in the toast brings it back. There are no drafts.
 - The middle column shows an article card with its title, opening lines, reading time and cover image when available. Open it to read the full article and its replies. Choose Edit from its menu to make changes, which save as you type.
-- Activities shows top-level posts and articles. You can still find comments and replies by searching in Posts. The Articles view shows only articles.
+- Activities shows top-level posts and articles, including those whose comments or replies match a search. The Articles view shows only articles.
 
 **Comments, replies and links**
 
@@ -49,7 +49,7 @@ Write a line, press Enter, and it's saved. Search finds it again later. Tori sto
 **Finding and keeping**
 
 - Edit any post in place from its ··· menu: its text and attachments.
-- Search across posts and attachment names.
+- Search across posts, articles, comments, replies and attachment names. A matching comment or reply shows the post or article it belongs to.
 - Deleted posts go to the Trash for 30 days. Restore them from there, or delete them forever.
 - Copy a post's link (`tori://post/p_...`) from its ··· menu. Paste it into another post, or into any app, and clicking it opens that post's thread in Tori.
 - File → Export (⌘E) saves everything as JSON, with a folder of your attachments.
@@ -127,7 +127,7 @@ tori post create --title "On notes" --body-file essay.md  # publish an article; 
 tori post list --view articles                     # articles only (--view posts for posts only)
 tori post update p_... --body "Revised thought"    # patch the body or attachments of an existing post
 tori task list                                     # open checklist items across posts
-tori search "architecture"                         # search posts and attachment names
+tori search "architecture"                         # search posts, comments, replies and attachment names
 tori export --out ~/Desktop/tori-backup.json       # export posts and attachments
 ```
 
