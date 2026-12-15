@@ -1,7 +1,6 @@
 // Tori is a personal microblog that lives on your machine: write a post,
-// tag it, and find it again by its tags. Posts, tags and attachments are
-// kept in a SQLite database in the app's data folder; nothing is sent
-// anywhere.
+// tag it, and find it again by its tags. The library is local. Asking an
+// agent shares conversation context with its configured model provider.
 package main
 
 import (
@@ -53,6 +52,8 @@ func main() {
 	mygo.Bind(&Files{store})
 	mygo.Bind(&Settings{s: store, cfg: cfg, appDir: appDir})
 	mygo.Bind(&Links{})
+	// Posts that mention an agent, @name, have pi reply as it.
+	mygo.Bind(NewAgents(store, cfg))
 
 	// Post links, tori://post/<id>, open the post's thread; registered
 	// before Run to get the link Tori was started with.

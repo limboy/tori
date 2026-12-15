@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isCallError } from "mygo-runtime";
-import { Files, Links, Posts, Tags, events, type Counts, type DayCount, type Post, type Tag, type TagInput } from "./mygo";
-import { Markdown, openTasks, postLinks } from "./markdown";
+import { Agents, Files, Links, Posts, Tags, events, type AgentRun, type Counts, type DayCount, type Post, type Tag, type TagInput } from "./mygo";
+import { Markdown, openTasks, postLinks, setMentionable } from "./markdown";
+import { AgentAvatar, useAgentRuns, useAgents } from "./agents";
 import { COLORS, TagContextMenu, TagEditor, TagPill, Tile, isNestedUnder, siblingsOf, tagTree, treeOrder } from "./tags";
 import { Composer, Glyph, REPLY_ICON, isVideo, sizeLabel, snippet, type Context } from "./composer";
 import { ARTICLE_ICON, ArticleCard, ArticleEditor, readTime, type ArticleText } from "./article";
@@ -166,6 +167,11 @@ export function App() {
   // stays there until you leave, rather than vanishing under the pointer.
   const kept = useRef(new Map<string, Post>());
 
+  // Agents answer the posts that mention them; runs are those writing, or that couldn't.
+  const agents = useAgents();
+  const runs = useAgentRuns();
+  useMemo(() => setMentionable(agents.map((a) => a.name)), [agents]);
+
   const byId = useMemo(() => new Map(tags.map((t) => [t.id, t])), [tags]);
   const viewTag = byId.get(view);
   const thread = view.startsWith("thread:");
@@ -301,7 +307,7 @@ export function App() {
       el.scrollTop = el.scrollHeight;
       toBottom.current = false;
     }
-  }, [posts, part]);
+  }, [posts, part, runs]);
 
   useEffect(() => {
     const mq = matchMedia("(max-width: 760px)");
@@ -677,6 +683,46 @@ export function App() {
     );
   };
 
+  // An agent writing its reply to a post, under the post; or why it couldn't.
+  const agentRun = (r: AgentRun) => {
+    const failed = r.state === "failed";
+    return (
+      <div key={r.id} class={"agent-run" + (failed ? " failed" : "")} role="status">
+        <div class="agent-run-head">
+          <AgentAvatar name={r.agent} size={18} />
+          <span class="author-name">@{r.agent}</span>
+          <span class="agent-run-status">
+            {failed ? "couldn’t reply" : r.activity ? `is using ${r.activity}` : r.text ? "is writing" : "is thinking"}
+            {failed ? null : <span class="dots" aria-hidden="true" />}
+          </span>
+          <span class="agent-run-acts">
+            {failed ? (
+              <>
+                <button class="act" onClick={() => Agents.retry(r.id).catch((e) => showToast(message(e)))}>
+                  Retry
+                </button>
+                <button class="act" onClick={() => Agents.stop(r.id)}>
+                  Dismiss
+                </button>
+              </>
+            ) : (
+              <button class="act" title="Stop writing" onClick={() => Agents.stop(r.id)}>
+                Stop
+              </button>
+            )}
+          </span>
+        </div>
+        {failed ? (
+          <div class="agent-run-error">{r.error}</div>
+        ) : r.text ? (
+          <div class="agent-run-text">
+            <Markdown text={r.text} />
+          </div>
+        ) : null}
+      </div>
+    );
+  };
+
   // A post that another answers or links to, as a card that opens its
   // thread; gone says so when it was deleted.
   const card = (r: Post | undefined, gone: string, label?: string, key?: string) => {
@@ -692,6 +738,7 @@ export function App() {
         <span class="ref-main">
           <span class="ref-meta">
             {label ? `${label} · ` : ""}
+            {r.author ? `@${r.author} · ` : ""}
             {r.title ? `Article · ${readTime(r.body)} · ` : ""}
             {dayLabel(r.createdAt)} · {clock(r.createdAt)}
           </span>
@@ -932,6 +979,7 @@ export function App() {
                       <article key={p.id} class="post editing">
                         <Composer
                           tags={tags}
+                          agents={agents}
                           editing={p}
                           onCreateTag={createTag}
                           onSaved={(saved) => {
@@ -951,7 +999,13 @@ export function App() {
                     <article
                       key={p.id}
                       data-post={p.id}
-                      class={"post" + (reading && p.id === root ? " reader" : "") + (fresh === p.id ? " fresh" : "") + (postMenu?.id === p.id ? " menu-open" : "")}
+                      class={
+                        "post" +
+                        (reading && p.id === root ? " reader" : "") +
+                        (p.author ? " by-agent" : "") +
+                        (fresh === p.id ? " fresh" : "") +
+                        (postMenu?.id === p.id ? " menu-open" : "")
+                      }
                     >
                       {showRef ? card(p.ref, "The post this replies to was deleted", "Replying to") : null}
                       {content(p)}
@@ -983,6 +1037,8 @@ export function App() {
                             {clock(p.createdAt)}
                           </button>
                         )}
+                        {/* An agent's reply says whose it is, beside its time. */}
+                        {p.author ? <span class="by">by @{p.author}</span> : null}
                         {replies ? (
                           thread || trash ? (
                             <span class="stats">{replies}</span>
@@ -1042,6 +1098,7 @@ export function App() {
                           </span>
                         )}
                       </div>
+                      {trash ? null : runs.filter((r) => r.post === p.id).map(agentRun)}
                       {postMenu?.id === p.id && !trash ? (
                         <Menu label="Post actions" at={postMenu.anchor} onClose={closePostMenu}>
                           <button class="menu-item" role="menuitem" onClick={menuAct(() => answer(p))}>
@@ -1094,6 +1151,7 @@ export function App() {
         <div class="composer-slot" hidden={trash || articles || !!writing}>
           <Composer
             tags={tags}
+            agents={agents}
             viewTag={viewTag}
             inputRef={draftRef}
             onCreateTag={createTag}

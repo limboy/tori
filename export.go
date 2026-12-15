@@ -30,6 +30,8 @@ type exportedPost struct {
 	// ReplyTo is the ID of the post this one replies to; "deleted" for one
 	// that was removed for good.
 	ReplyTo string `json:"replyTo,omitempty"`
+	// Author is the agent that wrote the post; the user's own have none.
+	Author string `json:"author,omitempty"`
 }
 
 type exportedAttachment struct {
@@ -78,7 +80,7 @@ func (s *Store) writeExport(path string) error {
 	dirName := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)) + "-attachments"
 	out := exportFile{App: "Tori", ExportedAt: time.Now(), Tags: tags, Posts: []exportedPost{}}
 	for _, p := range posts {
-		ep := exportedPost{ID: p.ID, Title: p.Title, Body: p.Body, CreatedAt: time.UnixMilli(p.CreatedAt), Favorite: p.Favorite, Tags: []string{}, ReplyTo: p.ReplyTo}
+		ep := exportedPost{ID: p.ID, Title: p.Title, Body: p.Body, CreatedAt: time.UnixMilli(p.CreatedAt), Favorite: p.Favorite, Tags: []string{}, ReplyTo: p.ReplyTo, Author: p.Author}
 		for _, t := range p.Tags {
 			ep.Tags = append(ep.Tags, names[t])
 		}

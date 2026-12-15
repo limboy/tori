@@ -157,6 +157,9 @@ func renderTextPost(w io.Writer, p cliPost) {
 	if p.Title != "" {
 		header += " · article"
 	}
+	if p.Author != "" {
+		header += " · by @" + p.Author
+	}
 	if p.Favorite {
 		header += " ★"
 	}

@@ -130,8 +130,14 @@ function parse(src: string, article = false): Block[] {
   return out;
 }
 
+/** The agents a post can mention, @name, which show as mentions. */
+let mentionable = new Set<string>();
+export function setMentionable(names: string[]) {
+  mentionable = new Set(names);
+}
+
 const INLINE =
-  /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\s][^*\n]*\*|\[[^\]\n]+\]\((?:https?:\/\/[^\s)]+|tori:\/\/post\/p_[0-9a-zA-Z][0-9a-zA-Z_-]{0,60}[0-9a-zA-Z])\)|https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"]|tori:\/\/post\/p_[0-9a-zA-Z][0-9a-zA-Z_-]{0,60}[0-9a-zA-Z])/g;
+  /(`[^`\n]+`|(?<![\w@./\\-])@[a-zA-Z0-9][a-zA-Z0-9_-]*|\*\*[^*\n]+\*\*|\*[^*\s][^*\n]*\*|\[[^\]\n]+\]\((?:https?:\/\/[^\s)]+|tori:\/\/post\/p_[0-9a-zA-Z][0-9a-zA-Z_-]{0,60}[0-9a-zA-Z])\)|https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"]|tori:\/\/post\/p_[0-9a-zA-Z][0-9a-zA-Z_-]{0,60}[0-9a-zA-Z])/g;
 
 /** A link to a post opens its thread here; the page never navigates to it. */
 function postLink(href: string, label: ComponentChildren, onOpenPost?: (id: string) => void) {
@@ -160,7 +166,10 @@ function inlineOf(text: string, onOpenPost?: (id: string) => void): ComponentChi
     const i = m.index ?? 0;
     if (i > last) out.push(text.slice(last, i));
     if (s.startsWith("`")) out.push(<code>{s.slice(1, -1)}</code>);
-    else if (s.startsWith("**")) out.push(<strong>{s.slice(2, -2)}</strong>);
+    else if (s.startsWith("@")) {
+      const name = s.slice(1).toLowerCase();
+      out.push(mentionable.has(name) ? <span class="mention" title={`Agent @${name}`}>{s}</span> : s);
+    } else if (s.startsWith("**")) out.push(<strong>{s.slice(2, -2)}</strong>);
     else if (s.startsWith("*")) out.push(<em>{s.slice(1, -1)}</em>);
     else if (s.startsWith("[")) {
       const lm = /^\[([^\]]+)\]\((.+)\)$/.exec(s);

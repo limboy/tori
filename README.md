@@ -2,7 +2,7 @@
 
 A personal timeline for your own thoughts: a tiny, private Twitter that lives on your Mac.
 
-Write a line, press Enter, and it's saved. Tags keep it findable later. Everything stays on your machine, in a SQLite file you own. Inspired by [flomo](https://flomoapp.com), with a composer that feels like a chat app.
+Write a line, press Enter, and it's saved. Tags keep it findable later. Tori stores your library locally on your Mac. Asking an agent to reply shares conversation context with its model provider. Inspired by [flomo](https://flomoapp.com), with a composer that feels like a chat app.
 
 ![Tori's main window: a sidebar of tags with emoji icons and counts, a timeline of posts grouped by day, and a composer at the bottom](docs/screenshots/light.png)
 
@@ -30,6 +30,15 @@ Write a line, press Enter, and it's saved. Tags keep it findable later. Everythi
 - Reply to any post from its menu to keep a thought going. Replies show the post they answer, and a post with replies links to its thread, where new posts carry the thread on. Esc cancels a reply.
 - To build on a post without replying, copy its link and paste it into a new one. The linked post shows as a card under what you wrote (a line that is only the link turns into the card), and it counts your post among its backlinks.
 - Deleting a post keeps its replies; they say it was deleted.
+
+**Agents**
+
+- Mention an agent in a post or a reply, like `@pi what should I read next?`, and it answers in the thread. Typing `@` in the composer lists them. Reply to its answer to keep talking; no need to mention it again.
+- **Privacy.** When you mention an agent or reply to one, pi sends your post and thread history to the configured model provider. This can include excerpts from linked posts, attached text, local file paths and up to four images from the two most recent posts. With a remote provider, this content leaves your Mac even when tools are off.
+- Agents are [pi](https://pi.dev), the coding agent, run on your Mac with your own pi logins and API keys. Tori finds pi where your shell would; if it can't, enter its path in Settings → Agents.
+- `@pi` is built in: pi with your default model, no tools, answering from the conversation. Add agents of your own in Settings → Agents, each with a name, a model picked from those pi can use, a thinking level that model supports, the pi tools it may use and instructions of its own, such as an `@editor` that tightens your prose or a `@critic` that pokes holes.
+- While an agent works, its reply streams in under your post, with Stop; if it can't answer, say because pi has no API key, you see why, with Retry. Its reply carries its name and your post's tags.
+- An agent with tools can use them on your Mac, and reads your posts with the `tori` command. Agents only answer posts written in the app, not ones made with the CLI.
 
 **Tags come first**
 
@@ -71,7 +80,7 @@ Write a line, press Enter, and it's saved. Tags keep it findable later. Everythi
 
 ## Your data
 
-Tori is local-first: there is no account, no server and no sync service. By default everything lives in
+Tori stores your library locally without a Tori account or sync service. The default library folder is
 
 ```
 ~/Library/Application Support/Tori/
@@ -149,6 +158,7 @@ CGO_ENABLED=0 go test ./...
 | --- | --- |
 | `main.go` | Window, menus and app setup |
 | `services.go` | The `Posts`, `Tags` and `Files` services the UI calls |
+| `agents.go` | Agents: runs pi for posts that mention one, and posts its replies |
 | `store.go` | SQLite schema, migrations and cleanup |
 | `export.go` | JSON export |
 | `src/` | The UI. `src/mygo.ts` is generated, so don't edit it by hand |

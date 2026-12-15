@@ -70,6 +70,9 @@ type Post struct {
 	// Title makes the post an article: long-form text, read on its own page.
 	// A plain post has none.
 	Title string `json:"title,omitempty"`
+	// Author is the agent that wrote the post, as a reply to a post that
+	// mentioned it; "" for the user's own posts.
+	Author string `json:"author,omitempty"`
 	// Body is the post's text, in light Markdown.
 	Body string `json:"body"`
 	// CreatedAt is in milliseconds since the Unix epoch.
@@ -735,7 +738,7 @@ func (p *Posts) Days(view string) ([]DayCount, error) {
 }
 
 // postCols are the columns scanPosts reads, of posts as p.
-const postCols = `p.id, p.title, p.body, p.created_at, COALESCE(p.reply_to, ''), p.favorite`
+const postCols = `p.id, p.title, p.body, p.created_at, COALESCE(p.reply_to, ''), p.favorite, p.author`
 
 // scanPosts reads the rows of a query for postCols.
 func scanPosts(rows *sql.Rows, err error) ([]Post, error) {
@@ -746,7 +749,7 @@ func scanPosts(rows *sql.Rows, err error) ([]Post, error) {
 	out := []Post{}
 	for rows.Next() {
 		x := Post{Tags: []string{}, Attachments: []Attachment{}}
-		if err := rows.Scan(&x.ID, &x.Title, &x.Body, &x.CreatedAt, &x.ReplyTo, &x.Favorite); err != nil {
+		if err := rows.Scan(&x.ID, &x.Title, &x.Body, &x.CreatedAt, &x.ReplyTo, &x.Favorite, &x.Author); err != nil {
 			return nil, err
 		}
 		out = append(out, x)
@@ -962,9 +965,36 @@ func target(tx *sql.Tx, id string) (string, error) {
 }
 
 // Create publishes a post with its tags and the attachments the composer
-// added.
+// added. In the app, agents it mentions, or the agent whose post it
+// replies to, then write their replies.
 func (p *Posts) Create(in NewPost) (Post, error) {
 	defer p.s.read()()
+	tx, err := p.s.db.Begin()
+	if err != nil {
+		return Post{}, err
+	}
+	defer tx.Rollback()
+	post, err := p.s.insertPost(tx, in, "")
+	if err != nil {
+		return Post{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Post{}, err
+	}
+	posts := []Post{post}
+	if err := p.s.fill(posts); err != nil {
+		return Post{}, err
+	}
+	Changed.Broadcast(Change{What: "posts"})
+	// Register the runs before a library switch can take the write lock.
+	if p.s.agents != nil {
+		p.s.agents.onPost(posts[0])
+	}
+	return posts[0], nil
+}
+
+// insertPost writes a post and its associations in the caller's transaction.
+func (s *Store) insertPost(tx *sql.Tx, in NewPost, author string) (Post, error) {
 	title, body := cleanTitle(in.Title), strings.TrimSpace(in.Body)
 	if err := checkPost(title, body, len(in.Attachments)); err != nil {
 		return Post{}, err
@@ -972,11 +1002,6 @@ func (p *Posts) Create(in NewPost) (Post, error) {
 	if title != "" && in.ReplyTo != "" {
 		return Post{}, errors.New("an article can't be a reply")
 	}
-	tx, err := p.s.db.Begin()
-	if err != nil {
-		return Post{}, err
-	}
-	defer tx.Rollback()
 	var replyTo sql.NullString
 	if in.ReplyTo != "" {
 		id, err := target(tx, in.ReplyTo)
@@ -987,12 +1012,12 @@ func (p *Posts) Create(in NewPost) (Post, error) {
 	}
 	now := nowMs()
 	id := newIDAt("p", now)
-	hlc, err := nextHLC(tx, p.s.deviceID, now)
+	hlc, err := nextHLC(tx, s.deviceID, now)
 	if err != nil {
 		return Post{}, err
 	}
-	if _, err := tx.Exec(`INSERT INTO posts (id, title, body, created_at, updated_at, reply_to, hlc, sync_state) VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
-		id, title, body, now, now, replyTo, hlc); err != nil {
+	if _, err := tx.Exec(`INSERT INTO posts (id, title, body, created_at, updated_at, reply_to, author, hlc, sync_state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+		id, title, body, now, now, replyTo, author, hlc); err != nil {
 		return Post{}, err
 	}
 	if err := setTags(tx, id, in.Tags, now, hlc); err != nil {
@@ -1004,16 +1029,8 @@ func (p *Posts) Create(in NewPost) (Post, error) {
 			return Post{}, err
 		}
 	}
-	if err := tx.Commit(); err != nil {
-		return Post{}, err
-	}
-	posts := []Post{{ID: id, Title: title, Body: body, CreatedAt: now, Tags: []string{}, Attachments: []Attachment{},
-		ReplyTo: replyTo.String}}
-	if err := p.s.fill(posts); err != nil {
-		return Post{}, err
-	}
-	Changed.Broadcast(Change{What: "posts"})
-	return posts[0], nil
+	return Post{ID: id, Title: title, Author: author, Body: body, CreatedAt: now, Tags: []string{}, Attachments: []Attachment{},
+		ReplyTo: replyTo.String}, nil
 }
 
 func setTags(tx *sql.Tx, postID string, tags []string, now int64, hlc string) error {
@@ -1133,8 +1150,8 @@ func (p *Posts) Update(id string, in NewPost) (Post, error) {
 	}
 	post := Post{ID: id, Title: title, Body: body, Tags: []string{}, Attachments: []Attachment{}}
 	if err := tx.QueryRow(`UPDATE posts SET title = ?, body = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ?
-		RETURNING created_at, COALESCE(reply_to, ''), favorite`,
-		title, body, now, hlc, id).Scan(&post.CreatedAt, &post.ReplyTo, &post.Favorite); err != nil {
+		RETURNING created_at, COALESCE(reply_to, ''), favorite, author`,
+		title, body, now, hlc, id).Scan(&post.CreatedAt, &post.ReplyTo, &post.Favorite, &post.Author); err != nil {
 		return Post{}, err
 	}
 	if err := setTags(tx, id, in.Tags, now, hlc); err != nil {
@@ -1292,8 +1309,8 @@ func (p *Posts) SetTask(id string, line int, done bool) (Post, error) {
 	}
 	post := Post{ID: id, Body: strings.Join(lines, "\n"), Tags: []string{}, Attachments: []Attachment{}}
 	if err := tx.QueryRow(`UPDATE posts SET body = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ?
-		RETURNING title, created_at, COALESCE(reply_to, ''), favorite`,
-		post.Body, now, hlc, id).Scan(&post.Title, &post.CreatedAt, &post.ReplyTo, &post.Favorite); err != nil {
+		RETURNING title, created_at, COALESCE(reply_to, ''), favorite, author`,
+		post.Body, now, hlc, id).Scan(&post.Title, &post.CreatedAt, &post.ReplyTo, &post.Favorite, &post.Author); err != nil {
 		return Post{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -1503,12 +1520,19 @@ func (f *Files) Add(name string, mimeType string, data []byte) (Attachment, erro
 // AddText keeps a long pasted text as an attachment, as chat apps do.
 func (f *Files) AddText(text string) (Attachment, error) {
 	defer f.s.read()()
+	return insertText(f.s.db, "Pasted text", text)
+}
+
+// insertText accepts either the composer's database or an agent's transaction.
+func insertText(db interface {
+	Exec(string, ...any) (sql.Result, error)
+}, name, text string) (Attachment, error) {
 	if len(text) > maxUpload {
 		return Attachment{}, errors.New("the pasted text is too long")
 	}
 	now := nowMs()
-	a := Attachment{ID: newIDAt("a", now), Kind: KindText, Name: "Pasted text", Mime: "text/plain", Size: int64(len(text)), Text: text}
-	_, err := f.s.db.Exec(`INSERT INTO attachments (id, kind, name, mime, size, text, sha256, blob_state, created_at, updated_at, hlc, sync_state) VALUES (?, ?, ?, ?, ?, ?, '', '', ?, ?, '', 0)`,
+	a := Attachment{ID: newIDAt("a", now), Kind: KindText, Name: name, Mime: "text/plain", Size: int64(len(text)), Text: text}
+	_, err := db.Exec(`INSERT INTO attachments (id, kind, name, mime, size, text, sha256, blob_state, created_at, updated_at, hlc, sync_state) VALUES (?, ?, ?, ?, ?, ?, '', '', ?, ?, '', 0)`,
 		a.ID, a.Kind, a.Name, a.Mime, a.Size, a.Text, now, now)
 	return a, err
 }

@@ -61,9 +61,11 @@ type cliPost struct {
 	Attachments []cliAttachment `json:"attachments"`
 	Tasks       []cliTask       `json:"tasks,omitempty"`
 	ReplyTo     string          `json:"replyTo,omitempty"`
-	Ref         *cliPost        `json:"ref,omitempty"`
-	Replies     int             `json:"replies"`
-	Backlinks   int             `json:"backlinks"`
+	// Author is the agent that wrote the post, as a reply; "" for the user's.
+	Author    string   `json:"author,omitempty"`
+	Ref       *cliPost `json:"ref,omitempty"`
+	Replies   int      `json:"replies"`
+	Backlinks int      `json:"backlinks"`
 	// LinksTo are the posts this one links to, tori://post/<id>.
 	LinksTo []string `json:"linksTo,omitempty"`
 }
@@ -976,6 +978,7 @@ func toCLIPost(p Post, metas map[string]postMeta, tagMap map[string]cliTagRef, f
 		Attachments: make([]cliAttachment, 0, len(p.Attachments)),
 		Tasks:       parseTasks(p.Body),
 		ReplyTo:     p.ReplyTo,
+		Author:      p.Author,
 		Replies:     p.Replies,
 		Backlinks:   p.Backlinks,
 		LinksTo:     postLinks(p.Body),

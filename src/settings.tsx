@@ -4,6 +4,7 @@ import { isCallError } from "mygo-runtime";
 import { Settings, events, type Appearance, type CLIStatus, type Font, type SettingsInfo } from "./mygo";
 import { sizeLabel } from "./composer";
 import { DEFAULT_SIZE, FONTS, FONT_STACKS, MAX_SIZE, MIN_SIZE, applyLook } from "./look";
+import { AgentsPane } from "./agents";
 
 const message = (e: unknown) => (isCallError(e) || e instanceof Error ? e.message : String(e));
 
@@ -13,7 +14,7 @@ const LOOKS: { id: Appearance; label: string }[] = [
   { id: "dark", label: "Dark" },
 ];
 
-type Pane = "appearance" | "library" | "cli";
+type Pane = "appearance" | "library" | "agents" | "cli";
 
 const PANES: { id: Pane; label: string; icon: JSX.Element }[] = [
   {
@@ -43,6 +44,24 @@ const PANES: { id: Pane; label: string; icon: JSX.Element }[] = [
     ),
   },
   {
+    id: "agents",
+    label: "Agents",
+    icon: (
+      <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
+        <path
+          d="M11 3.2v2.3M6.2 7.2h9.6a2 2 0 0 1 2 2v6.4a2 2 0 0 1-2 2H6.2a2 2 0 0 1-2-2V9.2a2 2 0 0 1 2-2zM2.4 11.4v2.2M19.6 11.4v2.2"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+        <circle cx="8.6" cy="12.2" r="1.25" fill="currentColor" />
+        <circle cx="13.4" cy="12.2" r="1.25" fill="currentColor" />
+      </svg>
+    ),
+  },
+  {
     id: "cli",
     label: "CLI",
     icon: (
@@ -61,7 +80,7 @@ const PANES: { id: Pane; label: string; icon: JSX.Element }[] = [
   },
 ];
 
-/** The Settings window: appearance, text, library, and CLI. */
+/** The Settings window: appearance, text, library, agents, and CLI. */
 export function SettingsPage() {
   const [tab, setTab] = useState<Pane>("appearance");
   const [info, setInfo] = useState<SettingsInfo | null>(null);
@@ -365,6 +384,8 @@ export function SettingsPage() {
             that folder on the other Mac.
           </p>
         </div>
+      ) : tab === "agents" ? (
+        <AgentsPane />
       ) : (
         <div class="set-body" role="tabpanel" aria-label="CLI">
           <div class="group">

@@ -4,6 +4,73 @@ import { bind, event } from "mygo-runtime";
 
 // ---- Types ----
 
+/** Agent is an agent as the page shows it. */
+export interface Agent {
+  /** Name is what posts mention, @name: lowercase letters, digits, - and _. */
+  name: string;
+  description?: string;
+  /**
+   * Model is a pi model pattern, "provider/id" or a fuzzy name; "" uses
+   * pi's default model.
+   */
+  model?: string;
+  /**
+   * Thinking is pi's thinking level: off, minimal, low, medium, high,
+   * xhigh or max; "" uses pi's default.
+   */
+  thinking?: string;
+  /**
+   * Tools are the pi tools it may use, comma-separated, "*" for all of
+   * pi's own, or "" for none: it can only answer from the conversation.
+   */
+  tools?: string;
+  /** Prompt is its instructions, added to Tori's own. */
+  prompt?: string;
+  /** BuiltIn marks @pi; Custom tells it was changed and can be reset. */
+  builtIn?: boolean;
+  custom?: boolean;
+}
+
+/** AgentConfig is an agent as settings.json keeps it. */
+export interface AgentConfig {
+  /** Name is what posts mention, @name: lowercase letters, digits, - and _. */
+  name: string;
+  description?: string;
+  /**
+   * Model is a pi model pattern, "provider/id" or a fuzzy name; "" uses
+   * pi's default model.
+   */
+  model?: string;
+  /**
+   * Thinking is pi's thinking level: off, minimal, low, medium, high,
+   * xhigh or max; "" uses pi's default.
+   */
+  thinking?: string;
+  /**
+   * Tools are the pi tools it may use, comma-separated, "*" for all of
+   * pi's own, or "" for none: it can only answer from the conversation.
+   */
+  tools?: string;
+  /** Prompt is its instructions, added to Tori's own. */
+  prompt?: string;
+}
+
+/** AgentRun is an agent writing a reply, or one that couldn't. */
+export interface AgentRun {
+  /** ID is the post and the agent, "<post ID>:<agent>". */
+  id: string;
+  post: string;
+  agent: string;
+  /** State is "running" or "failed". */
+  state: string;
+  /** Text is what it has written so far. */
+  text?: string;
+  /** Activity is the tool it is using, if any. */
+  activity?: string;
+  error?: string;
+  startedAt: number;
+}
+
 /** Appearance is the light or dark look of the app. */
 export type Appearance = "system" | "light" | "dark";
 
@@ -106,6 +173,44 @@ export interface NewPost {
   replyTo: string;
 }
 
+/** PiModel is a model pi can use. */
+export interface PiModel {
+  /** ID is "provider/id", as pi --model takes it. */
+  id: string;
+  provider: string;
+  name: string;
+  /**
+   * Thinking are the thinking levels it supports: only "off" for a model
+   * that doesn't think.
+   */
+  thinking: string[];
+}
+
+/**
+ * PiModels are the models pi can use, with the API keys and logins it has,
+ * and the model and thinking level it uses when an agent names none.
+ */
+export interface PiModels {
+  models: PiModel[];
+  default?: string;
+  defaultThinking?: string;
+}
+
+/** PiStatus says where pi is and which version it is. */
+export interface PiStatus {
+  /** Path is pi's executable, with ~ for the home folder; "" when not found. */
+  path: string;
+  version?: string;
+  /** Setting is the path the user entered, or "" when Tori finds pi. */
+  setting: string;
+  /**
+   * Found is where Tori finds pi by itself, which an empty setting uses;
+   * "" when it can't.
+   */
+  found: string;
+  error?: string;
+}
+
 /** Post is one post of the feed. */
 export interface Post {
   id: string;
@@ -114,6 +219,11 @@ export interface Post {
    * A plain post has none.
    */
   title?: string;
+  /**
+   * Author is the agent that wrote the post, as a reply to a post that
+   * mentioned it; "" for the user's own posts.
+   */
+  author?: string;
   /** Body is the post's text, in light Markdown. */
   body: string;
   /** CreatedAt is in milliseconds since the Unix epoch. */
@@ -219,7 +329,8 @@ export const Posts = {
   counts: bind<[], Counts>("Posts.Counts", () => []),
   /**
    * Create publishes a post with its tags and the attachments the composer
-   * added.
+   * added. In the app, agents it mentions, or the agent whose post it
+   * replies to, then write their replies.
    */
   create: bind<[NewPost], Post>("Posts.Create", (in_: NewPost) => [in_]),
   /**
@@ -355,10 +466,47 @@ export const Links = {
   take: bind<[], string>("Links.Take", () => []),
 } as const;
 
+/** Agents runs the agents posts mention, and keeps their settings. */
+export const Agents = {
+  /** Ask has an agent reply to a post. */
+  ask: bind<[string, string], void>("Agents.Ask", (postID: string, name: string) => [postID, name]),
+  /** Delete removes an agent; deleting @pi puts the built-in one back. */
+  delete: bind<[string], Agent[]>("Agents.Delete", (name: string) => [name]),
+  /** List returns every agent: @pi first, then the user's, by name. */
+  list: bind<[], Agent[]>("Agents.List", () => []),
+  /**
+   * Models lists the models pi can use, asking pi once per executable unless
+   * refresh asks again.
+   */
+  models: bind<[boolean], PiModels>("Agents.Models", (refresh: boolean) => [refresh]),
+  /** Pi says where pi is, finding it if need be. */
+  pi: bind<[], PiStatus>("Agents.Pi", () => []),
+  /** Retry runs again an agent that couldn't reply. */
+  retry: bind<[string], void>("Agents.Retry", (id: string) => [id]),
+  /** Runs returns the agents writing replies, and those that couldn't. */
+  runs: bind<[], AgentRun[]>("Agents.Runs", () => []),
+  /**
+   * Save adds an agent, or changes the one named previous, which may rename
+   * it. Saving @pi keeps the user's version of it.
+   */
+  save: bind<[string, AgentConfig], Agent[]>("Agents.Save", (previous: string, in_: AgentConfig) => [previous, in_]),
+  /**
+   * SetPiPath sets where pi is, for when Tori can't find it; "" has Tori
+   * find it again. A path may start with ~ for the home folder.
+   */
+  setPiPath: bind<[string], PiStatus>("Agents.SetPiPath", (path: string) => [path]),
+  /** Stop stops an agent writing a reply, or forgets one that failed. */
+  stop: bind<[string], void>("Agents.Stop", (id: string) => [id]),
+} as const;
+
 // ---- Events ----
 
 /** Events sent by the Go side. Subscribe with `events.name.on(listener)`. */
 export const events = {
+  /** AgentsChanged is broadcast when an agent is added, changed or removed. */
+  toriAgents: event<Agent[]>("tori:agents"),
+  /** AgentRunsChanged is broadcast as agents start, write, finish and fail. */
+  toriAgentRuns: event<AgentRun[]>("tori:agent-runs"),
   /** CLIChanged is broadcast when the command line tool is installed or removed. */
   toriCli: event<CLIStatus>("tori:cli"),
   /** OpenPost is sent to the window that shows a post link. */

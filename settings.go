@@ -68,6 +68,11 @@ type configData struct {
 	// Library is where the library is, when it is not in the user data
 	// directory.
 	Library string `json:"library,omitempty"`
+	// Agents are the agents posts can mention, besides the built-in @pi,
+	// which an agent of that name replaces.
+	Agents []AgentConfig `json:"agents,omitempty"`
+	// PiPath is the pi executable the user chose, when Tori can't find it.
+	PiPath string `json:"piPath,omitempty"`
 }
 
 func loadConfig(path string) *config {
@@ -137,6 +142,14 @@ func isLibrary(dir string) bool {
 func (s *Store) adopt(o *Store) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.adoptLocked(o)
+}
+
+// Only retire the current runs once the replacement library is ready.
+func (s *Store) adoptLocked(o *Store) {
+	if s.agents != nil {
+		s.agents.stopAll()
+	}
 	s.db, s.dir, s.files, s.deviceID = o.db, o.dir, o.files, o.deviceID
 }
 
@@ -185,7 +198,7 @@ func (s *Store) relocate(dir string, move bool) error {
 		// Leftovers are harmless; the next start tries again.
 		fmt.Fprintln(os.Stderr, "cleanup:", err)
 	}
-	s.db, s.dir, s.files, s.deviceID = o.db, o.dir, o.files, o.deviceID
+	s.adoptLocked(o)
 	return nil
 }
 

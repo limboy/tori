@@ -65,6 +65,13 @@
     post(at(0, 10, 2), "What would a `someday` tag look like if it nagged me once a month? Maybe that is a feature, maybe that is a reminder app.", ["ideas", "questions"]),
   ];
 
+  // A post that asked @pi, and its answer; with ?agents, @pi is answering the newest post too.
+  if (params.has("agents")) {
+    const asked = post(at(0, 10, 30), "@pi what's a gentle way to keep notes on what I read without it turning into homework?", ["reading"]);
+    posts.push(asked, { ...post(at(0, 10, 31), "Keep it to one line per sitting: the page you stopped on and **the sentence you'd tell a friend**. If a thought keeps coming back, give it a post of its own and tag it #reading. Skip summaries; your future self wants the spark, not the chapter.", ["reading"], [], asked.id), author: "pi" });
+    posts.push(post(at(0, 11, 5), "@pi @critic which of my garden posts sound like a plan, and which are just wishes?", ["garden"]));
+  }
+
   // One deleted post, for the trash.
   posts.unshift({ ...post(at(5, 22, 15), "Draft of a rant about seed catalogues. Nobody needs to read this.", ["garden"]), deleted: true });
 
@@ -221,6 +228,33 @@
     "Posts.DeleteForever": (id) => confirm("Delete this post forever?") && purge(posts.filter((p) => p.deleted && p.id === id)),
     "Posts.EmptyTrash": () => trashed().length > 0 && confirm("Empty the trash?") && purge(posts.filter((p) => p.deleted)),
     "Links.Take": () => "",
+    "Agents.List": () => [
+      { name: "pi", description: "Pi with your own pi settings", builtIn: true },
+      { name: "critic", description: "Pokes holes, kindly", model: "deepseek/deepseek-flash", thinking: "max", tools: "read,bash" },
+    ],
+    "Agents.Pi": () => ({ path: "~/.local/bin/pi", setting: "", found: "~/.local/bin/pi", version: "1.10.0" }),
+    "Agents.SetPiPath": (path) => ({ path: path || "~/.local/bin/pi", setting: path, found: "~/.local/bin/pi", version: "1.10.0" }),
+    "Agents.Models": () => ({
+      default: "anthropic/claude-sonnet-5-5",
+      defaultThinking: "high",
+      models: [
+        { id: "anthropic/claude-opus-5-5", provider: "anthropic", name: "Claude Opus 5.5", thinking: ["off", "minimal", "low", "medium", "high", "xhigh", "max"] },
+        { id: "anthropic/claude-sonnet-5-5", provider: "anthropic", name: "Claude Sonnet 5.5", thinking: ["off", "minimal", "low", "medium", "high"] },
+        { id: "deepseek/deepseek-flash", provider: "deepseek", name: "DeepSeek V4.1 Flash", thinking: ["off", "low", "high", "max"] },
+        { id: "google/gemma-4-31b-it", provider: "google", name: "Gemma 4 31B", thinking: ["off"] },
+      ],
+    }),
+    "Settings.Get": () => ({ appearance: "system", font: "system", fontSize: 15, library: "~/Library/Application Support/Tori", isDefault: true, posts: live().length, attachments: 3, size: 1200000 }),
+    "Settings.CLIStatus": () => ({ state: "installed", path: "/usr/local/bin/tori", exe: "/Applications/Tori.app/Contents/MacOS/Tori" }),
+    "Agents.Runs": () => {
+      const last = live()[live().length - 1];
+      return params.has("agents") && last
+        ? [
+            { id: last.id + ":pi", post: last.id, agent: "pi", state: "running", text: "The fence for the strawberry bed is a plan: it has a weekend, a list, and two boxes already ticked. The", startedAt: Date.now() },
+            { id: last.id + ":critic", post: last.id, agent: "critic", state: "failed", error: "No API key found for provider \"anthropic\". Run pi and /login, or set ANTHROPIC_API_KEY.", startedAt: Date.now() },
+          ]
+        : [];
+    },
     "Files.AddText": (text) => ({ id: "a" + nid++, kind: "text", name: "Pasted text", mime: "text/plain", size: text.length, text }),
     "Files.Discard": () => {},
     "Files.SetSize": () => {},

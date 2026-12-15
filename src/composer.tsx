@@ -1,14 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Ref } from "preact";
 import { isCallError } from "mygo-runtime";
-import { Files, Posts, type Attachment, type Post, type Tag } from "./mygo";
+import { Files, Posts, type Agent, type Attachment, type Post, type Tag } from "./mygo";
 import { TagMenu, TagOptions, Tile, canCreate, composing, matchTags } from "./tags";
+import { AgentAvatar } from "./agents";
 
 const MAX = 10000;
 const LONG_PASTE = 2000;
 
 type Pending = { key: string; name: string; preview?: string; video?: boolean; att?: Attachment; error?: string };
 type Hash = { start: number; q: string; hi: number };
+/** An @mention being typed: where its @ is, what follows, the highlighted agent. */
+type At = { start: number; q: string; hi: number };
 
 const message = (e: unknown) => (isCallError(e) || e instanceof Error ? e.message : String(e));
 
@@ -113,6 +116,8 @@ export function Composer(props: {
   context?: Context | null;
   /** Takes the context away; without it, the context stays (a thread's). */
   onClearContext?: () => void;
+  /** The agents a post can mention, @name. */
+  agents?: Agent[];
 }) {
   const { tags, viewTag, editing, context } = props;
   const [draft, setDraft] = useState(editing?.body ?? "");
@@ -124,6 +129,7 @@ export function Composer(props: {
     }),
   );
   const [hash, setHash] = useState<Hash | null>(null);
+  const [at, setAt] = useState<At | null>(null);
   const [menu, setMenu] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
@@ -157,6 +163,7 @@ export function Composer(props: {
   const hashItems = hash ? matchTags(tags, hash.q).slice(0, 8) : [];
   const hashCreate = hash && canCreate(tags, hash.q) ? hash.q : undefined;
   const hashTotal = hashItems.length + (hashCreate ? 1 : 0);
+  const atItems = at ? (props.agents ?? []).filter((a) => a.name.startsWith(at.q.toLowerCase())).slice(0, 8) : [];
   const busy = files.some((f) => !f.att && !f.error);
   const ready = files.filter((f) => f.att);
   const empty = !draft.trim() && ready.length === 0;
@@ -170,6 +177,25 @@ export function Composer(props: {
       setHash((h) => ({ start, q: m[2]!, hi: h && h.start === start ? Math.min(h.hi, 50) : 0 }));
       setMenu(false);
     } else setHash(null);
+    const a = props.agents?.length ? /(^|[\s(])@([a-zA-Z0-9_-]{0,32})$/.exec(before) : null;
+    if (a) {
+      const start = before.length - a[2]!.length - 1;
+      setAt((x) => ({ start, q: a[2]!, hi: x && x.start === start ? x.hi : 0 }));
+    } else setAt(null);
+  };
+
+  // Picking an agent writes its name in full, then a space.
+  const finishAt = (name: string) => {
+    const el = ta.current;
+    if (!el || !at) return;
+    const before = draft.slice(0, at.start) + "@" + name + " ";
+    const after = draft.slice(el.selectionStart).replace(/^[a-zA-Z0-9_-]*\s?/, "");
+    setDraft(before + after);
+    setAt(null);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(before.length, before.length);
+    });
   };
 
   const addTag = (id: string) => setChosen((c) => (c.includes(id) ? c : [...c, id]));
@@ -266,6 +292,7 @@ export function Composer(props: {
       setDraft("");
       setFiles([]);
       setHash(null);
+      setAt(null);
       setChosen(viewTag ? [viewTag.id] : []);
       props.onClearContext?.();
       props.onPosted?.(post);
@@ -279,6 +306,24 @@ export function Composer(props: {
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (composing(e)) return;
+    if (at && atItems.length) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const d = e.key === "ArrowDown" ? 1 : -1;
+        setAt({ ...at, hi: (at.hi + d + atItems.length) % atItems.length });
+        return;
+      }
+      if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault();
+        finishAt(atItems[Math.min(at.hi, atItems.length - 1)]!.name);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setAt(null);
+        return;
+      }
+    }
     if (hash && hashTotal) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
@@ -338,6 +383,30 @@ export function Composer(props: {
 
   const box = (
     <div class={"composer-box" + (editing ? " editing" : "")}>
+      {at && atItems.length ? (
+        <div class="pop above">
+          <div class="pop-hint">Ask an agent to reply</div>
+          <div role="listbox" aria-label="Agents">
+            {atItems.map((a, i) => (
+              <button
+                key={a.name}
+                role="option"
+                aria-selected={i === at.hi}
+                class={"opt" + (i === at.hi ? " hi" : "")}
+                onMouseDown={(e) => e.preventDefault()}
+                onMouseEnter={() => setAt({ ...at, hi: i })}
+                onClick={() => finishAt(a.name)}
+              >
+                <AgentAvatar name={a.name} size={26} />
+                <span class="name">
+                  @{a.name}
+                  {a.description ? <span class="opt-desc"> {a.description}</span> : null}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
       {hash && (hashItems.length || hashCreate) ? (
         <div class="pop above">
           <div class="pop-hint">{hash.q ? "Enter adds the highlighted tag" : "Pick a tag, or keep typing"}</div>
@@ -429,7 +498,9 @@ export function Composer(props: {
             editing
               ? "Write something, or keep an attachment"
               : context
-                ? "Write your reply…"
+                ? context.post.author
+                  ? `Reply to @${context.post.author}…`
+                  : "Write your reply…"
                 : viewTag
                   ? `Post to ${viewTag.name}…`
                   : "What’s on your mind?"
@@ -443,7 +514,12 @@ export function Composer(props: {
           onKeyDown={onKeyDown}
           onKeyUp={(e) => (e.key === "ArrowLeft" || e.key === "ArrowRight") && detect(e.currentTarget)}
           onClick={(e) => detect(e.currentTarget)}
-          onBlur={() => setTimeout(() => setHash(null), 120)}
+          onBlur={() =>
+            setTimeout(() => {
+              setHash(null);
+              setAt(null);
+            }, 120)
+          }
           onPaste={onPaste}
         />
         <div class="tools">

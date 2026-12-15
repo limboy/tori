@@ -50,6 +50,7 @@ type Store struct {
 	dir      string // the library
 	files    string // its attachments folder
 	deviceID string
+	agents   *Agents // only the app runs agents
 }
 
 // read locks the store for a call and returns the unlock, for
@@ -59,7 +60,7 @@ func (s *Store) read() func() {
 	return s.mu.RUnlock
 }
 
-const schemaVersion = 7
+const schemaVersion = 8
 
 const schema = `
 CREATE TABLE IF NOT EXISTS sync_meta (
@@ -92,6 +93,7 @@ CREATE TABLE IF NOT EXISTS posts (
 	reply_to   TEXT,
 	favorite   INTEGER NOT NULL DEFAULT 0 CHECK (favorite IN (0, 1)),
 	title      TEXT NOT NULL DEFAULT '',
+	author     TEXT NOT NULL DEFAULT '',
 	hlc        TEXT NOT NULL DEFAULT '',
 	sync_state INTEGER NOT NULL DEFAULT 1
 );
@@ -215,7 +217,7 @@ func (s *Store) upgradeSchema() error {
 	switch {
 	case v == schemaVersion:
 		return nil
-	case v >= 4 && v <= 6:
+	case v >= 4 && v <= 7:
 		if v == 4 {
 			if _, err := tx.Exec(`ALTER TABLE posts ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0 CHECK (favorite IN (0, 1))`); err != nil {
 				return err
@@ -227,8 +229,20 @@ func (s *Store) upgradeSchema() error {
 			}
 		}
 		// v7: a post with a title is an article.
-		if _, err := tx.Exec(`ALTER TABLE posts ADD COLUMN title TEXT NOT NULL DEFAULT ''`); err != nil {
+		if v <= 6 {
+			if _, err := tx.Exec(`ALTER TABLE posts ADD COLUMN title TEXT NOT NULL DEFAULT ''`); err != nil {
+				return err
+			}
+		}
+		// v8: a post an agent wrote names it.
+		var has int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('posts') WHERE name = 'author'`).Scan(&has); err != nil {
 			return err
+		}
+		if has == 0 {
+			if _, err := tx.Exec(`ALTER TABLE posts ADD COLUMN author TEXT NOT NULL DEFAULT ''`); err != nil {
+				return err
+			}
 		}
 	case v == 0:
 		if _, err := tx.Exec(schema); err != nil {
@@ -505,7 +519,14 @@ func (s *Store) removeFiles(files []string) {
 	}
 }
 
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.agents != nil {
+		s.agents.stopAll()
+	}
+	return s.db.Close()
+}
 
 // dataVersion returns SQLite's PRAGMA data_version, which increments only when
 // another connection commits changes to the database.
