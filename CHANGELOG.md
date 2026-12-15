@@ -3,6 +3,11 @@
 Each version's section is what Tori's update window shows when that version
 is out. Add one, under a `## <version>` heading, before tagging a release.
 
+## 0.6.3
+
+- Searching Activities now lists the comments and replies that match, instead of the post or article whose thread holds them.
+- Timeline previews show all of a post's pictures in a row that scrolls across, and clicking one opens the viewer.
+
 ## 0.6.2
 
 - Search in Activities now also matches comments and replies, listing the post or article whose thread holds the match.
