@@ -3,6 +3,10 @@
 Each version's section is what Tori's update window shows when that version
 is out. Add one, under a `## <version>` heading, before tagging a release.
 
+## 0.6.4
+
+- The Posts timeline, search results, and activity heatmap now include only top-level posts. Comments and replies are still available in their threads.
+
 ## 0.6.3
 
 - Searching Activities now lists the comments and replies that match, instead of the post or article whose thread holds them.
