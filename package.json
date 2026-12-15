@@ -4,7 +4,8 @@
   "version": "0.7.1",
   "type": "module",
   "scripts": {
-    "dev": "mygo dev -sign \"$TORI_DEV_SIGN\"",
+    "dev": "bun run --env-file=.env.local dev:desktop",
+    "dev:desktop": "mygo dev -sign \"$TORI_DEV_SIGN\"",
     "dev:ios": "mygo dev -platform ios",
     "dev:android": "mygo dev -platform android",
     "build": "mygo build",

@@ -178,7 +178,7 @@ input, textarea { font: inherit; color: inherit; }
 }
 .comment-head { display: flex; align-items: baseline; gap: 8px; padding-right: 34px; min-height: 28px; }
 .comment-head .time { flex: none; font-size: 13px; }
-.comment .acts { position: absolute; top: 12px; right: -5px; opacity: 1; }
+.comment .acts { position: absolute; top: 12px; right: 0; opacity: 1; }
 .thread-group .post.comment > .meta { margin-top: 2px; gap: 10px; }
 .comment .reply { padding: 0; justify-content: center; color: var(--ink); }
 
