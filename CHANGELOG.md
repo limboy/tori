@@ -3,6 +3,13 @@
 Each version's section is what Tori's update window shows when that version
 is out. Add one, under a `## <version>` heading, before tagging a release.
 
+## 0.6.1
+
+- The timeline now shows each author's avatar and the day and time on every row, instead of sticky date headings.
+- Quotes in posts and articles line up with the text around them.
+- The activity heatmap in the sidebar is blue.
+- The new article editor no longer shows a status line, and Esc no longer discards a new article; use Discard, and Undo brings it back.
+
 ## 0.6.0
 
 - The feed is split into a timeline and a reading pane: the middle column lists posts and articles by day, and clicking an item opens its thread on the right so you can read and reply without losing your place. Your search, date filter and place in the list stay put.
