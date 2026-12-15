@@ -95,8 +95,9 @@ export function App() {
   const [narrow, setNarrow] = useState(() => matchMedia(SIDEBAR_OVERLAY).matches);
   const [single, setSingle] = useState(() => matchMedia(SINGLE_PANE).matches);
   const [side, setSide] = useState(!narrow);
-  // A post's ··· menu, opened under its button.
-  const [postMenu, setPostMenu] = useState<{ id: string; anchor: HTMLElement } | null>(null);
+  // One menu, opened at the pointer in the feed or under ··· in the thread.
+  const [postMenu, setPostMenu] = useState<{ id: string; at: HTMLElement | { x: number; y: number } } | null>(null);
+  const feedMenu = postMenu && !(postMenu.at instanceof HTMLElement);
   const closePostMenu = useCallback(() => setPostMenu(null), []);
   const menuAct = (f: () => void) => () => {
     setPostMenu(null);
@@ -441,7 +442,8 @@ export function App() {
   if (!deleted && reply) composers.set(root, { post: reply });
 
   useLayoutEffect(() => {
-    setEditing(null);
+    // Edit from the feed can select a new thread and start editing in one step.
+    setEditing((id) => !deleted && id === active ? id : null);
     setReplyTo(undefined);
     setPostMenu(null);
     setFocusOn(active);
@@ -629,6 +631,16 @@ export function App() {
             ? `${total} open ${total === 1 ? "task" : "tasks"}`
             : plural(total, item, item + "s");
 
+  const menuPost = postMenu && (feedMenu ? posts : visible).find((p) => p.id === postMenu.id);
+  const editPost = (post: Post) => {
+    if (feedMenu) {
+      if (writing?.post?.id === post.id) return;
+      select(post.id);
+    }
+    if (post.title) setWriting({ post });
+    else setEditing(post.id);
+  };
+
   const listOnly = single && !active && !writing;
   const notice = toast ? (
     <div class={"toast" + (toast.undo ? "" : " plain")} role="status">
@@ -749,7 +761,19 @@ export function App() {
               )}
             </div>
           ) : null}
-          {loaded && <Timeline posts={posts} selected={selected} profile={profile} agents={agentByName} onSelect={select} onOpen={openThread} onOpenImage={openImage} />}
+          {loaded && (
+            <Timeline
+              posts={posts}
+              selected={selected}
+              profile={profile}
+              agents={agentByName}
+              onSelect={select}
+              onOpen={openThread}
+              onOpenImage={openImage}
+              menuId={feedMenu ? postMenu.id : undefined}
+              onContextMenu={trash ? undefined : (id, at) => setPostMenu({ id, at })}
+            />
+          )}
           {loaded && hasMore ? (
             <div class="more">
               <button class="pill-btn" onClick={loadOlder}>
@@ -819,7 +843,7 @@ export function App() {
               const portrait = <Avatar name={name} avatar={avatar} agent={!!p.author} size={28} />;
               if (editing === p.id) {
                 return (
-                  <article key={p.id} class={comment ? "post comment editing" : "post editing"}>
+                  <article key={p.id} data-post={p.id} class={comment ? "post comment editing" : "post editing"}>
                     {comment && portrait}
                     <Composer
                       agents={agents}
@@ -846,7 +870,7 @@ export function App() {
                     (comment ? " comment" : "") +
                     (p.author ? " by-agent" : "") +
                     (fresh === p.id ? " fresh" : "") +
-                    (postMenu?.id === p.id ? " menu-open" : "")
+                    (!feedMenu && postMenu?.id === p.id ? " menu-open" : "")
                   }
                 >
                   {comment ? (
@@ -912,10 +936,10 @@ export function App() {
                           aria-label="More actions"
                           title="More actions"
                           aria-haspopup="menu"
-                          aria-expanded={postMenu?.id === p.id}
+                          aria-expanded={!feedMenu && postMenu?.id === p.id}
                           onClick={(e) => {
                             const b = e.currentTarget as HTMLElement;
-                            setPostMenu((m) => (m?.id === p.id ? null : { id: p.id, anchor: b }));
+                            setPostMenu((m) => (m?.at === b ? null : { id: p.id, at: b }));
                           }}
                         >
                           <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">
@@ -928,27 +952,6 @@ export function App() {
                     )}
                   </div>
                   {deleted ? null : runs.filter((r) => r.post === p.id).map(agentRun)}
-                  {postMenu?.id === p.id && !deleted ? (
-                    <Menu label="Post actions" at={postMenu.anchor} onClose={closePostMenu}>
-                      <button class="menu-item" role="menuitem" onClick={menuAct(() => (p.title ? setWriting({ post: p }) : setEditing(p.id)))}>
-                        <Glyph d={EDIT_ICON} />
-                        Edit
-                      </button>
-                      <button class="menu-item" role="menuitem" onClick={menuAct(() => copyLink(p))}>
-                        <Glyph d={LINK_ICON} />
-                        Copy link
-                      </button>
-                      <button class="menu-item" role="menuitem" onClick={menuAct(() => copy(p))}>
-                        <Glyph d={COPY_ICON} />
-                        Copy text
-                      </button>
-                      <div class="menu-sep" role="separator" />
-                      <button class="menu-item danger" role="menuitem" onClick={menuAct(() => removePost(p))}>
-                        <Glyph d={TRASH_ICON} />
-                        Delete
-                      </button>
-                    </Menu>
-                  ) : null}
                 </article>
               );
             }}</PostList>
@@ -975,6 +978,28 @@ export function App() {
           );
         })}
       </main>
+
+      {menuPost && postMenu ? (
+        <Menu label="Post actions" at={postMenu.at} onClose={closePostMenu}>
+          <button class="menu-item" role="menuitem" onClick={menuAct(() => editPost(menuPost))}>
+            <Glyph d={EDIT_ICON} />
+            Edit
+          </button>
+          <button class="menu-item" role="menuitem" onClick={menuAct(() => copyLink(menuPost))}>
+            <Glyph d={LINK_ICON} />
+            Copy link
+          </button>
+          <button class="menu-item" role="menuitem" onClick={menuAct(() => copy(menuPost))}>
+            <Glyph d={COPY_ICON} />
+            Copy text
+          </button>
+          <div class="menu-sep" role="separator" />
+          <button class="menu-item danger" role="menuitem" onClick={menuAct(() => removePost(menuPost))}>
+            <Glyph d={TRASH_ICON} />
+            Delete
+          </button>
+        </Menu>
+      ) : null}
 
       {lightbox ? (
         <button

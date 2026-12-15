@@ -1,3 +1,4 @@
+import type { TargetedMouseEvent } from "preact";
 import { useMemo } from "preact/hooks";
 import { ArticleCard, readTime } from "./article";
 import { Avatar } from "./avatar";
@@ -82,12 +83,15 @@ type TimelineProps = {
   selected: string;
   profile: Profile;
   agents: Map<string, Agent>;
+  menuId?: string;
+  onContextMenu?: (id: string, at: { x: number; y: number }) => void;
   onSelect: OpenPost;
   onOpen: OpenPost;
   onOpenImage: (url: string, all: string[]) => void;
 };
 
-function Preview({ post, selected, profile, agents, onSelect, onOpen, onOpenImage, tabbable }: Omit<TimelineProps, "posts"> & { post: Post; tabbable: boolean }) {
+function Preview(props: Omit<TimelineProps, "posts"> & { post: Post; tabbable: boolean }) {
+  const { post, selected, profile, agents, menuId, onContextMenu, onSelect, onOpen, onOpenImage, tabbable } = props;
   const { title, author, replyTo, createdAt, favorite, replies } = post;
   const who = author || profile.username || "You";
   const avatar = author ? agents.get(author)?.avatar : profile.avatar;
@@ -97,8 +101,24 @@ function Preview({ post, selected, profile, agents, onSelect, onOpen, onOpenImag
     if (!post.body) return snippet(post);
     return <Markdown text={post.body} inList cards={cardsOf(post)} onOpenPost={onOpen} />;
   }, [post, onOpen]);
+  const showMenu = (e: TargetedMouseEvent<HTMLElement>) => {
+    if (!onContextMenu) return;
+    const selection = getSelection();
+    if (selection && !selection.isCollapsed && selection.containsNode(e.currentTarget, true)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    onContextMenu(post.id, { x: e.clientX, y: e.clientY });
+  };
   return (
-    <article class="preview" aria-current={selected === post.id}>
+    <article
+      class={menuId === post.id ? "preview menu-open" : "preview"}
+      aria-current={selected === post.id}
+      onContextMenu={showMenu}
+      onClickCapture={(e) => {
+        // Control-click can arrive as a primary click. Catch it before the row or its links open.
+        if (e.ctrlKey) showMenu(e);
+      }}
+    >
       <button
         class="preview-head"
         aria-describedby={`preview-${post.id}`}

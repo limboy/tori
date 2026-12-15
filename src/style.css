@@ -95,7 +95,7 @@ input, textarea { font: inherit; color: inherit; }
 .preview:not([aria-current="true"]) + .preview:not([aria-current="true"])::before {
   content: ""; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: var(--line);
 }
-.preview:hover { background: var(--chip); }
+.preview:hover, .preview.menu-open { background: var(--chip); }
 .preview[aria-current="true"] { background: light-dark(#e2edff, #233f64); }
 /* Stretch the row button across the post. Reference links are separate
    controls above it, with their own click and keyboard behavior. */
