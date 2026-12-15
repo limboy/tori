@@ -195,7 +195,8 @@ button.ref:hover { border-color: var(--faint); }
 /* Post content */
 .md { font-family: var(--post-font); font-size: var(--post-size); line-height: 1.6; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 10px; }
 .md p { margin: 0; white-space: pre-wrap; }
-.md blockquote { margin: 0; padding: 2px 0 2px 14px; border-left: 3px solid var(--line); color: var(--ink-2); white-space: pre-wrap; }
+.md blockquote { margin: 0; padding: 0 0 0 14px; border-left: 3px solid var(--line); color: var(--ink-2); white-space: pre-wrap; display: flow-root; }
+.md blockquote > span { display: block; margin-top: -2px; }
 .md ul, .md ol { margin: 0; padding-left: 22px; }
 .md ul.tasks, .md ol.tasks { padding-left: 2px; list-style: none; }
 .md li.task { display: flex; align-items: baseline; gap: 8px; }

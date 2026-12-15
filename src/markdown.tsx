@@ -295,7 +295,11 @@ export function Markdown({
           case "p":
             return <p key={i}>{inline(b.text)}</p>;
           case "quote":
-            return <blockquote key={i}>{inline(b.text)}</blockquote>;
+            return (
+              <blockquote key={i}>
+                <span>{inline(b.text)}</span>
+              </blockquote>
+            );
           case "code":
             return (
               <pre key={i}>
