@@ -665,18 +665,20 @@ export function App() {
     );
   };
   const shown = `${posts.length}${hasMore ? "+" : ""}`;
+  // Activities, Favorites and Trash mix posts and articles.
+  const item = fixedView === "posts" ? "post" : "item";
   const sub =
     query && dated
       ? `${shown} matching “${query}” · ${rangeLabel(range)}`
       : query
         ? `${shown} matching “${query}”`
         : dated
-          ? `${shown} ${posts.length === 1 && !hasMore ? "post" : "posts"} · ${rangeLabel(range)}`
+          ? `${shown} ${posts.length === 1 && !hasMore ? item : item + "s"} · ${rangeLabel(range)}`
           : tasks
             ? `${total} open ${total === 1 ? "task" : "tasks"}`
             : articles
               ? `${total} ${total === 1 ? "article" : "articles"}`
-              : `${total} ${total === 1 ? "post" : "posts"}`;
+              : `${total} ${total === 1 ? item : item + "s"}`;
 
   return (
     <div class="app">

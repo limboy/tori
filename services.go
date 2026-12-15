@@ -113,6 +113,7 @@ type FeedPage struct {
 // Counts are the numbers beside the built-in views.
 type Counts struct {
 	// All counts posts and articles; Posts and Articles each.
+	// Posts leaves out comments and replies.
 	All int `json:"all"`
 	// Activities counts only top-level posts and articles.
 	Activities int `json:"activities"`
@@ -150,7 +151,7 @@ func (p *Posts) Counts() (Counts, error) {
 	var c Counts
 	err := p.s.db.QueryRow(`SELECT COUNT(*),
 		COUNT(*) FILTER (WHERE reply_to IS NULL),
-		COALESCE(SUM(title = ''), 0),
+		COALESCE(SUM(title = '' AND reply_to IS NULL), 0),
 		COALESCE(SUM(title != ''), 0),
 		COALESCE(SUM(favorite), 0),
 		COALESCE(SUM(CASE WHEN `+mayHaveTasks+` THEN open_tasks(body) END), 0),

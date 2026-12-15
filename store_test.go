@@ -202,7 +202,7 @@ func TestActivities(t *testing.T) {
 	create(NewPost{Body: "another comment", ReplyTo: article.ID})
 
 	counts, err := posts.Counts()
-	if err != nil || counts.Activities != 2 || counts.All != 5 || counts.Posts != 4 {
+	if err != nil || counts.Activities != 2 || counts.All != 5 || counts.Posts != 1 {
 		t.Fatalf("counts = %+v, %v", counts, err)
 	}
 	days, err := posts.Days("activities")

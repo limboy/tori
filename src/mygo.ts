@@ -117,7 +117,10 @@ export interface Change {
 
 /** Counts are the numbers beside the built-in views. */
 export interface Counts {
-  /** All counts posts and articles; Posts and Articles each. */
+  /**
+   * All counts posts and articles; Posts and Articles each.
+   * Posts leaves out comments and replies.
+   */
   all: number;
   /** Activities counts only top-level posts and articles. */
   activities: number;
