@@ -132,8 +132,8 @@ func openWindow(post string) {
 		Title:          "Tori",
 		Width:          1120,
 		Height:         760,
-		MinWidth:       420,
-		MinHeight:      480,
+		MinWidth:       960,
+		MinHeight:      600,
 		TitleBarStyle:  mygo.TitleBarHidden,
 		TitleBarHeight: 52,
 		// macOS: the traffic lights centered in the page's 52-point title

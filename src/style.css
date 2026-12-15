@@ -75,28 +75,68 @@ input, textarea { font: inherit; color: inherit; }
 .icon-btn { width: 30px; height: 30px; border: 0; border-radius: 8px; background: transparent; display: grid; place-items: center; color: var(--muted); }
 .icon-btn:hover { background: var(--hover); color: var(--ink); }
 
-/* ---- Main ---- */
-.main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+/* ---- List and reading pane ---- */
+.timeline { display: flex; flex-direction: column; width: clamp(336px, 37.333vw, 512px); min-width: 0; flex: 0 1 auto; border-right: 1px solid var(--line); }
+.timeline > .head { container-type: inline-size; }
+.timeline .head .write-btn { padding: 0 10px; }
+@container (max-width: 242px) {
+  .timeline .head button > span { display: none; }
+  .timeline .head .write-btn { width: 28px; justify-content: center; padding: 0; }
+}
+.timeline-title { min-width: 0; flex: 1; display: flex; flex-direction: column; line-height: 1.25; }
+.timeline .head .sub { overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--muted); }
+.timeline .head > button { flex-shrink: 0; white-space: nowrap; }
+.timeline .pop { max-width: 100%; }
+/* Keep keyboard navigation below the pinned date as each day scrolls past. */
+.previews { --day-height: 34px; scroll-padding-top: var(--day-height); padding: 0 6px 10px; }
+.previews .empty { padding: 12vh 16px 0; font-size: 13px; }
+.previews .empty strong { font-size: 15px; }
+.day { position: sticky; top: 0; z-index: 1; background: var(--bg); margin: 0; padding: 0 12px; line-height: var(--day-height); font-size: 12px; font-weight: 600; color: var(--muted); }
+.preview { --inset: 12px; cursor: default; position: relative; display: flex; flex-direction: column; gap: 5px; width: 100%; padding: 11px var(--inset) 13px; background: transparent; border: 0; border-radius: 9px; text-align: left; }
+/* A line between feed items, inset to the text column. */
+.preview:not([aria-current="true"]) + .preview:not([aria-current="true"])::before {
+  content: ""; position: absolute; top: 0; left: var(--inset); right: var(--inset); height: 1px; background: var(--line);
+}
+.preview:hover { background: var(--chip); }
+.preview[aria-current="true"] { background: light-dark(#e2edff, #233f64); }
+/* Stretch the row button across the post. Reference links are separate
+   controls above it, with their own click and keyboard behavior. */
+.preview-head::after { content: ""; position: absolute; inset: 0; border-radius: 9px; }
+.preview-head:focus-visible { outline: none; }
+.preview-head:focus-visible::after { outline: 2px solid var(--link); outline-offset: -2px; }
+.preview .ref, .preview .post-link { position: relative; }
+.preview .ref { margin-top: 3px; }
+.preview-head { border: 0; padding: 0; background: transparent; text-align: left; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.preview-head strong { flex: 1; color: var(--ink); font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preview-head time { margin-left: 3px; font-variant-numeric: tabular-nums; }
+.preview-count, .preview-heart { display: inline-flex; align-items: center; gap: 4px; }
+.preview-heart { color: light-dark(#d22e51, #ff6f8d); }
+.preview-body { display: flex; align-items: flex-start; gap: 10px; }
+.preview-image { width: 48px; height: 48px; border-radius: 6px; object-fit: cover; }
+.preview-copy { flex: 1; min-width: 0; font-size: 14px; line-height: 1.4; color: var(--ink-2); overflow-wrap: anywhere; }
+.preview-copy .md { font-size: 14px; line-height: 1.5; gap: 8px; }
+.preview-copy .md pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.main { flex: 1 0 380px; min-width: 0; display: flex; flex-direction: column; }
 .head { --app-region: drag; flex: none; height: var(--titlebar); display: flex; align-items: center; gap: 10px; padding: 0 16px; transition: padding-left var(--side-ease); }
-.head.inset { padding-left: calc(var(--inset-left) + 8px); }
+.head.inset, .head.compact { padding-left: calc(var(--inset-left) + 8px); }
 /* The Show sidebar button grows in as the sidebar closes, so the title
    glides along with it instead of jumping. */
 .head .reveal { flex: none; width: 0; padding: 0; margin-right: -10px; opacity: 0; overflow: hidden; visibility: hidden; transition: width var(--side-ease), margin-right var(--side-ease), opacity 0.2s, visibility 0s linear 0.28s; }
 .head.inset .reveal { width: 30px; margin-right: 0; opacity: 1; visibility: visible; transition: width var(--side-ease), margin-right var(--side-ease), opacity 0.2s 0.08s, visibility 0s; }
 .head button { --app-region: no-drag; }
 .head .title { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.head .sub { font-size: 13px; color: var(--faint); white-space: nowrap; }
+.head .sub { font-size: 13px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ghost { min-height: 28px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; font-size: 13px; color: var(--muted); }
 .ghost:hover { background: var(--hover); color: var(--ink); }
 
 .feed { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; }
 /* A post reaches 14px past this padding, so its card lines up with the composer. */
 .feed-inner { max-width: calc(var(--column) - 28px + 2 * (var(--gutter) + 14px)); margin: 0 auto; padding: 8px calc(var(--gutter) + 14px) 24px; }
-.day { display: flex; justify-content: center; padding: 20px 0 8px; font-size: 12px; font-weight: 500; color: var(--faint); }
 .more { display: flex; justify-content: center; padding: 8px 0 12px; }
 .pill-btn { min-height: 30px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); font-size: 13px; color: var(--muted); }
 .pill-btn:hover { background: var(--hover); }
-.empty { padding: 18vh 0 0; text-align: center; color: var(--muted); }
+.empty { overflow-wrap: anywhere; padding: 18vh 0 0; text-align: center; color: var(--muted); }
 .empty strong { display: block; font-size: 18px; font-weight: 600; color: var(--ink); margin-bottom: 6px; }
 
 .post { position: relative; margin: 0 -14px; padding: 12px 14px; border-radius: 14px; display: flex; flex-direction: column; gap: 10px; }
@@ -108,20 +148,12 @@ input, textarea { font: inherit; color: inherit; }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 24px; margin-top: -4px; }
 .md:not(:has(> pre:last-child)) + .meta { margin-top: -6px; }
 .time { padding: 0; border: 0; background: none; font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
-button.time:hover { color: var(--ink-2); text-decoration: underline; }
 .acts { margin-left: auto; display: flex; gap: 2px; }
 /* The ··· button, in the same ink as the comment and like buttons. */
 .acts:not(.trash-acts) .act { color: var(--ink); }
-/* The trash's Restore and Delete Forever wait for the pointer. */
-.trash-acts { opacity: 0; transition: opacity 0.12s; }
-.post:hover .trash-acts, .post:focus-within .trash-acts { opacity: 1; }
-@media (hover: none) { .trash-acts { opacity: 1; } }
 /* Who wrote a post, over it: the same avatar and name as a comment's. */
 .post-head { display: flex; align-items: center; gap: 12px; min-height: 28px; }
 .post-head .time { margin-left: -4px; font-size: 13px; }
-/* A post that opens its thread on a click shows the arrow, not the text cursor. */
-.post.opens { cursor: default; }
-.post.opens a { cursor: pointer; }
 .post-head .author, .comment-head strong { font-size: 15px; line-height: 28px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
 /* Align the first action with the post text. */
 .meta > .stat:first-child { margin-left: -4px; }
@@ -277,15 +309,18 @@ button.file:hover { border-color: var(--faint); }
 .lightbox img { position: absolute; inset: 0; margin: auto; max-width: calc(100% - 64px); max-height: calc(100% - 64px); border-radius: 8px; }
 
 /* ---- Articles ---- */
-.head[hidden], .feed[hidden] { display: none; }
+.main[hidden], .timeline[hidden], .head[hidden], .feed[hidden] { display: none; }
 .write-btn { --app-region: no-drag; margin-left: auto; min-height: 28px; padding: 0 13px; border: 0; border-radius: 999px; background: var(--send); color: var(--send-ink); display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .write-btn:disabled { background: var(--send-off); }
 /* An article in a timeline: its title and opening, a click from the whole of it. */
 .article-card { display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); text-align: left; }
-.article-card:hover { border-color: var(--faint); }
+.preview:hover .article-card { border-color: var(--faint); }
 .article-kind { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--muted); }
 .article-title { font-family: var(--post-font); font-size: calc(var(--post-size) + 4px); font-weight: 700; line-height: 1.3; color: var(--ink); overflow-wrap: anywhere; }
 .article-excerpt { font-family: var(--post-font); font-size: calc(var(--post-size) - 1px); line-height: 1.55; color: var(--ink-2); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.article-card.with-cover { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; align-content: start; }
+.article-card.with-cover > span { grid-column: 1; }
+.article-cover { grid-column: 2; grid-row: 1 / span 3; align-self: center; width: clamp(64px, 7vw, 92px); aspect-ratio: 1; border-radius: 9px; object-fit: cover; background: var(--chip); }
 .ref-text.ref-title { font-weight: 600; color: var(--ink); }
 /* An article read in its thread: no hover card, room around the text. */
 .post.reader, .post.reader:hover, .post.reader:focus-within, .post.reader.menu-open { background: none; }
@@ -330,9 +365,6 @@ button.file:hover { border-color: var(--faint); }
 .media-uploading { animation: media-pulse 1.4s ease-in-out infinite; }
 @keyframes media-pulse { 50% { opacity: 0.5; } }
 .lightbox-count { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); padding: 4px 10px; border-radius: 999px; background: rgba(0, 0, 0, 0.45); color: #fff; font-size: 12px; }
-.article-card.with-cover { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; align-content: start; }
-.article-card.with-cover > span { grid-column: 1; }
-.article-cover { grid-column: 2; grid-row: 1 / span 3; align-self: center; width: 92px; height: 92px; border-radius: 9px; object-fit: cover; background: var(--chip); }
 /* The editor's toolbar: formatting, media, and Write / Preview. */
 .writer-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px max(calc(var(--gutter) + 14px), calc((100% - var(--column)) / 2 + var(--gutter) + 14px)); border-bottom: 1px solid var(--line); }
 .writer-tools { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; }
@@ -347,13 +379,17 @@ button.file:hover { border-color: var(--faint); }
 .writer-empty { margin: 0; color: var(--faint); }
 .feed.writer.dragging .writer-inner { outline: 2px dashed var(--line); outline-offset: -6px; border-radius: 14px; }
 
-@media (max-width: 760px) {
+@media (max-width: 940px) {
   .side { position: absolute; left: 0; top: 0; bottom: 0; z-index: 25; box-shadow: var(--pop-shadow); }
   .side.closed { width: var(--side-w); border-right-width: 1px; transform: translateX(-100%); box-shadow: none; }
   .side-scrim { position: absolute; inset: 0; z-index: 24; border: 0; background: rgba(20, 20, 22, 0.3); transition: opacity var(--side-ease), visibility 0s; }
   .side-scrim.closed { opacity: 0; visibility: hidden; transition: opacity var(--side-ease), visibility 0s linear 0.28s; }
+}
+@media (max-width: 680px) {
+  .timeline { width: 100%; border-right: 0; }
   .feed-inner { padding: 8px calc(var(--gutter) + 10px) 24px; }
   .post { margin: 0 -10px; padding: 12px 10px; }
+  .preview { --inset: 10px; }
   .composer-wrap { padding: 4px var(--gutter) 10px; }
 }
 @media (prefers-reduced-motion: reduce) {

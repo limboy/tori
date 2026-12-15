@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isCallError } from "mygo-runtime";
 import { Agents, Files, Links, Posts, Settings, events, type Profile, type AgentRun, type Counts, type DayCount, type Post } from "./mygo";
-import { Markdown, openTasks, postLinks, setMentionable } from "./markdown";
+import { Markdown, openTasks, setMentionable } from "./markdown";
 import { Avatar } from "./avatar";
 import { useAgentRuns, useAgents } from "./agents";
-import { Composer, Glyph, isVideo, sizeLabel, snippet, type Context } from "./composer";
-import { ARTICLE_ICON, ArticleCard, ArticleEditor, readTime, type ArticleText } from "./article";
+import { Composer, Glyph, isVideo, sizeLabel, type Context } from "./composer";
+import { ARTICLE_ICON, ArticleEditor, readTime, type ArticleText } from "./article";
 import { imagesOf, mediaRefs } from "./media";
 import { Video } from "./video";
 import { CommentActions, Heart, PostList, timeAgo } from "./thread";
 import { ReplyIcon } from "./icons";
+import { loadPages, selectionAfterLoad, useThread } from "./feed";
+import { Timeline, POSTS_ICON, ReferenceCard, LinkedPosts, cardsOf, clock, dayLabel } from "./timeline";
 import { Menu } from "./menu";
 import { ANY_TIME, Heatmap, bounds, inRange, isAnyTime, rangeLabel, rangePhrase, type Range } from "./dates";
 
@@ -24,27 +26,9 @@ const VIEW_NAMES = {
 } as const;
 const message = (e: unknown) => (isCallError(e) || e instanceof Error ? e.message : String(e));
 
-const pad = (n: number) => String(n).padStart(2, "0");
-const dayKey = (ms: number) => {
-  const d = new Date(ms);
-  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-};
-function dayLabel(ms: number) {
-  const d = new Date(ms);
-  const now = new Date();
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const that = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const days = Math.round((start - that) / 86400000);
-  if (days === 0) return "Today";
-  if (days === 1) return "Yesterday";
-  const opts: Intl.DateTimeFormatOptions = { weekday: "long", month: "short", day: "numeric" };
-  if (d.getFullYear() !== now.getFullYear()) opts.year = "numeric";
-  return d.toLocaleDateString(undefined, opts);
-}
-const clock = (ms: number) => {
-  const d = new Date(ms);
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-};
+const SIDEBAR_OVERLAY = "(max-width: 940px)";
+const SINGLE_PANE = "(max-width: 680px)";
+type View = keyof typeof VIEW_NAMES;
 
 /** The article being written: a new one, maybe brought back after it was closed, or one being edited. */
 type Writing = { post?: Post; seed?: ArticleText } | null;
@@ -52,7 +36,6 @@ type Writing = { post?: Post; seed?: ArticleText } | null;
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 const ALL_ICON = "M2 8.5h2.5l1.8-4.5 3.4 8 1.8-3.5H14";
-const POSTS_ICON = "M3 4.5h10M3 8h10M3 11.5h6";
 const FAVORITE_ICON = "M8 2l1.8 3.7 4.1.6-3 2.9.7 4.1L8 11.4l-3.6 1.9.7-4.1-3-2.9 4.1-.6z";
 const TASKS_ICON = "M4 2.5h8A1.5 1.5 0 0 1 13.5 4v8a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 12V4A1.5 1.5 0 0 1 4 2.5zM5.5 8.2l1.8 1.8 3.2-3.8";
 const TRASH_ICON = "M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4";
@@ -96,20 +79,22 @@ function FixedRow(props: { name: string; path: string; color: string; count: num
 
 export function App() {
   const [counts, setCounts] = useState<Counts>({ all: 0, activities: 0, posts: 0, articles: 0, favorites: 0, tasks: 0, trash: 0 });
-  const [view, setView] = useState("activities");
+  const [view, setView] = useState<View>("activities");
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [range, setRange] = useState<Range>(ANY_TIME);
   const [days, setDays] = useState<DayCount[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
   const [hasMore, setHasMore] = useState(false);
-  // The post that started the thread on screen.
-  const [root, setRoot] = useState("");
-  // The view the posts on screen were loaded for; a new view's come a beat later.
-  const [shownView, setShownView] = useState("");
+  const [selected, setSelected] = useState("");
+  // A link can lead outside the filtered list. Back returns to its selection.
+  const [linked, setLinked] = useState("");
+  const active = linked || selected;
+  const [shownView, setShownView] = useState<View>();
   const loaded = shownView === view;
-  const [narrow, setNarrow] = useState(() => matchMedia("(max-width: 760px)").matches);
-  const [side, setSide] = useState(() => !matchMedia("(max-width: 760px)").matches);
+  const [narrow, setNarrow] = useState(() => matchMedia(SIDEBAR_OVERLAY).matches);
+  const [single, setSingle] = useState(() => matchMedia(SINGLE_PANE).matches);
+  const [side, setSide] = useState(!narrow);
   // A post's ··· menu, opened under its button.
   const [postMenu, setPostMenu] = useState<{ id: string; anchor: HTMLElement } | null>(null);
   const closePostMenu = useCallback(() => setPostMenu(null), []);
@@ -119,7 +104,7 @@ export function App() {
   };
   // The post whose edit form shows in its place.
   const [editing, setEditing] = useState<string | null>(null);
-  // The article editor, which shows in place of the timeline.
+  // The article editor replaces the reader while writing.
   const [writing, setWriting] = useState<Writing>(null);
   // What the new article being written holds, to bring it back if it is closed.
   const writingText = useRef<ArticleText | null>(null);
@@ -130,20 +115,17 @@ export function App() {
   const [openText, setOpenText] = useState<Set<string>>(new Set());
   const [badVideos, setBadVideos] = useState<Set<string>>(new Set());
   const [fresh, setFresh] = useState<string | null>(null);
-  // The post the composer replies to.
-  const [context, setContext] = useState<Context | null>(null);
-  // Where a thread's back button goes.
-  const [back, setBack] = useState("activities");
+  // Keep only unfinished replies mounted, including any uploads in progress.
+  const drafts = useRef(new Map<string, Context>());
+  const [replyTo, setReplyTo] = useState<string>();
 
   const feed = useRef<HTMLDivElement>(null);
-  const sideScroll = useRef<HTMLDivElement>(null);
+  const detail = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
-  const atBottom = useRef(true);
-  const toBottom = useRef(true);
-  const restore = useRef<number | null>(null);
-  // The post a thread was opened from, to scroll to once it loads.
-  const focusOn = useRef<{ id: string; comment?: boolean } | null>(null);
+  const replyRef = useRef<HTMLTextAreaElement>(null);
+  const atBottom = useRef(false);
+  const [focusOn, setFocusOn] = useState("");
   const seq = useRef(0);
   const loadingOlder = useRef(false);
   const postsRef = useRef(posts);
@@ -164,21 +146,17 @@ export function App() {
   const runs = useAgentRuns();
   useMemo(() => setMentionable(agents.map((a) => a.name)), [agents]);
 
-  const thread = view.startsWith("thread:");
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    if (!thread) return;
-    setNow(Date.now());
     const tick = window.setInterval(() => setNow(Date.now()), 60000);
     return () => clearInterval(tick);
-  }, [thread]);
+  }, []);
   const favorites = view === "favorites";
   const articles = view === "articles";
   const tasks = view === "tasks";
-  // The trash shows deleted posts, to restore or delete for good, and no composer.
   const trash = view === "trash";
-  // A thread shows all of itself, whatever the date range.
-  const dated = !thread && !isAnyTime(range);
+  const deleted = trash && !linked;
+  const dated = !isAnyTime(range);
   const { from, to } = dated ? bounds(range) : { from: 0, to: 0 };
 
   const showToast = (text: string, undo?: () => void) => {
@@ -192,17 +170,9 @@ export function App() {
   const loadFeed = useCallback(
     async (keep = 0) => {
       const my = ++seq.current;
-      const request = { view, search: query, from, to, beforeTime: 0, beforeID: "", limit: thread ? 200 : Math.max(PAGE, keep) };
-      let page = await Posts.list(request);
-      if (my !== seq.current) return;
+      const page = await loadPages({ view, search: query, from, to }, Math.max(PAGE, keep), () => my === seq.current);
+      if (!page || my !== seq.current) return;
       let list = page.posts;
-      // The root and parents of recent replies can be on earlier pages.
-      while (thread && page.hasMore) {
-        const oldest = list[list.length - 1]!;
-        page = await Posts.list({ ...request, beforeTime: oldest.createdAt, beforeID: oldest.id });
-        if (my !== seq.current) return;
-        list.push(...page.posts);
-      }
       if (view === "tasks" && kept.current.size) {
         const ids = new Set(list.map((p) => p.id));
         for (const p of list) if (kept.current.has(p.id)) kept.current.set(p.id, p);
@@ -211,25 +181,24 @@ export function App() {
         const done = [...kept.current.values()].filter((k) => !ids.has(k.id) && (!page.hasMore || !oldest || byNewest(k, oldest) < 0));
         if (done.length) list = [...list, ...done].sort(byNewest);
       }
-      setPosts(list.slice().reverse());
+      const previous = postsRef.current;
+      setPosts(list);
       setHasMore(page.hasMore);
-      setRoot(page.root ?? "");
       setShownView(view);
+      setSelected((id) => selectionAfterLoad(id, previous, list, matchMedia(SINGLE_PANE).matches));
     },
-    [view, query, from, to, thread],
+    [view, query, from, to],
   );
 
   const loadOlder = async () => {
-    const oldest = postsRef.current[0];
+    const oldest = postsRef.current.at(-1);
     if (!oldest || loadingOlder.current) return;
     loadingOlder.current = true;
     const my = seq.current;
     try {
       const page = await Posts.list({ view, search: query, from, to, beforeTime: oldest.createdAt, beforeID: oldest.id, limit: PAGE });
       if (my !== seq.current) return;
-      const el = feed.current;
-      restore.current = el ? el.scrollHeight - el.scrollTop : null;
-      setPosts((p) => [...page.posts.slice().reverse(), ...p]);
+      setPosts((p) => [...p, ...page.posts]);
       setHasMore(page.hasMore);
     } finally {
       loadingOlder.current = false;
@@ -244,11 +213,16 @@ export function App() {
       if (c.what === "library") {
         // Settings opened another library: start over in Activities.
         setView("activities");
-        setContext(null);
+        drafts.current.clear();
+        setReplyTo(undefined);
         setSearch("");
         setQuery("");
         setRange(ANY_TIME);
-        toBottom.current = true;
+        setSelected("");
+        setLinked("");
+        setWriting(null);
+        kept.current.clear();
+        feed.current?.scrollTo(0, 0);
         loadFeedRef.current();
       } else loadFeedRef.current(postsRef.current.length);
     });
@@ -256,63 +230,54 @@ export function App() {
   const loadFeedRef = useRef(loadFeed);
   loadFeedRef.current = loadFeed;
 
-  // A thread keeps the Activities heatmap.
-  const heatView = thread ? "activities" : view;
-  const loadDays = useCallback(async () => {
-    const d = await Posts.days(heatView);
-    if (heatView === heatViewRef.current) setDays(d);
-  }, [heatView]);
-  const heatViewRef = useRef(heatView);
-  heatViewRef.current = heatView;
-  const loadDaysRef = useRef(loadDays);
-  loadDaysRef.current = loadDays;
   useEffect(() => {
+    let current = true;
+    const loadDays = async () => {
+      const days = await Posts.days(view);
+      if (current) setDays(days);
+    };
     loadDays();
-  }, [loadDays]);
-  useEffect(() => events.toriChanged.on(() => loadDaysRef.current()), []);
+    const off = events.toriChanged.on(loadDays);
+    return () => {
+      current = false;
+      off();
+    };
+  }, [view]);
 
   useEffect(() => {
-    toBottom.current = true;
+    feed.current?.scrollTo(0, 0);
     kept.current.clear();
     loadFeed();
   }, [loadFeed]);
 
   // Search as you type, a beat behind.
   useEffect(() => {
-    const t = setTimeout(() => setQuery(search.trim()), 150);
+    const t = setTimeout(() => {
+      if (query === search.trim()) return;
+      setLinked("");
+      setSelected("");
+      setQuery(search.trim());
+    }, 150);
     return () => clearTimeout(t);
-  }, [search]);
-
-  // Keep the newest post in view, or the reading position when older posts arrive.
-  useLayoutEffect(() => {
-    const el = feed.current;
-    if (!el) return;
-    const target = focusOn.current;
-    const focus = target ? el.querySelector(`[data-post="${target.id}"]`) : null;
-    if (target && focus) {
-      if (target.comment) draftRef.current?.focus({ preventScroll: true });
-      focus.scrollIntoView({ block: "center" });
-      atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-      setFresh(target.id);
-      focusOn.current = null;
-      toBottom.current = false;
-    } else if (restore.current != null) {
-      el.scrollTop = el.scrollHeight - restore.current;
-      restore.current = null;
-    } else if (toBottom.current || atBottom.current) {
-      el.scrollTop = el.scrollHeight;
-      toBottom.current = false;
-    }
-  }, [posts, runs, fresh]);
+  }, [search, query]);
 
   useEffect(() => {
-    const mq = matchMedia("(max-width: 760px)");
-    const on = () => {
-      setNarrow(mq.matches);
-      setSide(!mq.matches);
+    const overlay = matchMedia(SIDEBAR_OVERLAY);
+    const compact = matchMedia(SINGLE_PANE);
+    const sidebarChanged = () => {
+      setNarrow(overlay.matches);
+      setSide(!overlay.matches);
     };
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
+    const layoutChanged = () => {
+      setSingle(compact.matches);
+      if (!compact.matches) setSelected((id) => id || postsRef.current[0]?.id || "");
+    };
+    overlay.addEventListener("change", sidebarChanged);
+    compact.addEventListener("change", layoutChanged);
+    return () => {
+      overlay.removeEventListener("change", sidebarChanged);
+      compact.removeEventListener("change", layoutChanged);
+    };
   }, []);
 
   // Shortcuts: ⌘F search, ⌘\ sidebar, ⌘0 Activities, ⌘L the composer.
@@ -328,7 +293,7 @@ export function App() {
         setSide((s) => !s);
       } else if (e.key === "l") {
         e.preventDefault();
-        draftRef.current?.focus();
+        ((single && active) || articles ? replyRef : draftRef).current?.focus();
       } else if (e.key === "0") {
         e.preventDefault();
         go("activities");
@@ -336,7 +301,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [view]);
+  }, [view, active, single, writing, narrow]);
 
   // A new article closed before it was published can be brought back once.
   const closeWriting = () => {
@@ -358,41 +323,49 @@ export function App() {
     setWriting({});
   };
 
-  const go = (v: string) => {
+  const select = (id: string) => {
     if (writing) closeWriting();
-    setView(v);
-    focusOn.current = null;
-    if (thread) setContext(null);
-    setEditing(null);
+    setLinked("");
+    setSelected(id);
     if (narrow) setSide(false);
-    requestAnimationFrame(() => draftRef.current?.focus());
   };
 
-  // A thread: the post that started it and every reply under it.
-  const openThread = (id: string, comment = false) => {
-    if (!thread) setBack(view);
-    focusOn.current = { id, comment };
-    setContext(null);
-    setEditing(null);
+  const go = (v: View) => {
+    select(v === view && !single ? postsRef.current[0]?.id ?? "" : "");
+    setView(v);
+    feed.current?.scrollTo(0, 0);
+  };
+
+  const followLink = (id: string) => {
     if (writing) closeWriting();
-    setSearch("");
-    setView(`thread:${id}`);
+    if (narrow) setSide(false);
+    setLinked(id === selected && !trash ? "" : id);
+    if (id === active) setFocusOn(id);
   };
 
-  // Post links, from other apps or a window's first load, open the post's thread.
-  const openThreadRef = useRef(openThread);
-  openThreadRef.current = openThread;
+  const posted = (p: Post) => {
+    setSearch("");
+    setQuery("");
+    if (dated && !inRange(range, p.createdAt)) setRange(ANY_TIME);
+    if (!p.title && view !== "activities" && view !== "posts" && !(tasks && openTasks(p.body) > 0)) setView("activities");
+    select(p.id);
+    feed.current?.scrollTo(0, 0);
+  };
+
+  // Keep the handler stable so selecting a row doesn't re-render every post's Markdown.
+  const linkHandler = useRef(followLink);
+  linkHandler.current = followLink;
+  const openThread = useCallback((id: string) => linkHandler.current(id), []);
   useEffect(() => {
-    const off = events.toriOpenPost.on((l) => openThreadRef.current(l.id));
-    Links.take().then((id) => id && openThreadRef.current(id));
+    const off = events.toriOpenPost.on((l) => openThread(l.id));
+    Links.take().then((id) => id && openThread(id));
     return off;
-  }, []);
+  }, [openThread]);
 
   const answer = (post: Post) => {
-    if (articles || view === "activities") return openThread(post.id, true);
-    setContext(thread && post.id === root ? null : { post });
+    setReplyTo(post.id);
     setEditing(null);
-    requestAnimationFrame(() => draftRef.current?.focus());
+    requestAnimationFrame(() => replyRef.current?.focus());
   };
 
   const toggleFavorite = (p: Post) => Posts.setFavorite(p.id, !p.favorite).catch((e) => showToast(message(e)));
@@ -401,7 +374,7 @@ export function App() {
     try {
       await Posts.delete(p.id);
       kept.current.delete(p.id);
-      if (context?.post.id === p.id) setContext(null);
+      if (replyTo === p.id) setReplyTo(undefined);
       showToast("Moved to Trash", () => {
         Posts.restore(p.id);
         setToast(null);
@@ -454,28 +427,48 @@ export function App() {
     }
   };
 
-  // Keep a thread together across days. Other feeds group posts by day.
-  const groups: { key: string; label: string; items: Post[] }[] = [];
-  const visible = loaded ? posts : [];
-  for (const p of visible) {
-    const k = thread ? view : dayKey(p.createdAt);
-    const g = groups[groups.length - 1];
-    if (g && g.key === k) g.items.push(p);
-    else groups.push({ key: k, label: dayLabel(p.createdAt), items: [p] });
-  }
-
-  const fixedView = favorites || tasks || trash || articles || view === "posts" ? view : "activities";
-  // An article's thread reads as the article, with its replies under it.
-  const rootPost = thread ? visible.find((p) => p.id === root) : undefined;
+  // Deleted items are only available in the Trash page, never in a live thread.
+  const thread = useThread(deleted ? "" : active);
+  const trashed = deleted ? posts.find((p) => p.id === selected) : undefined;
+  const visible = trashed ? [trashed] : thread?.page?.posts ?? [];
+  const root = trashed?.id ?? thread?.page?.root ?? "";
+  const rootPost = visible.find((p) => p.id === root);
   const reading = !!rootPost?.title;
-  const title = thread ? (reading ? "Article" : "Thread") : VIEW_NAMES[fixedView as keyof typeof VIEW_NAMES];
-  const total = counts[fixedView as keyof typeof VIEW_NAMES];
-  // The composer adds a comment to the original post unless Reply selects a parent.
-  const composerContext = context ?? (rootPost ? { post: rootPost } : null);
+  const total = counts[view];
+  const target = replyTo ?? drafts.current.get(root)?.post.id;
+  const reply = visible.find((p) => p.id === target) ?? rootPost;
+  const composers = new Map(drafts.current);
+  if (!deleted && reply) composers.set(root, { post: reply });
+
+  useLayoutEffect(() => {
+    setEditing(null);
+    setReplyTo(undefined);
+    setPostMenu(null);
+    setFocusOn(active);
+    atBottom.current = false;
+  }, [active, deleted]);
+
+  // Opening a long article starts at the title. Selecting a reply in
+  // search results jumps to that reply, even deep inside the thread.
+  useLayoutEffect(() => {
+    const el = detail.current;
+    if (!el || writing || !visible.length) return;
+    if (focusOn) {
+      const target = el.querySelector(`[data-post="${CSS.escape(focusOn)}"]`);
+      if (!target && focusOn !== active) return;
+      if (target && focusOn !== root) {
+        target.scrollIntoView({ block: "center" });
+        setFresh(focusOn);
+      } else el.scrollTop = 0;
+      setFocusOn("");
+    } else if (atBottom.current) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [thread, trashed, runs, focusOn, writing]);
 
   // Ticking a task saves at once; the checkbox has already moved.
   const toggleTask = (p: Post, line: number, done: boolean) => {
-    if (tasks) {
+    if (tasks && posts.some((item) => item.id === p.id)) {
       const now = kept.current.get(p.id) ?? p;
       kept.current.set(p.id, { ...now, body: withTask(now.body, line, done) });
     }
@@ -486,15 +479,7 @@ export function App() {
     });
   };
 
-  // A post's text and attachments; its tasks can be ticked unless it is in the trash.
-  // The other posts a post links to, which show as cards under its text.
-  const cardsOf = (p: Post) => postLinks(p.body).filter((id) => id !== p.id);
-
-  // An article shows as a card, except in its own thread, where it is read in full.
-  const asCard = (p: Post) => !!p.title && !(thread && p.id === root);
-
   const content = (p: Post, author: string) => {
-    if (asCard(p)) return <ArticleCard post={p} onOpen={() => openThread(p.id)} />;
     // An article's text places its files; those it doesn't show after it, as a post's do.
     const placed = p.title ? mediaRefs(p.body) : [];
     const loose = placed.length ? p.attachments.filter((a) => !placed.includes(a.id)) : p.attachments;
@@ -525,7 +510,7 @@ export function App() {
                 : undefined
             }
             cards={cardsOf(p)}
-            onToggle={trash ? undefined : (line, done) => toggleTask(p, line, done)}
+            onToggle={deleted ? undefined : (line, done) => toggleTask(p, line, done)}
             onOpenPost={openThread}
           />
         ) : null}
@@ -630,7 +615,7 @@ export function App() {
         </div>
         {failed ? (
           <div class="agent-run-error">{r.error}</div>
-        ) : r.text && view !== "activities" ? (
+        ) : r.text ? (
           <div class="agent-run-text">
             <Markdown text={r.text} />
           </div>
@@ -639,34 +624,8 @@ export function App() {
     );
   };
 
-  // A post that another answers or links to, as a card that opens its
-  // thread; gone says so when it was deleted.
-  const card = (r: Post | undefined, gone: string, label?: string, key?: string) => {
-    if (!r)
-      return (
-        <div key={key} class="ref gone">
-          {gone}
-        </div>
-      );
-    const img = r.attachments.find((a) => a.kind === "image");
-    return (
-      <button key={key} class="ref" title="Open the thread" onClick={() => openThread(r.id)}>
-        <span class="ref-main">
-          <span class="ref-meta">
-            {label ? `${label} · ` : ""}
-            {r.author ? `@${r.author} · ` : ""}
-            {r.title ? `Article · ${readTime(r.body)} · ` : ""}
-            {dayLabel(r.createdAt)} · {clock(r.createdAt)}
-          </span>
-          <span class={"ref-text" + (r.title ? " ref-title" : "")}>{snippet(r)}</span>
-        </span>
-        {img ? <img src={img.url} alt="" loading="lazy" /> : null}
-      </button>
-    );
-  };
   const shown = `${posts.length}${hasMore ? "+" : ""}`;
-  // Activities, Favorites and Trash mix posts and articles.
-  const item = fixedView === "posts" ? "post" : "item";
+  const item = view === "posts" ? "post" : articles ? "article" : "item";
   const sub =
     query && dated
       ? `${shown} matching “${query}” · ${rangeLabel(range)}`
@@ -676,9 +635,15 @@ export function App() {
           ? `${shown} ${posts.length === 1 && !hasMore ? item : item + "s"} · ${rangeLabel(range)}`
           : tasks
             ? `${total} open ${total === 1 ? "task" : "tasks"}`
-            : articles
-              ? `${total} ${total === 1 ? "article" : "articles"}`
-              : `${total} ${total === 1 ? item : item + "s"}`;
+            : plural(total, item, item + "s");
+
+  const listOnly = single && !active && !writing;
+  const notice = toast ? (
+    <div class={"toast" + (toast.undo ? "" : " plain")} role="status">
+      {toast.text}
+      {toast.undo ? <button onClick={toast.undo}>Undo</button> : null}
+    </div>
+  ) : null;
 
   return (
     <div class="app">
@@ -688,7 +653,7 @@ export function App() {
             <SidebarIcon />
           </button>
         </div>
-        <div class="side-scroll" ref={sideScroll}>
+        <div class="side-scroll">
           <div class="search">
             <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
               <circle cx="7" cy="7" r="5" stroke="currentColor" stroke-width="1.6" fill="none" />
@@ -712,18 +677,108 @@ export function App() {
             <FixedRow name={VIEW_NAMES.tasks} path={TASKS_ICON} color="#3a7d5c" count={counts.tasks} current={tasks} onClick={() => go("tasks")} />
             <FixedRow name={VIEW_NAMES.trash} path={TRASH_ICON} color="#636366" count={counts.trash} current={trash} onClick={() => go("trash")} />
           </div>
-          <Heatmap days={days} range={range} onChange={setRange} />
+          <Heatmap days={days} range={range} onChange={(next) => {
+            setLinked("");
+            setSelected("");
+            setRange(next);
+          }} />
         </div>
       </aside>
       {narrow ? <button class={"side-scrim" + (side ? "" : " closed")} aria-label="Close sidebar" tabIndex={side ? 0 : -1} onClick={() => setSide(false)} /> : null}
 
-      <main class="main">
+      <section class="timeline" aria-label={VIEW_NAMES[view]} hidden={single && !!(active || writing)}>
+        <header class={"head" + (side && !narrow ? "" : " inset")}>
+          <button class="icon-btn reveal" aria-label="Show sidebar" title="Show sidebar (⌘\)" onClick={() => setSide(true)}>
+            <SidebarIcon />
+          </button>
+          <div class="timeline-title">
+            <span class="title">{VIEW_NAMES[view]}</span>
+            <span class="sub" title={sub}>{sub}</span>
+          </div>
+          {trash && counts.trash ? (
+            <button class="ghost" aria-label="Empty Trash" onClick={emptyTrash}>
+              Empty<span> Trash</span>
+            </button>
+          ) : null}
+          {articles ? (
+            <button class="write-btn" aria-label="Write article" title="Write article" disabled={!!writing} onClick={startArticle}>
+              <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true">
+                <path d="M7 2.5v9M2.5 7h9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+              </svg>
+              <span>Write article</span>
+            </button>
+          ) : null}
+        </header>
+
+        <div
+          class="feed previews"
+          ref={feed}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            if (el.scrollHeight - el.scrollTop - el.clientHeight < 300 && loaded && hasMore) loadOlder();
+          }}
+        >
+          {loaded && !posts.length ? (
+            <div class="empty">
+              {query ? (
+                <>
+                  <strong>No posts match “{query}”</strong>
+                  {dated ? "Try fewer words, or another date." : "Try fewer words, or switch views."}
+                </>
+              ) : trash && !dated ? (
+                <>
+                  <strong>Trash is empty</strong>Deleted posts stay here for 30 days.
+                </>
+              ) : dated ? (
+                <>
+                  <strong>Nothing written {rangePhrase(range)}</strong>
+                  Pick another date, or clear it.
+                </>
+              ) : favorites ? (
+                <>
+                  <strong>No favorites yet</strong>Click the heart on a post to add it here.
+                </>
+              ) : tasks ? (
+                <>
+                  <strong>Nothing to do</strong>Write a line like “- [ ] call the bank” in a post, and it waits here until you tick it.
+                </>
+              ) : articles ? (
+                <>
+                  <strong>No articles yet</strong>Choose Write article to get started.
+                </>
+              ) : view === "posts" ? (
+                <>
+                  <strong>No posts yet</strong>Write anything below and press Enter.
+                </>
+              ) : (
+                <>
+                  <strong>Your first post goes below</strong>Write anything and press Enter.
+                </>
+              )}
+            </div>
+          ) : null}
+          {loaded && <Timeline posts={posts} selected={selected} username={profile.username} onSelect={select} onOpen={openThread} />}
+          {loaded && hasMore ? (
+            <div class="more">
+              <button class="pill-btn" onClick={loadOlder}>
+                Show earlier posts
+              </button>
+            </div>
+          ) : null}
+        </div>
+        {listOnly && <div class="toast-anchor">{notice}</div>}
+        <div class="composer-slot" hidden={trash || articles}>
+          <Composer agents={agents} inputRef={draftRef} onPosted={posted} />
+        </div>
+      </section>
+
+      <main class="main" hidden={listOnly}>
         {writing ? (
           <ArticleEditor
             key={writing.post?.id ?? "new"}
             post={writing.post}
             seed={writing.seed}
-            headClass={"head" + (side && !narrow ? "" : " inset")}
+            headClass={single ? "head inset" : "head"}
             revealSidebar={() => setSide(true)}
             onOpenImage={openImage}
             onChange={(t) => {
@@ -732,318 +787,201 @@ export function App() {
             onPublished={(p) => {
               writingText.current = null;
               setWriting(null);
-              openThread(p.id);
+              posted(p);
             }}
             onSaved={(p) => setPosts((ps) => ps.map((x) => (x.id === p.id ? p : x)))}
             onClose={closeWriting}
           />
         ) : null}
-        {/* Hidden, not gone, while an article is written, so the composer keeps its draft. */}
-        <header class={"head" + (side && !narrow ? "" : " inset")} hidden={!!writing}>
-          <button class="icon-btn reveal" aria-label="Show sidebar" title="Show sidebar (⌘\)" onClick={() => setSide(true)}>
-            <SidebarIcon />
-          </button>
-          {thread ? (
-            <button class="icon-btn" aria-label="Back" title="Back" onClick={() => go(back)}>
+        <header class={single ? "head compact" : "head"} hidden={!!writing}>
+          {single || linked ? (
+            <button class="icon-btn" aria-label="Back" title="Back" onClick={() => linked ? setLinked("") : select("")}>
               <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
             </button>
           ) : null}
-          <span class="title">{title}</span>
-          {thread ? null : <span class="sub">{sub}</span>}
-          {trash && counts.trash ? (
-            <button class="ghost" onClick={emptyTrash}>
-              Empty Trash
-            </button>
-          ) : null}
-          {articles ? (
-            <button class="write-btn" onClick={startArticle}>
-              <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true">
-                <path d="M7 2.5v9M2.5 7h9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-              </svg>
-              Write article
-            </button>
-          ) : null}
+          {active && <span class="title">{deleted ? "Trash" : reading ? "Article" : "Thread"}</span>}
         </header>
-
         <div
           class="feed"
           hidden={!!writing}
-          ref={feed}
+          ref={detail}
           onScroll={(e) => {
             const el = e.currentTarget;
-            atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-            if (el.scrollTop < 300 && loaded && hasMore) loadOlder();
+            atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
           }}
         >
           <div class="feed-inner">
-            {loaded && hasMore ? (
-              <div class="more">
-                <button class="pill-btn" onClick={loadOlder}>
-                  Show earlier posts
-                </button>
-              </div>
+            {!active ? (
+              <div class="empty">No item selected</div>
+            ) : thread?.error ? (
+              <div class="empty"><strong>Couldn’t load this thread</strong>{thread.error}</div>
+            ) : thread?.page && !visible.length ? (
+              <div class="empty"><strong>This thread is gone</strong>Its posts were deleted.</div>
             ) : null}
-            {loaded && !posts.length ? (
-              <div class="empty">
-                {query ? (
-                  <>
-                    <strong>No posts match “{query}”</strong>
-                    {dated ? "Try fewer words, or another date." : "Try fewer words, or switch views."}
-                  </>
-                ) : trash && !dated ? (
-                  <>
-                    <strong>Trash is empty</strong>Deleted posts stay here for 30 days.
-                  </>
-                ) : thread ? (
-                  <>
-                    <strong>This thread is gone</strong>Its posts were deleted.
-                  </>
-                ) : dated ? (
-                  <>
-                    <strong>Nothing written {rangePhrase(range)}</strong>
-                    Pick another date, or clear it.
-                  </>
-                ) : favorites ? (
-                  <>
-                    <strong>No favorites yet</strong>Use a post's ellipsis menu to add it to Favorites.
-                  </>
-                ) : tasks ? (
-                  <>
-                    <strong>Nothing to do</strong>Write a line like “- [ ] call the bank” in a post, and it waits here until you tick it.
-                  </>
-                ) : articles ? (
-                  <>
-                    <strong>No articles yet</strong>Use Write article for something longer than a post: a title, headings and room to think.
-                  </>
-                ) : view === "posts" ? (
-                  <>
-                    <strong>No posts yet</strong>Write anything below and press Enter.
-                  </>
-                ) : (
-                  <>
-                    <strong>Your first post goes below</strong>Write anything and press Enter.
-                  </>
-                )}
-              </div>
-            ) : null}
-            {groups.map((g) => (
-              <section key={g.key}>
-                {/* A thread reads as one conversation: no day headings, the day goes with the time instead. */}
-                {thread ? null : <div class="day">{g.label}</div>}
-                <PostList posts={g.items} root={thread ? root : undefined}>{(p, showRef) => {
-                  const comment = thread && p.id !== root;
-                  const name = p.author || profile.username || "You";
-                  const avatar = p.author ? agentByName.get(p.author)?.avatar : profile.avatar;
-                  const portrait = <Avatar name={name} avatar={avatar} agent={!!p.author} size={28} />;
-                  if (editing === p.id) {
-                    return (
-                      <article key={p.id} class={comment ? "post comment editing" : "post editing"}>
-                        {comment && portrait}
-                        <Composer
-                          agents={agents}
-                          editing={p}
-                          onSaved={(saved) => {
-                            if (kept.current.has(saved.id)) kept.current.set(saved.id, saved);
-                            setPosts((ps) => ps.map((x) => (x.id === saved.id ? saved : x)));
-                            setEditing(null);
-                          }}
-                          onCancel={() => setEditing(null)}
-                        />
-                      </article>
-                    );
+            <PostList posts={visible} root={root}>{(p, showRef) => {
+              const comment = p.id !== root;
+              const name = p.author || profile.username || "You";
+              const avatar = p.author ? agentByName.get(p.author)?.avatar : profile.avatar;
+              const portrait = <Avatar name={name} avatar={avatar} agent={!!p.author} size={28} />;
+              if (editing === p.id) {
+                return (
+                  <article key={p.id} class={comment ? "post comment editing" : "post editing"}>
+                    {comment && portrait}
+                    <Composer
+                      agents={agents}
+                      editing={p}
+                      onSaved={(saved) => {
+                        if (kept.current.has(saved.id)) kept.current.set(saved.id, saved);
+                        setPosts((ps) => ps.map((x) => (x.id === saved.id ? saved : x)));
+                        setEditing(null);
+                      }}
+                      onCancel={() => setEditing(null)}
+                    />
+                  </article>
+                );
+              }
+              const replies = p.replyTo ? plural(p.replies, "reply", "replies") : plural(p.replies, "comment", "comments");
+              const commentLabel = p.replyTo ? "Reply" : "Comment";
+              return (
+                <article
+                  key={p.id}
+                  data-post={p.id}
+                  class={
+                    "post" +
+                    (reading && p.id === root ? " reader" : "") +
+                    (comment ? " comment" : "") +
+                    (p.author ? " by-agent" : "") +
+                    (fresh === p.id ? " fresh" : "") +
+                    (postMenu?.id === p.id ? " menu-open" : "")
                   }
-                  const replies = p.replyTo ? plural(p.replies, "reply", "replies") : plural(p.replies, "comment", "comments");
-                  // Commenting in place in a thread; elsewhere a post with comments opens them.
-                  const onComment = () => (thread || !p.replies ? answer(p) : openThread(p.id, true));
-                  const commentLabel = p.replyTo ? "Reply" : "Comment";
-                  const time = trash ? (
-                    <span class="time" title={new Date(p.createdAt).toLocaleString()}>{clock(p.createdAt)}</span>
-                  ) : (
-                    <button
-                      class="time"
-                      title={`${new Date(p.createdAt).toLocaleString()} · Open the thread`}
-                      onClick={() => openThread(p.id)}
-                    >
-                      {thread && dayKey(p.createdAt) !== dayKey(Date.now()) ? `${dayLabel(p.createdAt)} · ` : ""}
-                      {clock(p.createdAt)}
-                    </button>
-                  );
-                  // Outside threads and the trash, clicking the post opens its thread.
-                  const opens = !trash && !thread;
-                  return (
-                    <article
-                      key={p.id}
-                      data-post={p.id}
-                      onClick={
-                        opens
-                          ? (e) => {
-                              const t = e.target as HTMLElement;
-                              if (t.closest("button, a, input, textarea, select, label, video, audio, [role=menu]")) return;
-                              // Selecting text isn't a click on the post.
-                              if (getSelection()?.toString()) return;
-                              openThread(p.id);
-                            }
-                          : undefined
-                      }
-                      class={
-                        "post" +
-                        (opens ? " opens" : "") +
-                        (reading && p.id === root ? " reader" : "") +
-                        (comment ? " comment" : "") +
-                        (p.author ? " by-agent" : "") +
-                        (fresh === p.id ? " fresh" : "") +
-                        (postMenu?.id === p.id ? " menu-open" : "")
-                      }
-                    >
-                      {comment ? (
-                        <>
-                          {portrait}
-                          <div class="comment-head">
-                            <strong>{name}</strong>
-                            <time class="time" dateTime={new Date(p.createdAt).toISOString()} title={new Date(p.createdAt).toLocaleString()}>
-                              {timeAgo(p.createdAt, now)}
-                            </time>
-                          </div>
-                        </>
-                      ) : reading && p.id === root ? null : (
-                        <div class="post-head">
-                          {portrait}
-                          <strong class="author">{name}</strong>
-                          {time}
-                        </div>
-                      )}
-                      {showRef ? card(p.ref, "The post this replies to was deleted", "Replying to") : null}
-                      {content(p, name)}
-                      {(asCard(p) ? [] : cardsOf(p)).map((id) =>
-                        card(
-                          p.links?.find((l) => l.id === id),
-                          "The linked post is gone",
-                          undefined,
-                          id,
-                        ),
-                      )}
-                      <div class="meta">
-                        {comment ? (
-                          <CommentActions post={p} onFavorite={() => toggleFavorite(p)} onReply={() => answer(p)} />
-                        ) : trash ? (
-                          p.replies ? (
-                            <span class="stat" title={replies}>
-                              <ReplyIcon size={15} />
-                              {p.replies}
-                            </span>
-                          ) : null
-                        ) : (
-                          <>
-                            <Heart post={p} onClick={() => toggleFavorite(p)} />
-                            <button
-                              class="act stat"
-                              aria-label={p.replies ? `${commentLabel} · ${replies}` : commentLabel}
-                              title={p.replies ? `${commentLabel} · ${replies}` : commentLabel}
-                              onClick={onComment}
-                            >
-                              <ReplyIcon size={15} />
-                              {p.replies ? p.replies : null}
-                            </button>
-                          </>
-                        )}
-                        {trash ? (
-                          <span class="acts trash-acts">
-                            <button class="act" title="Put back in the timeline" onClick={() => restorePost(p)}>
-                              <Glyph d={RESTORE_ICON} />
-                              Restore
-                            </button>
-                            <button class="act danger" title="Delete forever" onClick={() => deleteForever(p)}>
-                              Delete Forever
-                            </button>
-                          </span>
-                        ) : (
-                          <span class="acts">
-                            <button
-                              class="act"
-                              aria-label="More actions"
-                              title="More actions"
-                              aria-haspopup="menu"
-                              aria-expanded={postMenu?.id === p.id}
-                              onClick={(e) => {
-                                const b = e.currentTarget as HTMLElement;
-                                setPostMenu((m) => (m?.id === p.id ? null : { id: p.id, anchor: b }));
-                              }}
-                            >
-                              <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">
-                                <circle cx="3.5" cy="8" r="1.25" />
-                                <circle cx="8" cy="8" r="1.25" />
-                                <circle cx="12.5" cy="8" r="1.25" />
-                              </svg>
-                            </button>
-                          </span>
-                        )}
+                >
+                  {comment ? (
+                    <>
+                      {portrait}
+                      <div class="comment-head">
+                        <strong>{name}</strong>
+                        <time class="time" dateTime={new Date(p.createdAt).toISOString()} title={new Date(p.createdAt).toLocaleString()}>
+                          {timeAgo(p.createdAt, now)}
+                        </time>
                       </div>
-                      {trash ? null : runs.filter((r) => r.post === p.id).map(agentRun)}
-                      {postMenu?.id === p.id && !trash ? (
-                        <Menu label="Post actions" at={postMenu.anchor} onClose={closePostMenu}>
-                          <button class="menu-item" role="menuitem" onClick={menuAct(() => (p.title ? setWriting({ post: p }) : setEditing(p.id)))}>
-                            <Glyph d={EDIT_ICON} />
-                            Edit
-                          </button>
-                          <button class="menu-item" role="menuitem" onClick={menuAct(() => copyLink(p))}>
-                            <Glyph d={LINK_ICON} />
-                            Copy link
-                          </button>
-                          <button class="menu-item" role="menuitem" onClick={menuAct(() => copy(p))}>
-                            <Glyph d={COPY_ICON} />
-                            Copy text
-                          </button>
-                          <div class="menu-sep" role="separator" />
-                          <button class="menu-item danger" role="menuitem" onClick={menuAct(() => removePost(p))}>
-                            <Glyph d={TRASH_ICON} />
-                            Delete
-                          </button>
-                        </Menu>
-                      ) : null}
-                    </article>
-                  );
-                }}</PostList>
-              </section>
-            ))}
+                    </>
+                  ) : reading && p.id === root ? null : (
+                    <div class="post-head">
+                      {portrait}
+                      <strong class="author">{name}</strong>
+                      <time class="time" dateTime={new Date(p.createdAt).toISOString()} title={new Date(p.createdAt).toLocaleString()}>
+                        {dayLabel(p.createdAt)} · {clock(p.createdAt)}
+                      </time>
+                    </div>
+                  )}
+                  {showRef && <ReferenceCard post={p.ref} replying onOpen={openThread} />}
+                  {content(p, name)}
+                  <LinkedPosts post={p} onOpen={openThread} />
+                  <div class="meta">
+                    {comment ? (
+                      <CommentActions post={p} onFavorite={() => toggleFavorite(p)} onReply={() => answer(p)} />
+                    ) : deleted ? (
+                      p.replies ? (
+                        <span class="stat" title={replies}>
+                          <ReplyIcon size={15} />
+                          {p.replies}
+                        </span>
+                      ) : null
+                    ) : (
+                      <>
+                        <Heart post={p} onClick={() => toggleFavorite(p)} />
+                        <button
+                          class="act stat"
+                          aria-label={p.replies ? `${commentLabel} · ${replies}` : commentLabel}
+                          title={p.replies ? `${commentLabel} · ${replies}` : commentLabel}
+                          onClick={() => answer(p)}
+                        >
+                          <ReplyIcon size={15} />
+                          {p.replies ? p.replies : null}
+                        </button>
+                      </>
+                    )}
+                    {deleted ? (
+                      <span class="acts trash-acts">
+                        <button class="act" title="Put back in the timeline" onClick={() => restorePost(p)}>
+                          <Glyph d={RESTORE_ICON} />
+                          Restore
+                        </button>
+                        <button class="act danger" title="Delete forever" onClick={() => deleteForever(p)}>
+                          Delete Forever
+                        </button>
+                      </span>
+                    ) : (
+                      <span class="acts">
+                        <button
+                          class="act"
+                          aria-label="More actions"
+                          title="More actions"
+                          aria-haspopup="menu"
+                          aria-expanded={postMenu?.id === p.id}
+                          onClick={(e) => {
+                            const b = e.currentTarget as HTMLElement;
+                            setPostMenu((m) => (m?.id === p.id ? null : { id: p.id, anchor: b }));
+                          }}
+                        >
+                          <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">
+                            <circle cx="3.5" cy="8" r="1.25" />
+                            <circle cx="8" cy="8" r="1.25" />
+                            <circle cx="12.5" cy="8" r="1.25" />
+                          </svg>
+                        </button>
+                      </span>
+                    )}
+                  </div>
+                  {deleted ? null : runs.filter((r) => r.post === p.id).map(agentRun)}
+                  {postMenu?.id === p.id && !deleted ? (
+                    <Menu label="Post actions" at={postMenu.anchor} onClose={closePostMenu}>
+                      <button class="menu-item" role="menuitem" onClick={menuAct(() => (p.title ? setWriting({ post: p }) : setEditing(p.id)))}>
+                        <Glyph d={EDIT_ICON} />
+                        Edit
+                      </button>
+                      <button class="menu-item" role="menuitem" onClick={menuAct(() => copyLink(p))}>
+                        <Glyph d={LINK_ICON} />
+                        Copy link
+                      </button>
+                      <button class="menu-item" role="menuitem" onClick={menuAct(() => copy(p))}>
+                        <Glyph d={COPY_ICON} />
+                        Copy text
+                      </button>
+                      <div class="menu-sep" role="separator" />
+                      <button class="menu-item danger" role="menuitem" onClick={menuAct(() => removePost(p))}>
+                        <Glyph d={TRASH_ICON} />
+                        Delete
+                      </button>
+                    </Menu>
+                  ) : null}
+                </article>
+              );
+            }}</PostList>
           </div>
         </div>
 
-        {/* Floats just above the composer, centered on the posts rather than the window. */}
-        <div class="toast-anchor">
-          {toast ? (
-            <div class={"toast" + (toast.undo ? "" : " plain")} role="status">
-              {toast.text}
-              {toast.undo ? <button onClick={toast.undo}>Undo</button> : null}
+        {!listOnly && <div class="toast-anchor">{notice}</div>}
+        {[...composers].map(([id, draft]) => {
+          const current = id === root && !deleted && !!reply;
+          return (
+            <div key={id} class="composer-slot" hidden={!current || !!writing}>
+              <Composer
+                agents={agents}
+                inputRef={current ? replyRef : undefined}
+                context={draft}
+                onDraftChange={(dirty) => {
+                  if (dirty) drafts.current.set(id, draft);
+                  else drafts.current.delete(id);
+                }}
+                onClearContext={draft.post.id !== id ? () => setReplyTo(id) : undefined}
+                onPosted={(p) => setFocusOn(p.id)}
+              />
             </div>
-          ) : null}
-        </div>
-
-        {/* Hidden rather than gone in the trash and Articles, so a draft survives a look in them. */}
-        <div class="composer-slot" hidden={trash || articles || !!writing || (thread && !composerContext)}>
-          <Composer
-            agents={agents}
-            inputRef={draftRef}
-            context={composerContext}
-            onClearContext={context ? () => setContext(null) : undefined}
-            onPosted={(p) => {
-              toBottom.current = true;
-              setFresh(p.id);
-              if (query) setSearch("");
-              // A post the date filter would hide clears it.
-              if (dated && !inRange(range, p.createdAt)) setRange(ANY_TIME);
-              // A reply may land in an earlier branch, outside the viewport.
-              if (p.replyTo && (thread || view === "activities")) {
-                if (!thread || !visible.some((parent) => parent.id === p.replyTo)) return openThread(p.id);
-                focusOn.current = { id: p.id };
-                return;
-              }
-              if (thread) setView(back);
-              else if (view !== "activities" && view !== "posts" && !(tasks && openTasks(p.body) > 0)) setView("activities");
-            }}
-          />
-        </div>
+          );
+        })}
       </main>
 
       {lightbox ? (

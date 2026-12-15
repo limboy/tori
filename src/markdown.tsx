@@ -158,7 +158,7 @@ function postLink(href: string, label: ComponentChildren, onOpenPost?: (id: stri
   );
 }
 
-function inlineOf(text: string, onOpenPost?: (id: string) => void): ComponentChildren[] {
+function inlineOf(text: string, onOpenPost?: (id: string) => void, inList = false): ComponentChildren[] {
   const out: ComponentChildren[] = [];
   let last = 0;
   for (const m of text.matchAll(INLINE)) {
@@ -174,6 +174,7 @@ function inlineOf(text: string, onOpenPost?: (id: string) => void): ComponentChi
     else if (s.startsWith("[")) {
       const lm = /^\[([^\]]+)\]\((.+)\)$/.exec(s);
       if (lm?.[2]?.startsWith("tori:")) out.push(postLink(lm[2], lm[1], onOpenPost));
+      else if (inList) out.push(lm?.[1]);
       else
         out.push(
           <a href={lm?.[2]} target="_blank" rel="noreferrer">
@@ -182,6 +183,8 @@ function inlineOf(text: string, onOpenPost?: (id: string) => void): ComponentChi
         );
     } else if (s.startsWith("tori:")) {
       out.push(postLink(s, s, onOpenPost));
+    } else if (inList) {
+      out.push(s);
     } else {
       const shown = s.replace(/^https?:\/\/(www\.)?/, "");
       out.push(
@@ -255,6 +258,7 @@ export function Markdown({
   onOpenPost,
   cards,
   article,
+  inList,
   host,
 }: {
   text: string;
@@ -262,11 +266,13 @@ export function Markdown({
   onOpenPost?: (id: string) => void;
   cards?: string[];
   article?: boolean;
+  /** The list leaves task editing and external links to the reader. */
+  inList?: boolean;
   /** An article's attachments, which its text places. */
   host?: MediaHost;
 }) {
   const media = host ?? { files: new Map() };
-  const inline = (s: string) => inlineOf(s, onOpenPost);
+  const inline = (s: string) => inlineOf(s, onOpenPost, inList);
   const blocks = parse(cards?.length ? withoutLinkLines(text, cards) : text, article);
   if (!blocks.length) return null;
   return (
@@ -307,13 +313,17 @@ export function Markdown({
                     <li key={it.line}>{inline(it.text)}</li>
                   ) : (
                     <li key={it.line} class={"task" + (it.done ? " done" : "")}>
-                      <input
-                        type="checkbox"
-                        checked={it.done}
-                        disabled={!onToggle}
-                        aria-label={it.text || "Task"}
-                        onChange={(e) => onToggle?.(it.line, e.currentTarget.checked)}
-                      />
+                      {inList ? (
+                        <span>{it.done ? "☑" : "☐"}</span>
+                      ) : (
+                        <input
+                          type="checkbox"
+                          checked={it.done}
+                          disabled={!onToggle}
+                          aria-label={it.text || "Task"}
+                          onChange={(e) => onToggle?.(it.line, e.currentTarget.checked)}
+                        />
+                      )}
                       <span>{inline(it.text)}</span>
                     </li>
                   ),

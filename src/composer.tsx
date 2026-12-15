@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Ref } from "preact";
 import { isCallError } from "mygo-runtime";
 import { Files, Posts, type Agent, type Attachment, type Post } from "./mygo";
@@ -102,6 +102,7 @@ export function Glyph(props: { d: string; size?: number }) {
 export function Composer(props: {
   inputRef?: Ref<HTMLTextAreaElement>;
   onPosted?: (p: Post) => void;
+  onDraftChange?: (dirty: boolean) => void;
   /** The post being edited. */
   editing?: Post;
   onSaved?: (p: Post) => void;
@@ -114,6 +115,8 @@ export function Composer(props: {
   agents?: Agent[];
 }) {
   const { editing, context } = props;
+  const id = useId();
+  const inputID = editing ? `edit-${editing.id}` : context ? `reply-${id}` : "draft";
   const comment = context && !context.post.replyTo;
   const action = comment ? "Comment" : context ? "Reply" : "Post";
   const [draft, setDraft] = useState(editing?.body ?? "");
@@ -129,6 +132,11 @@ export function Composer(props: {
   const [drop, setDrop] = useState(false);
   const ta = useRef<HTMLTextAreaElement | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+
+  const dirty = !!(draft || files.length);
+  useLayoutEffect(() => {
+    props.onDraftChange?.(dirty);
+  }, [dirty, context?.post.id]);
 
   // The edit form opens with the caret after the text.
   useEffect(() => {
@@ -393,11 +401,11 @@ export function Composer(props: {
             ))}
           </div>
         ) : null}
-        <label for={editing ? `edit-${editing.id}` : "draft"} class="sr">
+        <label for={inputID} class="sr">
           {editing ? "Edit post" : context ? action : "New post"}
         </label>
         <textarea
-          id={editing ? `edit-${editing.id}` : "draft"}
+          id={inputID}
           ref={(el) => {
             ta.current = el;
             const r = props.inputRef as { current: HTMLTextAreaElement | null } | null;

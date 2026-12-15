@@ -1,7 +1,6 @@
 // Articles: posts with a title, for writing at length, with pictures and
 // videos placed in the text. The editor writes a new one, published in one
-// go (there are no drafts), or edits one, saving as you type; the card
-// shows one in a timeline.
+// go (there are no drafts), or edits one, saving as you type.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { isCallError } from "mygo-runtime";
 import { Files, Posts, type Attachment, type Post } from "./mygo";
@@ -54,11 +53,11 @@ export function excerpt(body: string, max = 220) {
 }
 
 /** An article as it shows in a timeline: open it to read it. */
-export function ArticleCard({ post, onOpen }: { post: Post; onOpen: () => void }) {
+export function ArticleCard({ post }: { post: Post }) {
   const text = excerpt(post.body);
   const cover = coverOf(post.body, post.attachments);
   return (
-    <button class={"article-card" + (cover ? " with-cover" : "")} title="Read the article" onClick={onOpen}>
+    <div class={"article-card" + (cover ? " with-cover" : "")}>
       {cover ? <img class="article-cover" src={cover.url} alt="" loading="lazy" decoding="async" /> : null}
       <span class="article-kind">
         <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true">
@@ -68,7 +67,7 @@ export function ArticleCard({ post, onOpen }: { post: Post; onOpen: () => void }
       </span>
       <span class="article-title">{post.title}</span>
       {text ? <span class="article-excerpt">{text}</span> : null}
-    </button>
+    </div>
   );
 }
 
@@ -104,7 +103,7 @@ function Tool({ icon, label, onClick, disabled }: { icon: keyof typeof ICONS; la
 }
 
 /**
- * The article editor, in place of the timeline. Without `post` it writes a
+ * The article editor, in place of the reader. Without `post` it writes a
  * new article, which Publish posts and closing throws away; with it, it
  * edits that article and saves as you type.
  *

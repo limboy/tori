@@ -8,12 +8,17 @@ Write a line, press Enter, and it's saved. Search finds it again later. Tori sto
 
 ## Features
 
+**Browsing**
+
+- Choose a view in the sidebar. The middle column lists posts and articles by day, newest first. Click an item to read its thread on the right. Your search, date filter and place in the list stay put.
+- Write a new post below the list or a comment below the thread. In narrow windows, use Back to return to the list.
+
 **Writing**
 
 - Enter to post, Shift+Enter for a new line.
 - Paste or drop images and files. Very long pastes become a text attachment instead of filling the post.
 - Light Markdown: **bold**, *italic*, `code`, quotes, lists, code blocks and links.
-- Checklists: write `- [ ] milk` and tick the box right in the timeline. Tasks in the sidebar gathers every post with something left to tick, and counts the open tasks.
+- Checklists: write `- [ ] milk` and tick the box in the reading pane. Tasks in the sidebar gathers every post with something left to tick, and counts the open tasks.
 
 **Articles**
 
@@ -21,12 +26,12 @@ Write a line, press Enter, and it's saved. Search finds it again later. Tori sto
 - Drop, paste or pick pictures and videos to put them where the cursor is. Each shows at a size that suits its shape: a wide one as wide as the text, a tall one narrowed to fit the window. Write a caption as `![A caption](…)`; click a picture to view it full size, and step through the article's pictures with ← →.
 - Several pictures at once become a `:::gallery`, a strip that scrolls sideways; the Collage button makes `:::collage layout="1-3"`, rows of 1 to 3 pictures that keep their proportions.
 - Publish (⌘↩) posts it; Discard (Esc) throws it away, and Undo in the toast brings it back. There are no drafts.
-- An article shows in Activities as a card with its title, opening lines and reading time. Open it to read the full article and its replies. Choose Edit from its menu to make changes, which save as you type.
+- The middle column shows an article card with its title, opening lines, reading time and cover image when available. Open it to read the full article and its replies. Choose Edit from its menu to make changes, which save as you type.
 - Activities shows top-level posts and articles. You can still find comments and replies by searching in Posts. The Articles view shows only articles.
 
 **Comments, replies and links**
 
-- Each post shows who wrote it, with their photo, username and time. Click anywhere on a post to open its thread. Under it, the speech bubble shows how many comments it has: click it to open the thread, or to comment on a post that has none yet. Write a comment on the original post or article, or choose Reply under a comment to answer it. Each comment and its replies share one vertical line. Replying to a reply keeps it in that group. Esc returns the composer to a new comment.
+- Each post shows who wrote it, with their photo, username and time. Click a post in the list to open its thread. The speech bubble shows the comment count. Click it under the post to start a comment. Write a comment on the original post or article, or choose Reply under a comment to answer it. Each comment and its replies share one vertical line. Replying to a reply keeps it in that group. Esc returns the composer to a new comment.
 - Set your username and photo in Settings → Profile. In Settings → Agents, choose Edit to give an agent its own photo. Photos are cropped to a square and saved locally.
 - Click the heart on any post, comment or reply to add it to Favorites. Click again to remove it.
 - To build on a post without replying, copy its link and paste it into a new one. The linked post appears as a card below your text. A link on its own line becomes the card.
@@ -58,6 +63,7 @@ Write a line, press Enter, and it's saved. Search finds it again later. Tori sto
 | Shortcut | Action |
 | --- | --- |
 | Enter / Shift+Enter | Post / new line |
+| ↑ / ↓ | Select the previous or next item while the list has focus |
 | ⌘L | Jump to the composer |
 | ⌘F | Search |
 | ⌘0 | Activities (posts and articles) |
