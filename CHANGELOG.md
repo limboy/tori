@@ -3,6 +3,12 @@
 Each version's section is what Tori's update window shows when that version
 is out. Add one, under a `## <version>` heading, before tagging a release.
 
+## 0.7.2
+
+- On iPhone and iPad, comment or reply right in the thread from the composer at the bottom, with photos, files and tasks; tap a comment's Reply button to answer it, or switch back to commenting on the post. Buttons now say Comment or Reply to match.
+- Deleting a post no longer shows a Trash toast with Restore; restore it from Trash instead.
+- The expanded post's action buttons no longer get a background on hover.
+
 ## 0.7.1
 
 - Changes made on this Mac now reach your other devices within seconds instead of waiting for the next minute.
