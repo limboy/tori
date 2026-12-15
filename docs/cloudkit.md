@@ -85,11 +85,44 @@ Switch back or open a fresh library to use another account.
 See Apple's guides to [iCloud configuration](https://sosumi.ai/documentation/xcode/configuring-icloud-services)
 and [schema deployment](https://sosumi.ai/documentation/cloudkit/deploying-an-icloud-container-s-schema).
 
-## iPhone interoperability
+## The iPhone app
+
+[ios/](../ios) is a native SwiftUI app for iPhone and iPad (iOS 18 or later).
+It keeps its own library on the device and syncs it with the Mac through the
+same private zone:
+
+- **ToriKit** ([ios/ToriKit](../ios/ToriKit)) is its store and sync engine: a
+  SQLite library in the Mac's layout, and Swift ports of
+  [cloud_records.go](../cloud_records.go), [cloud_engine.go](../cloud_engine.go)
+  and the IDs and clocks of [sync_util.go](../sync_util.go). It sends records
+  through the same **ToriCloud** transport as the Mac, so both sides write the
+  same payloads and resolve conflicts the same way.
+- The app has Activities, Posts, Articles, Favorites, Tasks and Trash; threads
+  and replies; articles with placed media; photos, videos and files; tasks you
+  tick; search; swipe actions and context menus. Agents, the CLI and choosing
+  a library location stay on the Mac.
+- With sync on, it syncs when it opens or comes back, once a minute while
+  open, a moment after each change, and on pull to refresh.
+
+To run it, open `ios/Tori.xcodeproj` in Xcode (regenerate it with `xcodegen`
+in `ios/` after changing `project.yml`). Under **Signing & Capabilities**,
+choose your team. With automatic signing Xcode registers the App ID
+`me.limboy.tori.ios` with iCloud and the `iCloud.me.limboy.tori` container.
+Until it has, the app runs without sync: Settings says the build isn’t signed
+for iCloud rather than crashing in CloudKit. Debug builds use the
+**Development** environment, as `bun run dev` does on the Mac; App Store and
+TestFlight builds use **Production**, as the release Mac app does. Deploy the
+schema to Production before shipping, as for the Mac.
+
+```sh
+cd ios/ToriKit && swift test   # store, clocks, tasks and two-device sync
+```
+
+## Sync protocol for other clients
 
 Add the local Swift package [modules/cloudsync/swift](../modules/cloudsync/swift)
 and import its **ToriCloud** product. The **Cloudsync** product is the MyGo
-bridge. Provision the iOS target for the same container and select the same
+bridge. [ToriKit](../ios/ToriKit) is a complete client to start from. Provision the iOS target for the same container and select the same
 environment as the Mac. Use the same iCloud account on the two devices.
 The Swift transport handles the CloudKit requests. Each client implements its
 own local store, scheduling, revision tracking and conflict policy.

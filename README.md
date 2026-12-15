@@ -29,7 +29,7 @@ The built-in `@pi` uses your default model with tools off. In **Settings → Age
 
 Tori stores `tori.db` (SQLite) and `attachments/` in `~/Library/Application Support/Tori/` by default. Open **Settings** (⌘,) to move your library or open an existing one.
 
-In builds with iCloud support, **Settings → Library → iCloud Sync** lets you merge posts, replies, articles, attachments and Trash with your private iCloud library. Sync is off by default. Turning it off keeps both copies. [CloudKit setup and the iPhone sync format](docs/cloudkit.md).
+In builds with iCloud support, **Settings → Library → iCloud Sync** lets you merge posts, replies, articles, attachments and Trash with your private iCloud library. Sync is off by default. Turning it off keeps both copies. The native iPhone and iPad app in [ios/](ios) syncs with the Mac this way. [CloudKit setup and the iPhone app](docs/cloudkit.md).
 
 Use **File → Export** (⌘E) to save a JSON file and a folder of attachments. You can restore deleted posts from **Trash** for 30 days unless you empty it sooner.
 
@@ -54,6 +54,8 @@ Tori uses [mygo](https://github.com/egoist/mygo), Preact, and Vite. Install [Go]
 bun install
 bun run dev       # Start Tori Dev with a separate library
 ```
+
+The iPhone and iPad app is native SwiftUI: open `ios/Tori.xcodeproj` in Xcode, choose your team under Signing & Capabilities, and run it. See [the iPhone app](docs/cloudkit.md#the-iphone-app).
 
 ### Testing and building
 

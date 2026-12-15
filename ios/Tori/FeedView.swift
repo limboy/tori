@@ -1,0 +1,207 @@
+import SwiftUI
+import ToriKit
+
+/// A library's posts, newest first, by day.
+struct FeedView: View {
+    let library: Library
+    @Environment(AppModel.self) private var model
+    @Environment(Navigator.self) private var navigator
+    @State private var posts: [Post] = []
+    @State private var hasMore = false
+    @State private var loaded = false
+    @State private var search = ""
+    @State private var confirmEmpty = false
+    @State private var purging: Post?
+
+    var body: some View {
+        List {
+            ForEach(posts) { post in
+                row(post)
+                    .listRowSeparator(post.id == posts.first?.id ? .hidden : .automatic, edges: .top)
+            }
+            if hasMore {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .listRowSeparator(.hidden)
+                    .onAppear(perform: loadMore)
+            }
+        }
+        .listStyle(.plain)
+        .overlay {
+            if loaded && posts.isEmpty {
+                if search.isEmpty {
+                    ContentUnavailableView {
+                        Label(library.empty.title, systemImage: library.symbol)
+                    } description: {
+                        Text(library.empty.message)
+                    }
+                } else {
+                    ContentUnavailableView.search(text: search)
+                }
+            }
+        }
+        .navigationTitle(library.title)
+        .searchable(text: $search, prompt: library == .activities ? "Posts, Comments and Replies" : "Search")
+        .refreshable { await model.sync.refresh() }
+        .task(id: "\(model.revision)|\(search)") { load() }
+        .toolbar { toolbar }
+        .confirmationDialog("Empty the Trash?", isPresented: $confirmEmpty, titleVisibility: .visible) {
+            Button("Empty Trash", role: .destructive) { model.perform { try model.store.emptyTrash() } }
+        } message: {
+            Text("The posts in the Trash and their attachments are deleted for good. You can’t undo this.")
+        }
+        .confirmationDialog("Delete This Post Forever?", isPresented: Binding(get: { purging != nil }, set: { if !$0 { purging = nil } }),
+                            titleVisibility: .visible, presenting: purging) { post in
+            Button("Delete Forever", role: .destructive) { model.perform { try model.store.deleteForever(post.id) } }
+        } message: { _ in
+            Text("You can’t undo this. Its attachments are deleted too.")
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        if library == .trash {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Empty", role: .destructive) { confirmEmpty = true }
+                    .disabled(posts.isEmpty)
+            }
+        } else {
+            ToolbarItemGroup(placement: .bottomBar) {
+                Spacer()
+                SyncStatus()
+                Spacer()
+                Menu {
+                    Button {
+                        navigator.compose(.new(article: true))
+                    } label: {
+                        Label("New Article", systemImage: "doc.richtext")
+                    }
+                } label: {
+                    Label("New Post", systemImage: "square.and.pencil")
+                } primaryAction: {
+                    navigator.compose(.new(article: library == .articles))
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func row(_ post: Post) -> some View {
+        let store = model.store
+        PostRow(post: post, style: library == .trash ? .trash : .feed)
+            .swipeActions(edge: .leading) {
+                if library == .trash {
+                    Button {
+                        model.perform { try store.restore(post.id) }
+                    } label: {
+                        Label("Restore", systemImage: "arrow.uturn.backward")
+                    }
+                    .tint(.blue)
+                } else {
+                    Button {
+                        model.perform { try store.setFavorite(post.id, !post.favorite) }
+                    } label: {
+                        Label(post.favorite ? "Unfavorite" : "Favorite", systemImage: post.favorite ? "star.slash" : "star.fill")
+                    }
+                    .tint(.yellow)
+                }
+            }
+            .swipeActions(edge: .trailing) {
+                if library == .trash {
+                    Button(role: .destructive) {
+                        purging = post
+                    } label: {
+                        Label("Delete Forever", systemImage: "trash")
+                    }
+                } else {
+                    Button(role: .destructive) {
+                        model.perform { try store.delete(post.id) }
+                    } label: {
+                        Label("Delete", systemImage: "trash")
+                    }
+                    if !post.deleted {
+                        Button {
+                            navigator.compose(.reply(post))
+                        } label: {
+                            Label("Reply", systemImage: "arrowshape.turn.up.left")
+                        }
+                        .tint(.accentColor)
+                    }
+                }
+            }
+            .contextMenu {
+                if library == .trash {
+                    Button { model.perform { try store.restore(post.id) } } label: {
+                        Label("Restore", systemImage: "arrow.uturn.backward")
+                    }
+                    Button(role: .destructive) { purging = post } label: {
+                        Label("Delete Forever", systemImage: "trash")
+                    }
+                } else {
+                    PostActions(post: post)
+                }
+            }
+    }
+
+    private func load() {
+        do {
+            let page = try model.store.list(library, search: search, limit: max(50, posts.count))
+            posts = page.posts
+            hasMore = page.hasMore
+        } catch {
+            model.failure = error.localizedDescription
+        }
+        loaded = true
+    }
+
+    private func loadMore() {
+        guard let last = posts.last,
+              let page = try? model.store.list(library, search: search, before: last) else { return }
+        posts += page.posts
+        hasMore = page.hasMore
+    }
+}
+
+/// The actions on a post, for its context menu and its thread's menu.
+struct PostActions: View {
+    let post: Post
+    var onDelete: () -> Void = {}
+    @Environment(AppModel.self) private var model
+    @Environment(Navigator.self) private var navigator
+
+    var body: some View {
+        let store = model.store
+        Button { navigator.compose(.reply(post)) } label: {
+            Label("Reply", systemImage: "arrowshape.turn.up.left")
+        }
+        Button { model.perform { try store.setFavorite(post.id, !post.favorite) } } label: {
+            Label(post.favorite ? "Remove from Favorites" : "Add to Favorites", systemImage: post.favorite ? "star.slash" : "star")
+        }
+        if post.author.isEmpty {
+            Button { navigator.compose(.edit(post)) } label: {
+                Label("Edit", systemImage: "pencil")
+            }
+        }
+        Divider()
+        if !(post.isArticle ? post.title + "\n\n" + post.body : post.body).isEmpty {
+            Button {
+                UIPasteboard.general.string = post.isArticle ? post.title + "\n\n" + post.body : post.body
+            } label: {
+                Label("Copy Text", systemImage: "doc.on.doc")
+            }
+            ShareLink(item: post.isArticle ? post.title + "\n\n" + post.body : post.body)
+        }
+        Button {
+            UIPasteboard.general.string = "tori://post/" + post.id
+        } label: {
+            Label("Copy Link", systemImage: "link")
+        }
+        Divider()
+        Button(role: .destructive) {
+            model.perform { try store.delete(post.id) }
+            onDelete()
+        } label: {
+            Label("Delete", systemImage: "trash")
+        }
+    }
+}

@@ -1,0 +1,58 @@
+# Generate Tori.xcodeproj with `xcodegen` after changing this file.
+name: Tori
+options:
+  bundleIdPrefix: me.limboy
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+packages:
+  ToriKit:
+    path: ToriKit
+settings:
+  base:
+    DEVELOPMENT_TEAM: 5P9ZHW7578
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.7.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Tori:
+    type: application
+    platform: iOS
+    sources:
+      - path: Tori
+    dependencies:
+      - package: ToriKit
+    entitlements:
+      path: Tori/Tori.entitlements
+      properties:
+        com.apple.developer.icloud-container-identifiers: [iCloud.me.limboy.tori]
+        com.apple.developer.icloud-services: [CloudKit]
+    info:
+      path: Tori/Info.plist
+      properties:
+        CFBundleDisplayName: Tori
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: me.limboy.tori.ios
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ENABLE_PREVIEWS: YES
+        GENERATE_INFOPLIST_FILE: NO

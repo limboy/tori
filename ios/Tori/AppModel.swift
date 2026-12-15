@@ -1,0 +1,166 @@
+import SwiftUI
+import ToriKit
+
+/// The library, its counts and iCloud sync, shared by every screen.
+@MainActor @Observable
+final class AppModel {
+    let store: Store
+    private(set) var counts = Counts()
+    /// Bumped on every change, so open lists reload.
+    private(set) var revision = 0
+    var failure: String?
+
+    let sync: SyncModel
+
+    init() {
+        do {
+            store = try Store.standard()
+        } catch {
+            fatalError("Tori can't open its library: \(error.localizedDescription)")
+        }
+        sync = SyncModel(store: store)
+        try? store.cleanup()
+        reload()
+        NotificationCenter.default.addObserver(forName: Store.didChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.reload()
+                self?.sync.soon()
+            }
+        }
+        sync.onRemoteChange = { [weak self] in self?.reload() }
+    }
+
+    func reload() {
+        counts = (try? store.counts()) ?? counts
+        revision += 1
+    }
+
+    /// Runs a change and shows what went wrong, if anything.
+    func perform(_ action: () throws -> Void) {
+        do {
+            try action()
+        } catch {
+            failure = error.localizedDescription
+        }
+    }
+}
+
+/// Keeps this library in step with iCloud while sync is on: when the app
+/// opens or comes back, once a minute while it is open, and soon after
+/// every change made here.
+@MainActor @Observable
+final class SyncModel {
+    private let store: Store
+    private(set) var enabled: Bool
+    private(set) var running = false
+    private(set) var lastSync: Date?
+    private(set) var error: String?
+    var onRemoteChange: () -> Void = {}
+
+    @ObservationIgnored private var transport: CloudTransport?
+    @ObservationIgnored private var pending: Task<Void, Never>?
+    @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var again = false
+
+    private static let enabledKey = "iCloudSyncEnabled"
+    nonisolated static let container = "iCloud.me.limboy.tori"
+    #if DEBUG
+    static let environment = "Development"
+    #else
+    static let environment = "Production"
+    #endif
+
+    /// Whether this build is signed for iCloud.
+    let available = CloudEntitlement.available
+
+    init(store: Store) {
+        self.store = store
+        enabled = available && UserDefaults.standard.bool(forKey: SyncModel.enabledKey)
+    }
+
+    private var cloud: CloudTransport {
+        // CloudKit is only touched once the user turns sync on.
+        if let transport { return transport }
+        let made = ICloudTransport(container: SyncModel.container, environment: SyncModel.environment)
+        transport = made
+        return made
+    }
+
+    func setEnabled(_ on: Bool) {
+        if on {
+            run(enable: true)
+        } else {
+            enabled = false
+            UserDefaults.standard.set(false, forKey: SyncModel.enabledKey)
+            error = nil
+            lastSync = nil
+        }
+    }
+
+    /// The app is in front: sync now, then every minute.
+    func activate() {
+        now()
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.now() }
+        }
+    }
+
+    func deactivate() {
+        timer?.invalidate()
+        timer = nil
+    }
+
+    func now() {
+        if enabled { run(enable: false) }
+    }
+
+    /// Syncs a moment after a local change, once typing settles.
+    func soon() {
+        guard enabled else { return }
+        pending?.cancel()
+        pending = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            self?.now()
+        }
+    }
+
+    /// Waits for a full pass, for pull to refresh.
+    func refresh() async {
+        guard enabled else { return }
+        now()
+        while running { try? await Task.sleep(for: .milliseconds(150)) }
+    }
+
+    private func run(enable: Bool) {
+        guard available else { return }
+        if running {
+            again = true
+            return
+        }
+        running = true
+        error = nil
+        let run = SyncRun(store: store, cloud: cloud)
+        Task {
+            do {
+                try await run.sync(enable: enable ? { [weak self] in
+                    // Linked to the account: remember sync is on.
+                    DispatchQueue.main.async {
+                        self?.enabled = true
+                        UserDefaults.standard.set(true, forKey: SyncModel.enabledKey)
+                    }
+                } : nil)
+                lastSync = Date()
+            } catch {
+                self.error = error.localizedDescription
+            }
+            running = false
+            if run.changed { onRemoteChange() }
+            if again {
+                again = false
+                now()
+            }
+        }
+    }
+}

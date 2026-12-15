@@ -1,0 +1,5 @@
+ToriKit/.build/
+ToriKit/.swiftpm/
+xcuserdata/
+*.xcuserstate
+build/

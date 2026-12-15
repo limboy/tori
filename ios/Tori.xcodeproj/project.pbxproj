@@ -1,0 +1,404 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		3F889134C122C1400F4E477D /* BodyText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5803C2185D853C5C24F8B3C8 /* BodyText.swift */; };
+		41B5C67104C9205FF600AFC4 /* Entitlements.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DF4E03059D426D10C8793B4 /* Entitlements.swift */; };
+		42243ED80C2653A8870C20BE /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C74F6FBA5F9D71C59F6B9D5C /* Assets.xcassets */; };
+		6DD2EE8B1F36BA02D434EFBD /* Formatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DD2616A541B44C0A19A534C /* Formatting.swift */; };
+		A82487F2B72E360381D53146 /* ToriApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A1CA3A7CA5C5A6184D522B3 /* ToriApp.swift */; };
+		BC26849722167FADCFBFAABD /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC6966337167A84C365339C0 /* SettingsView.swift */; };
+		C204BCBDCA78EC221AC3F21E /* AttachmentsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51D485643FA064EC6644B8D5 /* AttachmentsView.swift */; };
+		C5531F62BE45FA1B367D3481 /* ThreadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF068D2BEA110B4E8A12D636 /* ThreadView.swift */; };
+		C940E52C53D8AF454D301B4C /* PostRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC4ED80B37D3EA857C89F325 /* PostRow.swift */; };
+		DF1B2FBDD818A46A6CA37032 /* ToriKit in Frameworks */ = {isa = PBXBuildFile; productRef = 100F11F64BEB26EDC7AA3424 /* ToriKit */; };
+		E1487B745C039C58592CA4E3 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66235179AFAFBF9D5FD1D897 /* AppModel.swift */; };
+		E2541DA7FFB554C9643DEBB7 /* ComposeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C909646E07841466A980686F /* ComposeView.swift */; };
+		EAFEF1DF0329DD90CEC4A6C2 /* Sidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C4E76300F41EB116900A53D /* Sidebar.swift */; };
+		F2139D06B94A7626F39A4C7B /* FeedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB3127959DA5C89741FA2607 /* FeedView.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		14915ECBD0F7DC5B5FDA5436 /* ToriKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ToriKit; path = ToriKit; sourceTree = SOURCE_ROOT; };
+		1518ADBDFC8D53896273D4F3 /* Tori.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Tori.entitlements; sourceTree = "<group>"; };
+		1C4E76300F41EB116900A53D /* Sidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sidebar.swift; sourceTree = "<group>"; };
+		2A1CA3A7CA5C5A6184D522B3 /* ToriApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToriApp.swift; sourceTree = "<group>"; };
+		3DD2616A541B44C0A19A534C /* Formatting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Formatting.swift; sourceTree = "<group>"; };
+		3DF4E03059D426D10C8793B4 /* Entitlements.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Entitlements.swift; sourceTree = "<group>"; };
+		51D485643FA064EC6644B8D5 /* AttachmentsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentsView.swift; sourceTree = "<group>"; };
+		5803C2185D853C5C24F8B3C8 /* BodyText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyText.swift; sourceTree = "<group>"; };
+		66235179AFAFBF9D5FD1D897 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		7A199FA8632548CABC2A1946 /* Tori.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Tori.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AB3127959DA5C89741FA2607 /* FeedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedView.swift; sourceTree = "<group>"; };
+		C74F6FBA5F9D71C59F6B9D5C /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		C909646E07841466A980686F /* ComposeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeView.swift; sourceTree = "<group>"; };
+		EC4ED80B37D3EA857C89F325 /* PostRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostRow.swift; sourceTree = "<group>"; };
+		EC6966337167A84C365339C0 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		FC40DC2733C04891AEDDA0ED /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		FF068D2BEA110B4E8A12D636 /* ThreadView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThreadView.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		E7371623DAA85732DCBD23D6 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				DF1B2FBDD818A46A6CA37032 /* ToriKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		69603C7C5623141F16BEE573 /* Tori */ = {
+			isa = PBXGroup;
+			children = (
+				66235179AFAFBF9D5FD1D897 /* AppModel.swift */,
+				C74F6FBA5F9D71C59F6B9D5C /* Assets.xcassets */,
+				51D485643FA064EC6644B8D5 /* AttachmentsView.swift */,
+				5803C2185D853C5C24F8B3C8 /* BodyText.swift */,
+				C909646E07841466A980686F /* ComposeView.swift */,
+				3DF4E03059D426D10C8793B4 /* Entitlements.swift */,
+				AB3127959DA5C89741FA2607 /* FeedView.swift */,
+				3DD2616A541B44C0A19A534C /* Formatting.swift */,
+				FC40DC2733C04891AEDDA0ED /* Info.plist */,
+				EC4ED80B37D3EA857C89F325 /* PostRow.swift */,
+				EC6966337167A84C365339C0 /* SettingsView.swift */,
+				1C4E76300F41EB116900A53D /* Sidebar.swift */,
+				FF068D2BEA110B4E8A12D636 /* ThreadView.swift */,
+				1518ADBDFC8D53896273D4F3 /* Tori.entitlements */,
+				2A1CA3A7CA5C5A6184D522B3 /* ToriApp.swift */,
+			);
+			path = Tori;
+			sourceTree = "<group>";
+		};
+		DE25C635D004087AA7A3CFA3 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				14915ECBD0F7DC5B5FDA5436 /* ToriKit */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+		F431FD695734B89060DC1290 = {
+			isa = PBXGroup;
+			children = (
+				DE25C635D004087AA7A3CFA3 /* Packages */,
+				69603C7C5623141F16BEE573 /* Tori */,
+				F9249DFA5AB359A35EC8A988 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		F9249DFA5AB359A35EC8A988 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				7A199FA8632548CABC2A1946 /* Tori.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		AF6DCDD0E07F83A0AA3B6CEE /* Tori */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DDAD3ACDC5B656A726C7D0A0 /* Build configuration list for PBXNativeTarget "Tori" */;
+			buildPhases = (
+				EC84ABA73BFD42D740E61B6F /* Sources */,
+				CE12E81E76E36C8222DF0AE8 /* Resources */,
+				E7371623DAA85732DCBD23D6 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Tori;
+			packageProductDependencies = (
+				100F11F64BEB26EDC7AA3424 /* ToriKit */,
+			);
+			productName = Tori;
+			productReference = 7A199FA8632548CABC2A1946 /* Tori.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		E188389952382A153401010B /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					AF6DCDD0E07F83A0AA3B6CEE = {
+						DevelopmentTeam = 5P9ZHW7578;
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = CD9289F206EC972FB89F653E /* Build configuration list for PBXProject "Tori" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = F431FD695734B89060DC1290;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				A33B8CDB8C61A477AB13B0BC /* XCLocalSwiftPackageReference "ToriKit" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = F9249DFA5AB359A35EC8A988 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				AF6DCDD0E07F83A0AA3B6CEE /* Tori */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		CE12E81E76E36C8222DF0AE8 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				42243ED80C2653A8870C20BE /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		EC84ABA73BFD42D740E61B6F /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E1487B745C039C58592CA4E3 /* AppModel.swift in Sources */,
+				C204BCBDCA78EC221AC3F21E /* AttachmentsView.swift in Sources */,
+				3F889134C122C1400F4E477D /* BodyText.swift in Sources */,
+				E2541DA7FFB554C9643DEBB7 /* ComposeView.swift in Sources */,
+				41B5C67104C9205FF600AFC4 /* Entitlements.swift in Sources */,
+				F2139D06B94A7626F39A4C7B /* FeedView.swift in Sources */,
+				6DD2EE8B1F36BA02D434EFBD /* Formatting.swift in Sources */,
+				C940E52C53D8AF454D301B4C /* PostRow.swift in Sources */,
+				BC26849722167FADCFBFAABD /* SettingsView.swift in Sources */,
+				EAFEF1DF0329DD90CEC4A6C2 /* Sidebar.swift in Sources */,
+				C5531F62BE45FA1B367D3481 /* ThreadView.swift in Sources */,
+				A82487F2B72E360381D53146 /* ToriApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		08ACDF7659E1F388683A1FBA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Tori/Tori.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Tori/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = me.limboy.tori.ios;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		664FD99474605192EAD70928 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Tori/Tori.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Tori/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = me.limboy.tori.ios;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		75954E7D5D26B936E45B419A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = 5P9ZHW7578;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MARKETING_VERSION = 0.7.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		BDF291642BD7B53BD710C149 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = 5P9ZHW7578;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MARKETING_VERSION = 0.7.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		CD9289F206EC972FB89F653E /* Build configuration list for PBXProject "Tori" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				75954E7D5D26B936E45B419A /* Debug */,
+				BDF291642BD7B53BD710C149 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		DDAD3ACDC5B656A726C7D0A0 /* Build configuration list for PBXNativeTarget "Tori" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				08ACDF7659E1F388683A1FBA /* Debug */,
+				664FD99474605192EAD70928 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		A33B8CDB8C61A477AB13B0BC /* XCLocalSwiftPackageReference "ToriKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ToriKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		100F11F64BEB26EDC7AA3424 /* ToriKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ToriKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = E188389952382A153401010B /* Project object */;
+}
