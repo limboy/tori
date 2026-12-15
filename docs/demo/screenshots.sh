@@ -20,5 +20,5 @@ shot() {
 }
 
 shot light ""
-shot dark "?dark"
+shot dark "?dark&thread"
 shot compose "?compose"

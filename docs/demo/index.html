@@ -8,7 +8,7 @@
   Tori's real UI on made-up data, for the README screenshots.
   With the dev server running (`bun run dev:web`), open
   http://localhost:5173/docs/demo/ or run docs/demo/screenshots.sh.
-  Query parameters: ?dark  ?view=<Posts, Favorites, Tasks or Trash>  ?compose  ?agents
+  Query parameters: ?dark  ?view=<Posts, Articles, Favorites, Tasks or Trash>  ?compose  ?thread  ?agents
 -->
 <link rel="stylesheet" href="/src/style.css" />
 <style>
@@ -43,9 +43,7 @@
   let posts = [
     post(at(4, 9, 12), "> The best way to have a good idea is to have lots of ideas.\n\nLinus Pauling. Copying this into every notebook I own."),
     post(at(4, 18, 40), "Seed order arrived: three kinds of strawberries, sugar snap peas, and far too many sunflowers."),
-    post(at(3, 7, 10), "Coffee, then the long walk along the river. A heron stood perfectly still for ten minutes and caught nothing.", [img("a3", "river.svg")]),
     post(at(2, 8, 30), "Why does sourdough rise faster in a glass jar than in a ceramic one? Heat, or just that I can *see* it?"),
-    post(at(2, 7, 55), "The silkies found the strawberry bed. Fence goes up this weekend.", [img("a1", "garden.svg")]),
     post(at(1, 14, 5), "Re-reading the Ink & Switch essay on **local-first software**. Seven ideals; you get the first few for free just by keeping a SQLite file on disk.", [
       { id: "a2", kind: "file", name: "local-first-software.pdf", mime: "application/pdf", size: 2202009 },
     ]),
@@ -53,13 +51,20 @@
     post(at(1, 19, 2), "Fence for the strawberry bed, this weekend:\n\n- [x] measure the bed\n- [x] buy posts\n- [ ] chicken wire, 1.2 m\n- [ ] borrow the post driver"),
     post(at(0, 7, 48), "Idea: a view that is just a calendar heatmap. How often I think about something, at a glance."),
     post(at(0, 9, 20), "Started *The Overstory* on the train. Forty pages in and I already look at the street trees differently."),
-    post(at(0, 10, 2), "What would a `someday` list look like if it nagged me once a month? Maybe that is a feature, maybe that is a reminder app."),
   ];
 
-  // A post that asked @pi, and its answer; with ?agents, @pi is answering the newest post too.
+  const garden = post(at(0, 9, 45), "The silkies found the strawberry bed. Fence goes up this weekend.", [img("a1", "garden.svg")]);
+  const asked = post(at(0, 10, 2), "@pi How can I keep notes on what I read without turning it into homework?");
+  const answer = post(at(0, 10, 3), "Try **one line per sitting**. Jot down the page number and the one thing you’d tell a friend.\n\nIf the same thought keeps coming back, give it a post of its own.", [], asked.id);
+  posts.push(garden, asked, { ...answer, author: "pi" },
+    post(at(0, 10, 8), "Page 40. I finally looked up at the trees outside the station.", [], answer.id),
+    {
+      ...post(at(0, 10, 30), "Coffee, then the long walk along the river. A heron stood perfectly still for ten minutes and caught nothing.\n\n![First light at the bend](tori://file/a_river)\n\nI was halfway home before I realized I’d stood still for ten minutes, too.", [img("a_river", "river.svg")]),
+      title: "Ten minutes with a heron", favorite: true,
+    },
+  );
+
   if (params.has("agents")) {
-    const asked = post(at(0, 10, 30), "@pi what's a gentle way to keep notes on what I read without it turning into homework?");
-    posts.push(asked, { ...post(at(0, 10, 31), "Keep it to one line per sitting: the page you stopped on and **the sentence you'd tell a friend**. If a thought keeps coming back, give it a post of its own. Skip summaries; your future self wants the spark, not the chapter.", [], asked.id), author: "pi" });
     posts.push(post(at(0, 11, 5), "@pi @critic which of my garden posts sound like a plan, and which are just wishes?"));
   }
 
@@ -100,21 +105,34 @@
     return true;
   };
   const emit = (what) => (listeners["tori:changed"] || []).forEach((f) => f({ what }));
+  const openTasks = (p) => p.body.match(/^- \[ \]/gm)?.length ?? 0;
+  const inView = (view) => {
+    if (view === "trash") return trashed();
+    if (view === "activities") return live().filter((p) => !p.replyTo);
+    if (view === "posts") return live().filter((p) => !p.title);
+    if (view === "articles") return live().filter((p) => p.title);
+    if (view === "favorites") return live().filter((p) => p.favorite);
+    if (view === "tasks") return live().filter(openTasks);
+    return live();
+  };
   const api = {
-    "Posts.Counts": () => ({ all: live().length, activities: live().filter((p) => !p.replyTo).length, posts: live().filter((p) => !p.title).length, articles: live().filter((p) => p.title).length, tasks: live().filter((p) => /\[ \]/.test(p.body)).length, favorites: live().filter((p) => p.favorite).length, trash: trashed().length }),
+    "Posts.Counts": () => ({
+      all: live().length, activities: inView("activities").length,
+      posts: inView("posts").filter((p) => !p.replyTo).length, articles: inView("articles").length,
+      tasks: live().reduce((sum, p) => sum + openTasks(p), 0),
+      favorites: inView("favorites").length, trash: trashed().length,
+    }),
     "Posts.List": (q) => {
-      let ps = (q.view === "trash" ? trashed() : live()).slice().reverse();
+      let ps = inView(q.view).sort((a, b) => b.createdAt - a.createdAt);
       let root;
-      if (q.view === "favorites") ps = ps.filter((p) => p.favorite);
-      else if (q.view?.startsWith("thread:")) { const ids = threadOf(q.view.slice(7)); ps = ps.filter((p) => ids.has(p.id)); root = [...ids][0]; }
+      if (q.view?.startsWith("thread:")) { const ids = threadOf(q.view.slice(7)); ps = ps.filter((p) => ids.has(p.id)); root = [...ids][0]; }
       if (q.search) ps = ps.filter((p) => p.body.toLowerCase().includes(q.search.toLowerCase()));
       if (q.from) ps = ps.filter((p) => p.createdAt >= q.from);
       if (q.to) ps = ps.filter((p) => p.createdAt < q.to);
       return { posts: ps.map(shown), hasMore: false, root };
     },
     "Posts.Days": (view) => {
-      let ps = view === "trash" ? trashed() : live();
-      if (view === "favorites") ps = ps.filter((p) => p.favorite);
+      const ps = inView(view);
       const pad = (n) => String(n).padStart(2, "0");
       const out = [];
       for (const p of ps.slice().sort((a, b) => a.createdAt - b.createdAt)) {
@@ -205,21 +223,24 @@
   // Scenarios for the screenshots, run once the app has rendered.
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const row = (name) => [...document.querySelectorAll(".side .row")].find((b) => b.querySelector(".name")?.textContent.trim() === name);
-  const toBottom = () => { const f = document.querySelector(".feed"); if (f) f.scrollTop = f.scrollHeight; };
   addEventListener("load", async () => {
     await wait(300);
-    await Promise.all([...document.images].map((i) => i.decode().catch(() => {})));
-    toBottom();
     const view = params.get("view");
     if (view) {
       row(view)?.click();
       await wait(300);
-      await Promise.all([...document.images].map((i) => i.decode().catch(() => {})));
-      toBottom();
     }
+    const selected = params.has("thread") ? asked : params.has("compose") ? garden : null;
+    if (selected) {
+      const button = document.querySelector(`[aria-describedby="preview-${selected.id}"]`);
+      button?.click();
+      button?.blur();
+      await wait(300);
+    }
+    await Promise.all([...document.images].map((i) => i.decode().catch(() => {})));
     if (params.has("compose")) {
       const ta = document.getElementById("draft");
-      const text = "Finished the chapter on tide pools, the octopus part is wild. @p";
+      const text = "How tall should the garden fence be? @p";
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(ta, text);
       ta.focus();
       ta.setSelectionRange(text.length, text.length);

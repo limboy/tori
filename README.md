@@ -4,7 +4,7 @@ A personal timeline for your own thoughts: a tiny, private Twitter that lives on
 
 Write a line, press Enter, and it's saved. Search finds it again later. Tori stores your library locally on your Mac. Asking an agent to reply shares conversation context with its model provider. Inspired by [flomo](https://flomoapp.com), with a composer that feels like a chat app.
 
-![Tori's main window: a sidebar of views with counts, a timeline of posts grouped by day, each with its author, and a composer at the bottom](docs/screenshots/light.png)
+![Tori in light mode with an activity heatmap in the sidebar, posts and articles in the timeline, and an illustrated article open on the right](docs/screenshots/light.png)
 
 ## Features
 
@@ -54,9 +54,9 @@ Write a line, press Enter, and it's saved. Search finds it again later. Tori sto
 - Copy a post's link (`tori://post/p_...`) from its ··· menu. Paste it into another post, or into any app, and clicking it opens that post's thread in Tori.
 - File → Export (⌘E) saves everything as JSON, with a folder of your attachments.
 
-| Dark mode | Asking an agent while you type |
+| An agent conversation in dark mode | Mentioning an agent while you type |
 | --- | --- |
-| ![The timeline in dark mode, showing a quote, a PDF attachment and a short note](docs/screenshots/dark.png) | ![The composer with "@p" typed and a picker offering the agents](docs/screenshots/compose.png) |
+| ![Sam and @pi discuss how to take reading notes in a thread beside the timeline](docs/screenshots/dark.png) | ![Typing @p in the composer brings up the @pi suggestion above the draft](docs/screenshots/compose.png) |
 
 ### Keyboard shortcuts
 
