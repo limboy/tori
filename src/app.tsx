@@ -376,10 +376,6 @@ export function App() {
       await Posts.delete(p.id);
       kept.current.delete(p.id);
       if (replyTo === p.id) setReplyTo(undefined);
-      showToast("Moved to Trash", () => {
-        Posts.restore(p.id);
-        setToast(null);
-      });
     } catch (e) {
       showToast(message(e));
     }
