@@ -3,6 +3,12 @@
 Each version's section is what Tori's update window shows when that version
 is out. Add one, under a `## <version>` heading, before tagging a release.
 
+## 0.7.0
+
+- Turn on iCloud Sync in Settings → Library to keep your library in your private iCloud account. Turning it on merges posts, articles, replies, favorites, tasks, attachments and Trash, and keeps them in sync while Tori is open, with Sync Now when you want it right away. Sync is off by default.
+- Changes made offline are sent later, and if the same post is edited differently in two places, one version stays on the post and the other is saved as a copy.
+- Turning sync off leaves your data on this Mac and in iCloud. Export a backup before turning it on for the first time.
+
 ## 0.6.4
 
 - The Posts timeline, search results, and activity heatmap now include only top-level posts. Comments and replies are still available in their threads.
