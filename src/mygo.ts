@@ -8,6 +8,7 @@ import { bind, event } from "mygo-runtime";
 export interface Agent {
   /** Name is what posts mention, @name: lowercase letters, digits, - and _. */
   name: string;
+  avatar?: string;
   description?: string;
   /**
    * Model is a pi model pattern, "provider/id" or a fuzzy name; "" uses
@@ -35,6 +36,7 @@ export interface Agent {
 export interface AgentConfig {
   /** Name is what posts mention, @name: lowercase letters, digits, - and _. */
   name: string;
+  avatar?: string;
   description?: string;
   /**
    * Model is a pi model pattern, "provider/id" or a fuzzy name; "" uses
@@ -117,6 +119,8 @@ export interface Change {
 export interface Counts {
   /** All counts posts and articles; Posts and Articles each. */
   all: number;
+  /** Activities counts only top-level posts and articles. */
+  activities: number;
   posts: number;
   articles: number;
   favorites: number;
@@ -260,10 +264,16 @@ export interface PostLink {
   id: string;
 }
 
+/** Profile is local to the app. Changing it updates existing posts too. */
+export interface Profile {
+  username: string;
+  avatar?: string;
+}
+
 /** Query selects a page of the feed. */
 export interface Query {
   /**
-   * View is "all", "posts" (no articles), "articles", "favorites", "tasks",
+   * View is "all", "activities" (no replies), "posts" (no articles), "articles", "favorites", "tasks",
    * "untagged", "trash", a tag's ID, or "thread:<post ID>" for that post's
    * conversation and its backlinks.
    */
@@ -440,6 +450,7 @@ export const Settings = {
    * applies as it opens.
    */
   look: bind<[], Look>("Settings.Look", () => []),
+  profile: bind<[], Profile>("Settings.Profile", () => []),
   /** RevealLibrary shows the library's folder in Finder. */
   revealLibrary: bind<[], void>("Settings.RevealLibrary", () => []),
   /** SetAppearance makes the app light, dark, or follow the system. */
@@ -451,6 +462,7 @@ export const Settings = {
    * from 12 to 24.
    */
   setFontSize: bind<[number], void>("Settings.SetFontSize", (size: number) => [size]),
+  setProfile: bind<[Profile], Profile>("Settings.SetProfile", (p: Profile) => [p]),
   /** UninstallCLI removes the tori command line link if it belongs to Tori. */
   uninstallCLI: bind<[], CLIStatus>("Settings.UninstallCLI", () => []),
   /** UseDefaultLibrary moves the library back into the app's own data folder. */
@@ -511,6 +523,7 @@ export const events = {
   toriCli: event<CLIStatus>("tori:cli"),
   /** OpenPost is sent to the window that shows a post link. */
   toriOpenPost: event<PostLink>("tori:open-post"),
+  toriProfile: event<Profile>("tori:profile"),
   /** Changed is broadcast after every change to the data. */
   toriChanged: event<Change>("tori:changed"),
   /** LookChanged is broadcast when the appearance, font or text size changes. */

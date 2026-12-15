@@ -1,9 +1,10 @@
 import type { JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { isCallError } from "mygo-runtime";
-import { Settings, events, type Appearance, type CLIStatus, type Font, type SettingsInfo } from "./mygo";
+import { Settings, events, type Appearance, type CLIStatus, type Font, type Profile, type SettingsInfo } from "./mygo";
 import { sizeLabel } from "./composer";
 import { DEFAULT_SIZE, FONTS, FONT_STACKS, MAX_SIZE, MIN_SIZE, applyLook } from "./look";
+import { AvatarPicker } from "./avatar";
 import { AgentsPane } from "./agents";
 
 const message = (e: unknown) => (isCallError(e) || e instanceof Error ? e.message : String(e));
@@ -14,7 +15,7 @@ const LOOKS: { id: Appearance; label: string }[] = [
   { id: "dark", label: "Dark" },
 ];
 
-type Pane = "appearance" | "library" | "agents" | "cli";
+type Pane = "appearance" | "profile" | "library" | "agents" | "cli";
 
 const PANES: { id: Pane; label: string; icon: JSX.Element }[] = [
   {
@@ -24,6 +25,17 @@ const PANES: { id: Pane; label: string; icon: JSX.Element }[] = [
       <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
         <circle cx="11" cy="11" r="8.2" fill="none" stroke="currentColor" stroke-width="1.5" />
         <path d="M11 2.8a8.2 8.2 0 0 1 0 16.4z" fill="currentColor" />
+      </svg>
+    ),
+  },
+  {
+    id: "profile",
+    label: "Profile",
+    icon: (
+      <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true" stroke="currentColor" stroke-width="1.5" fill="none">
+        <circle cx="11" cy="11" r="8.5" />
+        <circle cx="11" cy="8.5" r="2.8" />
+        <path d="M5.2 17a6.4 6.4 0 0 1 11.6 0" />
       </svg>
     ),
   },
@@ -338,6 +350,8 @@ export function SettingsPage() {
           </div>
           <p class="set-foot">Font and text size are used for posts and the composer.</p>
         </div>
+      ) : tab === "profile" ? (
+        <ProfilePane />
       ) : tab === "library" ? (
         <div class="set-body" role="tabpanel" aria-label="Library">
           <div class="group">
@@ -453,6 +467,66 @@ export function SettingsPage() {
       )}
       {tab === "appearance" && error ? <p class="settings-error pad">{error}</p> : null}
     </main>
+  );
+}
+
+function ProfilePane() {
+  const [saved, setSaved] = useState<Profile | null>(null);
+  const [draft, setDraft] = useState<Profile>({ username: "" });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    Settings.profile().then((p) => {
+      setSaved(p);
+      setDraft(p);
+    }, (e) => setError(message(e)));
+  }, []);
+  const changed = saved && (draft.username !== saved.username || (draft.avatar ?? "") !== (saved.avatar ?? ""));
+  const save = async () => {
+    if (!changed || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const profile = await Settings.setProfile(draft);
+      setSaved(profile);
+      setDraft(profile);
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div class="set-body" role="tabpanel" aria-label="Profile">
+      <form class="group" onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <AvatarPicker
+          name={draft.username}
+          avatar={draft.avatar}
+          disabled={!saved || busy}
+          onBusy={setBusy}
+          onChange={(avatar) => setDraft((p) => ({ ...p, avatar }))}
+        />
+        <div class="set-row">
+          <label class="set-label" for="username">Username</label>
+          <input
+            id="username"
+            class="field"
+            value={draft.username}
+            placeholder="You"
+            maxLength={40}
+            disabled={!saved || busy}
+            spellcheck={false}
+            onInput={(e) => setDraft({ ...draft, username: e.currentTarget.value })}
+          />
+        </div>
+        <div class="set-row end">
+          <button class="push" type="button" disabled={!changed || busy} onClick={() => { setDraft(saved!); setError(""); }}>Cancel</button>
+          <button class="push primary" type="submit" disabled={!changed || busy}>Save</button>
+        </div>
+      </form>
+      {error ? <p class="settings-error" role="alert">{error}</p> : null}
+      <p class="set-foot">Your name and avatar appear on your posts, comments and replies across all libraries on this Mac.</p>
+    </div>
   );
 }
 

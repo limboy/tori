@@ -36,6 +36,7 @@ import (
 type AgentConfig struct {
 	// Name is what posts mention, @name: lowercase letters, digits, - and _.
 	Name        string `json:"name"`
+	Avatar      string `json:"avatar,omitempty"`
 	Description string `json:"description,omitempty"`
 	// Model is a pi model pattern, "provider/id" or a fuzzy name; "" uses
 	// pi's default model.
@@ -150,6 +151,9 @@ func mentions(text string) []string {
 
 // cleanAgent checks an agent's settings and tidies them.
 func cleanAgent(in AgentConfig) (AgentConfig, error) {
+	if err := checkAvatar(in.Avatar); err != nil {
+		return in, err
+	}
 	in.Name = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(in.Name), "@"))
 	in.Description = strings.Join(strings.Fields(in.Description), " ")
 	in.Model = strings.TrimSpace(in.Model)

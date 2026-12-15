@@ -23,11 +23,13 @@ Write a line, press Enter, and it's saved. Tags keep it findable later. Tori sto
 - Several pictures at once become a `:::gallery`, a strip that scrolls sideways; the Collage button makes `:::collage layout="1-3"`, rows of 1 to 3 pictures that keep their proportions.
 - Publish (⌘↩) posts it; Discard (Esc) throws it away, and Undo in the toast brings it back. There are no drafts.
 - An article shows in Activities as a card with its title, opening lines and reading time. Open it to read it in full, with its replies and backlinks under it, and edit it from its menu: changes save as you type.
-- The sidebar keeps them apart: Activities has posts and articles together, Posts only posts, Articles only articles.
+- Activities shows top-level posts and articles. You can still find comments and replies by searching in Posts. The Articles view shows only articles.
 
-**Replies and links**
+**Comments, replies and links**
 
-- Reply to any post from its menu to keep a thought going. Replies show the post they answer, and a post with replies links to its thread, where new posts carry the thread on. Esc cancels a reply.
+- In Activities, click Comment or the comment count to open a thread. Write a comment on the original post or article, or choose Reply under a comment to answer it. Each comment and its replies share one vertical line. Replying to a reply keeps it in that group. Esc returns the composer to a new comment.
+- Set your username and photo in Settings → Profile. In Settings → Agents, choose Edit to give an agent its own photo. Photos are cropped to a square and saved locally.
+- Click the heart on a comment or reply to add it to Favorites. Click again to remove it.
 - To build on a post without replying, copy its link and paste it into a new one. The linked post shows as a card under what you wrote (a line that is only the link turns into the card), and it counts your post among its backlinks.
 - Deleting a post keeps its replies; they say it was deleted.
 
@@ -37,7 +39,7 @@ Write a line, press Enter, and it's saved. Tags keep it findable later. Tori sto
 - **Privacy.** When you mention an agent or reply to one, pi sends your post and thread history to the configured model provider. This can include excerpts from linked posts, attached text, local file paths and up to four images from the two most recent posts. With a remote provider, this content leaves your Mac even when tools are off.
 - Agents are [pi](https://pi.dev), the coding agent, run on your Mac with your own pi logins and API keys. Tori finds pi where your shell would; if it can't, enter its path in Settings → Agents.
 - `@pi` is built in: pi with your default model, no tools, answering from the conversation. Add agents of your own in Settings → Agents, each with a name, a model picked from those pi can use, a thinking level that model supports, the pi tools it may use and instructions of its own, such as an `@editor` that tightens your prose or a `@critic` that pokes holes.
-- While an agent works, its reply streams in under your post, with Stop; if it can't answer, say because pi has no API key, you see why, with Retry. Its reply carries its name and your post's tags.
+- While an agent works, its reply streams into the thread. Click Stop to interrupt it. If it can’t answer, you’ll see the error and a Retry button. Its reply carries its name and your post's tags.
 - An agent with tools can use them on your Mac, and reads your posts with the `tori` command. Agents only answer posts written in the app, not ones made with the CLI.
 
 **Tags come first**

@@ -1,30 +1,9 @@
 import { useEffect, useState } from "preact/hooks";
+import { Avatar, AvatarPicker } from "./avatar";
 import { isCallError } from "mygo-runtime";
 import { Agents, events, type Agent, type AgentConfig, type AgentRun, type PiModel, type PiModels, type PiStatus } from "./mygo";
 
 const message = (e: unknown) => (isCallError(e) || e instanceof Error ? e.message : String(e));
-
-const AGENT_COLORS = ["#6b5bd0", "#2f7f8f", "#b5532f", "#3a7d5c", "#93601b", "#5f7fa8", "#a8457a", "#4b6b2f"];
-
-/** Each agent keeps one colour, picked by its name. */
-export function agentColor(name: string) {
-  let h = 0;
-  for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return name === "pi" ? "#1b1b1d" : AGENT_COLORS[h % AGENT_COLORS.length]!;
-}
-
-export function AgentAvatar(props: { name: string; size?: number }) {
-  const n = props.size ?? 20;
-  return (
-    <span
-      class="agent-avatar"
-      aria-hidden="true"
-      style={{ width: `${n}px`, height: `${n}px`, borderRadius: `${Math.round(n * 0.3)}px`, fontSize: `${Math.round(n * 0.55)}px`, background: agentColor(props.name) }}
-    >
-      {props.name === "pi" ? "π" : props.name.slice(0, 1).toUpperCase()}
-    </span>
-  );
-}
 
 /** The agents posts can mention, kept up to date. */
 export function useAgents() {
@@ -163,6 +142,15 @@ export function AgentsPane() {
 
   const form = editing ? (
     <div class="group agent-form">
+      <AvatarPicker
+        key={editing.previous}
+        agent
+        name={editing.form.name}
+        avatar={editing.form.avatar}
+        disabled={busy}
+        onBusy={setBusy}
+        onChange={(avatar) => setEditing((ed) => ed && { ...ed, form: { ...ed.form, avatar } })}
+      />
       <div class="set-row">
         <label class="set-label" for="agent-name">
           Name
@@ -317,7 +305,7 @@ export function AgentsPane() {
         {agents.map((a) =>
           editing?.previous === a.name ? null : (
             <div key={a.name} class="set-row">
-              <AgentAvatar name={a.name} size={28} />
+              <Avatar agent name={a.name} avatar={a.avatar} size={28} />
               <span class="set-text">
                 <span class="library-path">
                   @{a.name}

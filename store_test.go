@@ -301,6 +301,51 @@ func TestReorderAndEdit(t *testing.T) {
 	}
 }
 
+func TestActivities(t *testing.T) {
+	posts, _, _ := openTest(t)
+	create := func(in NewPost) Post {
+		t.Helper()
+		p, err := posts.Create(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	root := create(NewPost{Body: "a post"})
+	comment := create(NewPost{Body: "a comment", ReplyTo: root.ID})
+	article := create(NewPost{Title: "an article"})
+	create(NewPost{Body: "a nested reply", ReplyTo: comment.ID})
+	create(NewPost{Body: "another comment", ReplyTo: article.ID})
+
+	counts, err := posts.Counts()
+	if err != nil || counts.Activities != 2 || counts.All != 5 || counts.Posts != 4 {
+		t.Fatalf("counts = %+v, %v", counts, err)
+	}
+	days, err := posts.Days("activities")
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := 0
+	for _, day := range days {
+		total += day.Count
+	}
+	if total != counts.Activities {
+		t.Fatalf("heatmap = %+v", days)
+	}
+	q := Query{View: "activities", Limit: 1}
+	for _, want := range []Post{article, root} {
+		page, err := posts.List(q)
+		if err != nil || len(page.Posts) != 1 || page.Posts[0].ID != want.ID || page.Posts[0].Replies != 1 || page.HasMore != (want.ID == article.ID) {
+			t.Fatalf("activities page = %+v, %v", page, err)
+		}
+		q.BeforeTime, q.BeforeID = want.CreatedAt, want.ID
+	}
+	page, err := posts.List(Query{View: "activities", Search: "comment"})
+	if err != nil || len(page.Posts) != 0 {
+		t.Fatalf("comments in Activities search = %+v, %v", page, err)
+	}
+}
+
 func TestReplies(t *testing.T) {
 	posts, _, _ := openTest(t)
 	root, _ := posts.Create(NewPost{Body: "root"})

@@ -110,7 +110,7 @@ type NewPost struct {
 
 // Query selects a page of the feed.
 type Query struct {
-	// View is "all", "posts" (no articles), "articles", "favorites", "tasks",
+	// View is "all", "activities" (no replies), "posts" (no articles), "articles", "favorites", "tasks",
 	// "untagged", "trash", a tag's ID, or "thread:<post ID>" for that post's
 	// conversation and its backlinks.
 	View   string `json:"view"`
@@ -141,10 +141,12 @@ type FeedPage struct {
 // Counts are the numbers beside the built-in views.
 type Counts struct {
 	// All counts posts and articles; Posts and Articles each.
-	All       int `json:"all"`
-	Posts     int `json:"posts"`
-	Articles  int `json:"articles"`
-	Favorites int `json:"favorites"`
+	All int `json:"all"`
+	// Activities counts only top-level posts and articles.
+	Activities int `json:"activities"`
+	Posts      int `json:"posts"`
+	Articles   int `json:"articles"`
+	Favorites  int `json:"favorites"`
 	// Tasks counts the open tasks, not the posts that hold them.
 	Tasks    int `json:"tasks"`
 	Untagged int `json:"untagged"`
@@ -567,13 +569,14 @@ func (p *Posts) Counts() (Counts, error) {
 	defer p.s.read()()
 	var c Counts
 	err := p.s.db.QueryRow(`SELECT COUNT(*),
+		COUNT(*) FILTER (WHERE reply_to IS NULL),
 		COALESCE(SUM(title = ''), 0),
 		COALESCE(SUM(title != ''), 0),
 		COALESCE(SUM(favorite), 0),
 		COALESCE(SUM(CASE WHEN `+mayHaveTasks+` THEN open_tasks(body) END), 0),
 		COALESCE(SUM(NOT EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = posts.id AND pt.deleted_at IS NULL)), 0),
 		(SELECT COUNT(*) FROM posts p WHERE `+inTrash+`)
-		FROM posts WHERE deleted_at IS NULL AND purged_at IS NULL`).Scan(&c.All, &c.Posts, &c.Articles, &c.Favorites, &c.Tasks, &c.Untagged, &c.Trash)
+		FROM posts WHERE deleted_at IS NULL AND purged_at IS NULL`).Scan(&c.All, &c.Activities, &c.Posts, &c.Articles, &c.Favorites, &c.Tasks, &c.Untagged, &c.Trash)
 	return c, err
 }
 
@@ -630,7 +633,7 @@ func (p *Posts) List(q Query) (FeedPage, error) {
 }
 
 // viewWhere is the condition, on posts as p, that selects a view's posts:
-// "all", "posts", "articles", "favorites", "tasks", "untagged", "trash", a
+// "all", "activities", "posts", "articles", "favorites", "tasks", "untagged", "trash", a
 // tag's ID, or "thread:<post ID>".
 func (s *Store) viewWhere(view string) ([]string, []any, error) {
 	if view == "trash" {
@@ -639,6 +642,8 @@ func (s *Store) viewWhere(view string) ([]string, []any, error) {
 	where := []string{"p.deleted_at IS NULL", "p.purged_at IS NULL"}
 	switch view {
 	case "", "all":
+	case "activities":
+		where = append(where, "p.reply_to IS NULL")
 	case "posts":
 		where = append(where, "p.title = ''")
 	case "articles":

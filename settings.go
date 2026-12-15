@@ -62,6 +62,7 @@ type config struct {
 }
 
 type configData struct {
+	Profile    Profile    `json:"profile,omitzero"`
 	Appearance Appearance `json:"appearance,omitempty"`
 	Font       Font       `json:"font,omitempty"`
 	FontSize   int        `json:"fontSize,omitempty"`

@@ -3,7 +3,7 @@ import type { Ref } from "preact";
 import { isCallError } from "mygo-runtime";
 import { Files, Posts, type Agent, type Attachment, type Post, type Tag } from "./mygo";
 import { TagMenu, TagOptions, Tile, canCreate, composing, matchTags } from "./tags";
-import { AgentAvatar } from "./agents";
+import { Avatar } from "./avatar";
 
 const MAX = 10000;
 const LONG_PASTE = 2000;
@@ -120,6 +120,8 @@ export function Composer(props: {
   agents?: Agent[];
 }) {
   const { tags, viewTag, editing, context } = props;
+  const comment = context && !context.post.replyTo;
+  const action = comment ? "Comment" : context ? "Reply" : "Post";
   const [draft, setDraft] = useState(editing?.body ?? "");
   const [chosen, setChosen] = useState<string[]>(editing ? editing.tags : viewTag ? [viewTag.id] : []);
   const [files, setFiles] = useState<Pending[]>(() =>
@@ -397,7 +399,7 @@ export function Composer(props: {
                 onMouseEnter={() => setAt({ ...at, hi: i })}
                 onClick={() => finishAt(a.name)}
               >
-                <AgentAvatar name={a.name} size={26} />
+                <Avatar agent name={a.name} avatar={a.avatar} size={26} />
                 <span class="name">
                   @{a.name}
                   {a.description ? <span class="opt-desc"> {a.description}</span> : null}
@@ -438,15 +440,15 @@ export function Composer(props: {
           }
         }}
       >
-        {context && !editing ? (
+        {context && !editing && (!comment || props.onClearContext) ? (
           <div class="context">
             <span class="what">
               <Glyph d={REPLY_ICON} size={13} />
-              Replying to
+              {comment ? "Commenting on" : "Replying to"}
             </span>
             <span class="snip">{snippet(context.post)}</span>
             {props.onClearContext ? (
-              <button class="x" aria-label="Don’t reply" title="Cancel (Esc)" onClick={props.onClearContext}>
+              <button class="x" aria-label={comment ? "Cancel comment" : "Don’t reply"} title="Cancel (Esc)" onClick={props.onClearContext}>
                 <svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true">
                   <path d="M2 2l6 6M8 2l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
                 </svg>
@@ -484,7 +486,7 @@ export function Composer(props: {
           </div>
         ) : null}
         <label for={editing ? `edit-${editing.id}` : "draft"} class="sr">
-          {editing ? "Edit post" : "New post"}
+          {editing ? "Edit post" : context ? action : "New post"}
         </label>
         <textarea
           id={editing ? `edit-${editing.id}` : "draft"}
@@ -497,13 +499,15 @@ export function Composer(props: {
           placeholder={
             editing
               ? "Write something, or keep an attachment"
-              : context
-                ? context.post.author
-                  ? `Reply to @${context.post.author}…`
-                  : "Write your reply…"
-                : viewTag
-                  ? `Post to ${viewTag.name}…`
-                  : "What’s on your mind?"
+              : comment
+                ? "Write a comment…"
+                : context
+                  ? context.post.author
+                    ? `Reply to @${context.post.author}…`
+                    : "Write your reply…"
+                  : viewTag
+                    ? `Post to ${viewTag.name}…`
+                    : "What’s on your mind?"
           }
           value={draft}
           onInput={(e) => {
@@ -587,8 +591,8 @@ export function Composer(props: {
           ) : (
             <button
               class="send"
-              aria-label={context ? "Reply" : "Post"}
-              title={(context ? "Reply" : "Post") + " (Enter)"}
+              aria-label={action}
+              title={action + " (Enter)"}
               disabled={empty || over || busy || sending}
               onClick={send}
             >

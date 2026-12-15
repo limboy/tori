@@ -1,20 +1,22 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isCallError } from "mygo-runtime";
-import { Agents, Files, Links, Posts, Tags, events, type AgentRun, type Counts, type DayCount, type Post, type Tag, type TagInput } from "./mygo";
+import { Agents, Files, Links, Posts, Settings, Tags, events, type Profile, type AgentRun, type Counts, type DayCount, type Post, type Tag, type TagInput } from "./mygo";
 import { Markdown, openTasks, postLinks, setMentionable } from "./markdown";
-import { AgentAvatar, useAgentRuns, useAgents } from "./agents";
+import { Avatar } from "./avatar";
+import { useAgentRuns, useAgents } from "./agents";
 import { COLORS, TagContextMenu, TagEditor, TagPill, Tile, isNestedUnder, siblingsOf, tagTree, treeOrder } from "./tags";
 import { Composer, Glyph, REPLY_ICON, isVideo, sizeLabel, snippet, type Context } from "./composer";
 import { ARTICLE_ICON, ArticleCard, ArticleEditor, readTime, type ArticleText } from "./article";
 import { imagesOf, mediaRefs } from "./media";
 import { Video } from "./video";
+import { CommentActions, PostList, timeAgo } from "./thread";
 import { Menu } from "./menu";
 import { TagList } from "./taglist";
 import { ANY_TIME, Heatmap, bounds, inRange, isAnyTime, rangeLabel, rangePhrase, type Range } from "./dates";
 
 const PAGE = 50;
 const VIEW_NAMES = {
-  all: "Activities",
+  activities: "Activities",
   posts: "Posts",
   articles: "Articles",
   favorites: "Favorites",
@@ -99,8 +101,8 @@ function FixedRow(props: { name: string; path: string; color: string; count: num
 
 export function App() {
   const [tags, setTags] = useState<Tag[]>([]);
-  const [counts, setCounts] = useState<Counts>({ all: 0, posts: 0, articles: 0, favorites: 0, tasks: 0, untagged: 0, trash: 0 });
-  const [view, setView] = useState("all");
+  const [counts, setCounts] = useState<Counts>({ all: 0, activities: 0, posts: 0, articles: 0, favorites: 0, tasks: 0, untagged: 0, trash: 0 });
+  const [view, setView] = useState("activities");
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [range, setRange] = useState<Range>(ANY_TIME);
@@ -109,9 +111,9 @@ export function App() {
   const [hasMore, setHasMore] = useState(false);
   // The post that started the thread on screen.
   const [root, setRoot] = useState("");
-  const [loaded, setLoaded] = useState(false);
   // The view the posts on screen were loaded for; a new view's come a beat later.
   const [shownView, setShownView] = useState("");
+  const loaded = shownView === view;
   const [narrow, setNarrow] = useState(() => matchMedia("(max-width: 760px)").matches);
   const [side, setSide] = useState(() => !matchMedia("(max-width: 760px)").matches);
   const [editor, setEditor] = useState<Editor>(null);
@@ -140,7 +142,7 @@ export function App() {
   // The post the composer replies to.
   const [context, setContext] = useState<Context | null>(null);
   // Where a thread's back button goes.
-  const [back, setBack] = useState("all");
+  const [back, setBack] = useState("activities");
   // Which part of a thread is on screen: the conversation, or the posts
   // that link to it.
   const [part, setPart] = useState<Part>("replies");
@@ -157,7 +159,7 @@ export function App() {
   const toBottom = useRef(true);
   const restore = useRef<number | null>(null);
   // The post a thread was opened from, to scroll to once it loads.
-  const focusOn = useRef<string | null>(null);
+  const focusOn = useRef<{ id: string; comment?: boolean } | null>(null);
   const seq = useRef(0);
   const loadingOlder = useRef(false);
   const postsRef = useRef(posts);
@@ -168,13 +170,26 @@ export function App() {
   const kept = useRef(new Map<string, Post>());
 
   // Agents answer the posts that mention them; runs are those writing, or that couldn't.
+  const [profile, setProfile] = useState<Profile>({ username: "" });
+  useEffect(() => {
+    Settings.profile().then(setProfile, (e) => showToast(message(e)));
+    return events.toriProfile.on(setProfile);
+  }, []);
   const agents = useAgents();
+  const agentByName = useMemo(() => new Map(agents.map((a) => [a.name, a])), [agents]);
   const runs = useAgentRuns();
   useMemo(() => setMentionable(agents.map((a) => a.name)), [agents]);
 
   const byId = useMemo(() => new Map(tags.map((t) => [t.id, t])), [tags]);
   const viewTag = byId.get(view);
   const thread = view.startsWith("thread:");
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!thread) return;
+    setNow(Date.now());
+    const tick = window.setInterval(() => setNow(Date.now()), 60000);
+    return () => clearInterval(tick);
+  }, [thread]);
   const favorites = view === "favorites";
   const articles = view === "articles";
   const tasks = view === "tasks";
@@ -199,9 +214,19 @@ export function App() {
   const loadFeed = useCallback(
     async (keep = 0) => {
       const my = ++seq.current;
-      const page = await Posts.list({ view, search: query, from, to, beforeTime: 0, beforeID: "", limit: Math.max(PAGE, keep) });
+      const request = { view, search: query, from, to, beforeTime: 0, beforeID: "", limit: thread ? 200 : Math.max(PAGE, keep) };
+      let page = await Posts.list(request);
       if (my !== seq.current) return;
       let list = page.posts;
+      const backlinks = new Set(page.backlinks);
+      // The root and parents of recent replies can be on earlier pages.
+      while (thread && page.hasMore) {
+        const oldest = list[list.length - 1]!;
+        page = await Posts.list({ ...request, beforeTime: oldest.createdAt, beforeID: oldest.id });
+        if (my !== seq.current) return;
+        list.push(...page.posts);
+        page.backlinks?.forEach((id) => backlinks.add(id));
+      }
       if (view === "tasks" && kept.current.size) {
         const ids = new Set(list.map((p) => p.id));
         for (const p of list) if (kept.current.has(p.id)) kept.current.set(p.id, p);
@@ -213,11 +238,10 @@ export function App() {
       setPosts(list.slice().reverse());
       setHasMore(page.hasMore);
       setRoot(page.root ?? "");
-      setLinkers(new Set(page.backlinks ?? []));
-      setLoaded(true);
+      setLinkers(backlinks);
       setShownView(view);
     },
-    [view, query, from, to],
+    [view, query, from, to, thread],
   );
 
   const loadOlder = async () => {
@@ -231,7 +255,6 @@ export function App() {
       const el = feed.current;
       restore.current = el ? el.scrollHeight - el.scrollTop : null;
       setPosts((p) => [...page.posts.slice().reverse(), ...p]);
-      if (page.backlinks?.length) setLinkers((l) => new Set([...l, ...page.backlinks!]));
       setHasMore(page.hasMore);
     } finally {
       loadingOlder.current = false;
@@ -245,7 +268,8 @@ export function App() {
       loadTags();
       if (c.what === "library") {
         // Settings opened another library: start over in Activities.
-        setView("all");
+        setView("activities");
+        setContext(null);
         setSearch("");
         setQuery("");
         setRange(ANY_TIME);
@@ -257,8 +281,8 @@ export function App() {
   const loadFeedRef = useRef(loadFeed);
   loadFeedRef.current = loadFeed;
 
-  // The heatmap follows the tag on screen; a thread shows everything's.
-  const heatView = thread ? "all" : view;
+  // A thread keeps the Activities heatmap.
+  const heatView = thread ? "activities" : view;
   const loadDays = useCallback(async () => {
     const d = await Posts.days(heatView);
     if (heatView === heatViewRef.current) setDays(d);
@@ -294,10 +318,13 @@ export function App() {
   useLayoutEffect(() => {
     const el = feed.current;
     if (!el) return;
-    const focus = focusOn.current != null ? el.querySelector(`[data-post="${focusOn.current}"]`) : null;
-    if (focus) {
+    const target = focusOn.current;
+    const focus = target ? el.querySelector(`[data-post="${target.id}"]`) : null;
+    if (target && focus) {
+      if (target.comment) draftRef.current?.focus({ preventScroll: true });
       focus.scrollIntoView({ block: "center" });
-      setFresh(focusOn.current);
+      atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+      setFresh(target.id);
       focusOn.current = null;
       toBottom.current = false;
     } else if (restore.current != null) {
@@ -307,7 +334,7 @@ export function App() {
       el.scrollTop = el.scrollHeight;
       toBottom.current = false;
     }
-  }, [posts, part, runs]);
+  }, [posts, part, runs, fresh]);
 
   useEffect(() => {
     const mq = matchMedia("(max-width: 760px)");
@@ -336,7 +363,7 @@ export function App() {
       } else if (/^[0-9]$/.test(e.key)) {
         e.preventDefault();
         const n = Number(e.key);
-        go(n === 0 ? "all" : (tagTree(tags)[n - 1]?.tag.id ?? view));
+        go(n === 0 ? "activities" : (tagTree(tags)[n - 1]?.tag.id ?? view));
       }
     };
     window.addEventListener("keydown", onKey);
@@ -366,17 +393,19 @@ export function App() {
   const go = (v: string) => {
     if (writing) closeWriting();
     setView(v);
+    focusOn.current = null;
+    if (thread) setContext(null);
     setEditing(null);
     if (narrow) setSide(false);
     requestAnimationFrame(() => draftRef.current?.focus());
   };
 
   // A thread: the post that started it and every reply under it.
-  const openThread = (id: string, at: Part = "replies") => {
+  const openThread = (id: string, at: Part = "replies", comment = false) => {
     if (view === `thread:${id}`) setPart(at);
     else openPart.current = at;
     if (!thread) setBack(view);
-    focusOn.current = id;
+    focusOn.current = { id, comment };
     setContext(null);
     setEditing(null);
     if (writing) closeWriting();
@@ -394,7 +423,8 @@ export function App() {
   }, []);
 
   const answer = (post: Post) => {
-    setContext({ post });
+    if (articles || view === "activities") return openThread(post.id, "replies", true);
+    setContext(thread && post.id === root ? null : { post });
     setEditing(null);
     requestAnimationFrame(() => draftRef.current?.focus());
   };
@@ -430,7 +460,7 @@ export function App() {
     }
     setEditor(null);
     const shown = byId.get(view);
-    if (view === t.id || (shown && isNestedUnder(shown.name, t.name))) setView("all");
+    if (view === t.id || (shown && isNestedUnder(shown.name, t.name))) setView("activities");
     showToast(`Deleted ${t.name}`);
   };
 
@@ -508,27 +538,34 @@ export function App() {
     }
   };
 
-
   // A thread splits into its conversation and the posts that link to it.
   // Those that link to it without replying in it are only backlinks.
-  const conversation = thread ? posts.filter((p) => !linkers.has(p.id)) : posts;
+  const conversation = !loaded ? [] : thread ? posts.filter((p) => !linkers.has(p.id)) : posts;
   // Backlinks sit under the post they link to, the first of the conversation
   // they name; a reply that links back is one too.
   const backlinkList: Post[] = [];
   // The post each backlink sits under, whose card it needs no more.
   const placedUnder = new Map<string, string>();
-  if (thread) {
-    const inConversation = new Set(conversation.map((p) => p.id));
-    const links = new Map(posts.map((p) => [p.id, postLinks(p.body).filter((id) => id !== p.id && inConversation.has(id))]));
+  if (thread && loaded) {
+    const incoming = new Map<string, Post[]>();
+    for (const p of posts) {
+      for (const id of postLinks(p.body)) {
+        if (id === p.id) continue;
+        const list = incoming.get(id) ?? [];
+        list.push(p);
+        incoming.set(id, list);
+      }
+    }
     for (const p of conversation) {
-      const ls = posts.filter((l) => !placedUnder.has(l.id) && links.get(l.id)!.includes(p.id));
-      if (!ls.length) continue;
-      backlinkList.push(p, ...ls);
-      ls.forEach((l) => placedUnder.set(l.id, p.id));
+      const links = incoming.get(p.id)?.filter((l) => !placedUnder.has(l.id));
+      if (!links?.length) continue;
+      backlinkList.push(p, ...links);
+      links.forEach((l) => placedUnder.set(l.id, p.id));
     }
   }
   const backlinkCount = placedUnder.size;
   const shownPart = part === "backlinks" && backlinkCount ? "backlinks" : "replies";
+  const inConversation = thread && shownPart === "replies";
   const visible = shownPart === "backlinks" ? backlinkList : conversation;
   const replyCount = thread ? conversation.filter((p) => p.replyTo).length : 0;
   const showPart = (next: Part) => {
@@ -537,25 +574,23 @@ export function App() {
     setPart(next);
   };
 
-  // Posts grouped by day, oldest first, newest just above the composer.
+  // Keep a thread together across days. Other feeds group posts by day.
   const groups: { key: string; label: string; items: Post[] }[] = [];
   for (const p of visible) {
-    const k = dayKey(p.createdAt);
+    const k = thread ? view : dayKey(p.createdAt);
     const g = groups[groups.length - 1];
     if (g && g.key === k) g.items.push(p);
     else groups.push({ key: k, label: dayLabel(p.createdAt), items: [p] });
   }
 
-  const fixedView = favorites || tasks || trash || articles || view === "untagged" || view === "posts" ? view : "all";
+  const fixedView = favorites || tasks || trash || articles || view === "untagged" || view === "posts" ? view : "activities";
   // An article's thread reads as the article, with its replies under it.
-  const rootPost = thread ? posts.find((p) => p.id === root) : undefined;
+  const rootPost = thread ? conversation.find((p) => p.id === root) : undefined;
   const reading = !!rootPost?.title;
   const title = thread ? (reading ? "Article" : "Thread") : viewTag?.name ?? VIEW_NAMES[fixedView as keyof typeof VIEW_NAMES];
-  const total = thread ? posts.length : viewTag?.count ?? counts[fixedView as keyof typeof VIEW_NAMES];
-  const before = new Map(visible.map((p, i) => [p.id, visible[i - 1]?.id]));
-  // In a thread, new posts carry on from its latest reply.
-  const last = thread ? conversation[conversation.length - 1] : undefined;
-  const composerContext = context ?? (thread && shownView === view && last ? { post: last } : null);
+  const total = viewTag?.count ?? counts[fixedView as keyof typeof VIEW_NAMES];
+  // The composer adds a comment to the original post unless Reply selects a parent.
+  const composerContext = context ?? (rootPost ? { post: rootPost } : null);
 
   // Ticking a task saves at once; the checkbox has already moved.
   const toggleTask = (p: Post, line: number, done: boolean) => {
@@ -689,7 +724,7 @@ export function App() {
     return (
       <div key={r.id} class={"agent-run" + (failed ? " failed" : "")} role="status">
         <div class="agent-run-head">
-          <AgentAvatar name={r.agent} size={18} />
+          <Avatar agent name={r.agent} avatar={agentByName.get(r.agent)?.avatar} size={20} />
           <span class="author-name">@{r.agent}</span>
           <span class="agent-run-status">
             {failed ? "couldn’t reply" : r.activity ? `is using ${r.activity}` : r.text ? "is writing" : "is thinking"}
@@ -714,7 +749,7 @@ export function App() {
         </div>
         {failed ? (
           <div class="agent-run-error">{r.error}</div>
-        ) : r.text ? (
+        ) : r.text && view !== "activities" ? (
           <div class="agent-run-text">
             <Markdown text={r.text} />
           </div>
@@ -787,7 +822,7 @@ export function App() {
             />
           </div>
           <div class="list">
-            <FixedRow name={VIEW_NAMES.all} path={ALL_ICON} color="#2b2b30" count={counts.all} current={view === "all"} onClick={() => go("all")} />
+            <FixedRow name={VIEW_NAMES.activities} path={ALL_ICON} color="#2b2b30" count={counts.activities} current={view === "activities"} onClick={() => go("activities")} />
             <FixedRow name={VIEW_NAMES.posts} path={POSTS_ICON} color="#5a5a60" count={counts.posts} current={view === "posts"} onClick={() => go("posts")} />
             <FixedRow name={VIEW_NAMES.articles} path={ARTICLE_ICON} color="#b5532f" count={counts.articles} current={articles} onClick={() => go("articles")} />
             <FixedRow name={VIEW_NAMES.favorites} path={FAVORITE_ICON} color="#93601b" count={counts.favorites} current={favorites} onClick={() => go("favorites")} />
@@ -868,8 +903,7 @@ export function App() {
           ) : null}
           {viewTag ? <Tile tag={viewTag} size={24} /> : null}
           <span class="title">{title}</span>
-          {/* An article reads as one piece, not a count of posts. */}
-          {reading ? null : <span class="sub">{sub}</span>}
+          {thread ? null : <span class="sub">{sub}</span>}
           {backlinkCount ? (
             <div class="units thread-parts" role="radiogroup" aria-label="Show">
               <button role="radio" aria-checked={shownPart === "replies"} onClick={() => showPart("replies")}>
@@ -907,11 +941,11 @@ export function App() {
           onScroll={(e) => {
             const el = e.currentTarget;
             atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-            if (el.scrollTop < 300 && hasMore) loadOlder();
+            if (el.scrollTop < 300 && loaded && hasMore) loadOlder();
           }}
         >
           <div class="feed-inner">
-            {hasMore ? (
+            {loaded && hasMore ? (
               <div class="more">
                 <button class="pill-btn" onClick={loadOlder}>
                   Show earlier posts
@@ -973,10 +1007,15 @@ export function App() {
               <section key={g.key}>
                 {/* A thread reads as one conversation: no day headings, the day goes with the time instead. */}
                 {thread ? null : <div class="day">{g.label}</div>}
-                {g.items.map((p) => {
+                <PostList posts={g.items} root={inConversation ? root : undefined} backlinks={shownPart === "backlinks"}>{(p, showRef) => {
+                  const comment = inConversation && p.id !== root;
+                  const name = p.author || profile.username || "You";
+                  const avatar = p.author ? agentByName.get(p.author)?.avatar : profile.avatar;
+                  const portrait = <Avatar name={name} avatar={avatar} agent={!!p.author} size={comment ? 36 : 20} />;
                   if (editing === p.id) {
                     return (
-                      <article key={p.id} class="post editing">
+                      <article key={p.id} class={comment ? "post comment editing" : "post editing"}>
+                        {comment && portrait}
                         <Composer
                           tags={tags}
                           agents={agents}
@@ -992,9 +1031,19 @@ export function App() {
                       </article>
                     );
                   }
-                  const replies = p.replies ? plural(p.replies, "reply", "replies") : "";
-                  // In a thread, a reply right under its post needs no card.
-                  const showRef = !!p.replyTo && !(thread && before.get(p.id) === p.replyTo);
+                  const replies = p.replyTo ? plural(p.replies, "reply", "replies") : plural(p.replies, "comment", "comments");
+                  const time = trash ? (
+                    <span class="time" title={new Date(p.createdAt).toLocaleString()}>{clock(p.createdAt)}</span>
+                  ) : (
+                    <button
+                      class="time"
+                      title={`${new Date(p.createdAt).toLocaleString()} · Open the thread`}
+                      onClick={() => openThread(p.id)}
+                    >
+                      {thread && dayKey(p.createdAt) !== dayKey(Date.now()) ? `${dayLabel(p.createdAt)} · ` : ""}
+                      {clock(p.createdAt)}
+                    </button>
+                  );
                   return (
                     <article
                       key={p.id}
@@ -1002,11 +1051,23 @@ export function App() {
                       class={
                         "post" +
                         (reading && p.id === root ? " reader" : "") +
+                        (comment ? " comment" : "") +
                         (p.author ? " by-agent" : "") +
                         (fresh === p.id ? " fresh" : "") +
                         (postMenu?.id === p.id ? " menu-open" : "")
                       }
                     >
+                      {comment ? (
+                        <>
+                          {portrait}
+                          <div class="comment-head">
+                            <strong>{name}</strong>
+                            <time class="time" dateTime={new Date(p.createdAt).toISOString()} title={new Date(p.createdAt).toLocaleString()}>
+                              {timeAgo(p.createdAt, now)}
+                            </time>
+                          </div>
+                        </>
+                      ) : null}
                       {showRef ? card(p.ref, "The post this replies to was deleted", "Replying to") : null}
                       {content(p)}
                       {/* Under the post it links to, a backlink needs no card of it; an article's card has none. */}
@@ -1021,33 +1082,23 @@ export function App() {
                           ),
                         )}
                       <div class="meta">
-                        {/* The time leads the row so it sits in the same place on every post. */}
-                        {trash ? (
-                          // A deleted post's thread doesn't show it.
-                          <span class="time" title={new Date(p.createdAt).toLocaleString()}>
-                            {clock(p.createdAt)}
-                          </span>
+                        {comment ? (
+                          <CommentActions post={p} onFavorite={() => toggleFavorite(p)} onReply={() => answer(p)} />
                         ) : (
-                          <button
-                            class="time"
-                            title={`${new Date(p.createdAt).toLocaleString()} · Open the thread`}
-                            onClick={() => openThread(p.id)}
-                          >
-                            {thread && dayKey(p.createdAt) !== dayKey(Date.now()) ? `${dayLabel(p.createdAt)} · ` : ""}
-                            {clock(p.createdAt)}
-                          </button>
+                          <>
+                            {p.author || profile.username || avatar ? <span class="by">{portrait}{name}</span> : null}
+                            {time}
+                            {p.replies ? (
+                              thread || trash ? (
+                                <span class="stats">{replies}</span>
+                              ) : (
+                                <button class="replies-link" onClick={() => openThread(p.id)}>{replies}</button>
+                              )
+                            ) : view === "activities" ? (
+                              <button class="act" onClick={() => answer(p)}>Comment</button>
+                            ) : null}
+                          </>
                         )}
-                        {/* An agent's reply says whose it is, beside its time. */}
-                        {p.author ? <span class="by">by @{p.author}</span> : null}
-                        {replies ? (
-                          thread || trash ? (
-                            <span class="stats">{replies}</span>
-                          ) : (
-                            <button class="replies-link" onClick={() => openThread(p.id)}>
-                              {replies}
-                            </button>
-                          )
-                        ) : null}
                         {p.backlinks ? (
                           trash ? (
                             <span class="stats">{plural(p.backlinks, "backlink", "backlinks")}</span>
@@ -1103,7 +1154,7 @@ export function App() {
                         <Menu label="Post actions" at={postMenu.anchor} onClose={closePostMenu}>
                           <button class="menu-item" role="menuitem" onClick={menuAct(() => answer(p))}>
                             <Glyph d={REPLY_ICON} />
-                            Reply
+                            {p.replyTo ? "Reply" : "Comment"}
                           </button>
                           <button class="menu-item" role="menuitem" onClick={menuAct(() => toggleFavorite(p))}>
                             <Glyph d={FAVORITE_ICON} />
@@ -1131,7 +1182,7 @@ export function App() {
                       ) : null}
                     </article>
                   );
-                })}
+                }}</PostList>
               </section>
             ))}
           </div>
@@ -1148,7 +1199,7 @@ export function App() {
         </div>
 
         {/* Hidden rather than gone in the trash and Articles, so a draft survives a look in them. */}
-        <div class="composer-slot" hidden={trash || articles || !!writing}>
+        <div class="composer-slot" hidden={trash || articles || !!writing || (thread && !composerContext)}>
           <Composer
             tags={tags}
             agents={agents}
@@ -1163,18 +1214,22 @@ export function App() {
               if (query) setSearch("");
               // A post the date filter would hide clears it.
               if (dated && !inRange(range, p.createdAt)) setRange(ANY_TIME);
-              // A reply from a thread stays in it, on its conversation.
-              if (thread && p.replyTo) return setPart("replies");
+              // A reply may land in an earlier branch, outside the viewport.
+              if (p.replyTo && (thread || view === "activities")) {
+                if (!thread || !conversation.some((parent) => parent.id === p.replyTo)) return openThread(p.id);
+                focusOn.current = { id: p.id };
+                return setPart("replies");
+              }
               if (thread) setView(back);
               else if (
-                view !== "all" &&
+                view !== "activities" &&
                 view !== "posts" &&
                 view !== "untagged" &&
                 !(tasks && openTasks(p.body) > 0) &&
                 !p.tags.some((id) => id === view || (viewTag && isNestedUnder(byId.get(id)?.name ?? "", viewTag.name)))
               )
-                setView("all");
-              else if (view === "untagged" && p.tags.length) setView("all");
+                setView("activities");
+              else if (view === "untagged" && p.tags.length) setView("activities");
             }}
           />
         </div>
