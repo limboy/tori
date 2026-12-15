@@ -205,16 +205,26 @@ func TestActivities(t *testing.T) {
 	if err != nil || counts.Activities != 2 || counts.All != 5 || counts.Posts != 1 {
 		t.Fatalf("counts = %+v, %v", counts, err)
 	}
-	days, err := posts.Days("activities")
-	if err != nil {
-		t.Fatal(err)
+	for view, want := range map[string]int{"activities": counts.Activities, "posts": counts.Posts} {
+		days, err := posts.Days(view)
+		if err != nil {
+			t.Fatal(err)
+		}
+		total := 0
+		for _, day := range days {
+			total += day.Count
+		}
+		if total != want {
+			t.Errorf("%s heatmap = %+v, want %d total", view, days, want)
+		}
 	}
-	total := 0
-	for _, day := range days {
-		total += day.Count
+	page, err := posts.List(Query{View: "posts", Limit: 1})
+	if err != nil || len(page.Posts) != 1 || page.Posts[0].ID != root.ID || page.Posts[0].Replies != 1 || page.HasMore {
+		t.Fatalf("posts page = %+v, %v", page, err)
 	}
-	if total != counts.Activities {
-		t.Fatalf("heatmap = %+v", days)
+	page, err = posts.List(Query{View: "posts", Search: "comment"})
+	if err != nil || len(page.Posts) != 0 {
+		t.Fatalf("comments in Posts search = %+v, %v", page, err)
 	}
 	q := Query{View: "activities", Limit: 1}
 	for _, want := range []Post{article, root} {
@@ -225,7 +235,7 @@ func TestActivities(t *testing.T) {
 		q.BeforeTime, q.BeforeID = want.CreatedAt, want.ID
 	}
 	// Searching Activities finds comments and replies as well as top-level posts.
-	page, err := posts.List(Query{View: "activities", Search: "comment"})
+	page, err = posts.List(Query{View: "activities", Search: "comment"})
 	if err != nil || len(page.Posts) != 2 {
 		t.Fatalf("comments in Activities search = %+v, %v", page, err)
 	}

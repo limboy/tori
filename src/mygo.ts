@@ -264,8 +264,8 @@ export interface Profile {
 /** Query selects a page of the feed. */
 export interface Query {
   /**
-   * View is "all", "activities" (no replies), "posts" (no articles), "articles", "favorites", "tasks",
-   * "trash", or "thread:<post ID>" for that post's conversation.
+   * View is "all", "activities" (no replies), "posts" (top-level posts only),
+   * "articles", "favorites", "tasks", "trash", or "thread:<post ID>" for that post's conversation.
    */
   view: string;
   search: string;

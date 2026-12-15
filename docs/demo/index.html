@@ -109,7 +109,7 @@
   const inView = (view) => {
     if (view === "trash") return trashed();
     if (view === "activities") return live().filter((p) => !p.replyTo);
-    if (view === "posts") return live().filter((p) => !p.title);
+    if (view === "posts") return live().filter((p) => !p.title && !p.replyTo);
     if (view === "articles") return live().filter((p) => p.title);
     if (view === "favorites") return live().filter((p) => p.favorite);
     if (view === "tasks") return live().filter(openTasks);
@@ -118,7 +118,7 @@
   const api = {
     "Posts.Counts": () => ({
       all: live().length, activities: inView("activities").length,
-      posts: inView("posts").filter((p) => !p.replyTo).length, articles: inView("articles").length,
+      posts: inView("posts").length, articles: inView("articles").length,
       tasks: live().reduce((sum, p) => sum + openTasks(p), 0),
       favorites: inView("favorites").length, trash: trashed().length,
     }),

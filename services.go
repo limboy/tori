@@ -86,8 +86,8 @@ type NewPost struct {
 
 // Query selects a page of the feed.
 type Query struct {
-	// View is "all", "activities" (no replies), "posts" (no articles), "articles", "favorites", "tasks",
-	// "trash", or "thread:<post ID>" for that post's conversation.
+	// View is "all", "activities" (no replies), "posts" (top-level posts only),
+	// "articles", "favorites", "tasks", "trash", or "thread:<post ID>" for that post's conversation.
 	View   string `json:"view"`
 	Search string `json:"search"`
 	// From and To, in milliseconds since the Unix epoch, keep posts written
@@ -228,7 +228,7 @@ func (s *Store) viewWhere(view string) ([]string, []any, error) {
 	case "activities":
 		where = append(where, "p.reply_to IS NULL")
 	case "posts":
-		where = append(where, "p.title = ''")
+		where = append(where, "p.title = ''", "p.reply_to IS NULL")
 	case "articles":
 		where = append(where, "p.title != ''")
 	case "favorites":
