@@ -41,6 +41,9 @@ struct ThreadView: View {
                 .padding(.bottom)
                 .frame(maxWidth: .infinity)
             }
+            .contentShape(Rectangle())
+            .simultaneousGesture(TapGesture().onEnded { replying = false })
+            .scrollDismissesKeyboard(.interactively)
             .onChange(of: posts.map(\.id)) { old, new in
                 if !scrolled, new.contains(id) {
                     scrolled = true
