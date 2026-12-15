@@ -132,7 +132,8 @@ func (c *CloudSync) begin(enable bool) error {
 		c.last = 0
 	}
 	c.db = c.s.db
-	r := &cloudRun{s: c.s, db: c.db, client: c.client}
+	cfg := c.cfg.get()
+	r := &cloudRun{s: c.s, db: c.db, client: c.client, profile: cfg.Profile, agents: cfg.Agents}
 	c.failure = ""
 	var persist func() error
 	if enable {

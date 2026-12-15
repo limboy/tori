@@ -1,8 +1,9 @@
 import SwiftUI
 import ToriKit
 
-/// A post's conversation: the post that started it and every reply under
-/// it, oldest first, with a bar to reply to the post opened.
+/// A post's conversation, as the Mac shows it: the post that started it,
+/// then each comment with the replies under it in one flat group, oldest
+/// first, and a bar to reply to the post opened.
 struct ThreadView: View {
     let id: String
     @Environment(AppModel.self) private var model
@@ -18,19 +19,26 @@ struct ThreadView: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-            List {
-                ForEach(posts) { post in
-                    PostRow(post: post, style: post.id == root?.id ? .focus : .thread,
-                            replyContext: post.isReply && post.replyTo != root?.id)
-                        .listRowBackground(post.id == id && post.id != root?.id ? Color.accentColor.opacity(0.08) : nil)
-                        .listRowSeparator(post.id == root?.id ? .hidden : .automatic, edges: .top)
-                        .contextMenu {
-                            if !post.deleted { PostActions(post: post) }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if let root {
+                        RootPost(post: root, highlighted: false)
+                            .id(root.id)
+                    }
+                    ForEach(CommentGroup.make(posts)) { group in
+                        Divider()
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array(group.posts.enumerated()), id: \.element.id) { index, post in
+                                CommentRow(post: post, showsReference: index == 0 && group.showsReference,
+                                           joined: index < group.posts.count - 1, highlighted: post.id == id)
+                                    .id(post.id)
+                            }
                         }
-                        .id(post.id)
+                    }
                 }
+                .padding(.horizontal)
+                .padding(.bottom)
             }
-            .listStyle(.plain)
             .onChange(of: posts.map(\.id)) { old, new in
                 if !scrolled, new.contains(id) {
                     scrolled = true
@@ -118,6 +126,173 @@ struct ThreadView: View {
             try model.store.create(body: text, replyTo: focus.id)
             reply = ""
         }
+    }
+}
+
+/// A comment and the replies under it, which share its avatar column. A
+/// port of the Mac's commentGroups: each reply joins the group of the
+/// top-level comment it leads back to.
+struct CommentGroup: Identifiable {
+    var posts: [Post]
+    /// Whether the comment answers a post that isn't in the thread.
+    var showsReference: Bool
+    var id: String { posts[0].id }
+
+    static func make(_ thread: [Post]) -> [CommentGroup] {
+        guard let root = thread.first?.id else { return [] }
+        let byID = Dictionary(thread.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var owner: [String: String] = [:]
+        var groups: [CommentGroup] = []
+        var index: [String: Int] = [:]
+        for post in thread.dropFirst() {
+            // A parent can be missing, or dated after the reply: walk up to
+            // the comment under the root, remembering the path.
+            var head = post
+            var path: [String] = []
+            while head.replyTo != root, owner[head.id] == nil, !path.contains(head.id) {
+                path.append(head.id)
+                guard let parent = byID[head.replyTo] else { break }
+                head = parent
+            }
+            let comment = owner[head.id] ?? head.id
+            for id in path { owner[id] = comment }
+            if let i = index[comment] {
+                if post.id != comment { groups[i].posts.append(post) }
+            } else {
+                index[comment] = groups.count
+                let first = byID[comment] ?? post
+                groups.append(CommentGroup(posts: post.id == comment ? [post] : [first, post],
+                                           showsReference: byID[first.replyTo] == nil))
+            }
+        }
+        return groups
+    }
+}
+
+/// The post that starts a thread: who wrote it and when, the post, and its
+/// favorite and reply buttons. An article reads without the byline.
+private struct RootPost: View {
+    let post: Post
+    let highlighted: Bool
+    @Environment(AppModel.self) private var model
+    @Environment(Navigator.self) private var navigator
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !post.isArticle {
+                HStack(spacing: 12) {
+                    Avatar(identity: Identity(post, profile: model.profile), size: 32)
+                    Text(Identity(post, profile: model.profile).name)
+                        .font(.headline)
+                    Text(post.timeLabel)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                }
+            }
+            if post.isReply {
+                ReferenceCard(post: post.ref, replying: true)
+            }
+            PostContent(post: post, reading: true)
+            if !post.deleted {
+                PostButtons(post: post)
+            }
+        }
+        .padding(.vertical, 12)
+        .contentShape(Rectangle())
+        .contextMenu {
+            if !post.deleted { PostActions(post: post) }
+        }
+    }
+}
+
+/// A comment or reply: its avatar in the column on the left, joined by a
+/// line to the next one in its group, then who, how long ago, and the post.
+private struct CommentRow: View {
+    let post: Post
+    let showsReference: Bool
+    /// Whether another reply follows in the same group.
+    let joined: Bool
+    let highlighted: Bool
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let identity = Identity(post, profile: model.profile)
+        HStack(alignment: .top, spacing: 12) {
+            VStack(spacing: 6) {
+                Avatar(identity: identity, size: 28)
+                if joined {
+                    Capsule()
+                        .fill(.separator)
+                        .frame(width: 2)
+                        .frame(maxHeight: .infinity)
+                }
+            }
+            .padding(.top, 10)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(identity.name)
+                        .font(.subheadline.weight(.semibold))
+                    Text(post.date, format: .relative(presentation: .named, unitsStyle: .abbreviated))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                }
+                .frame(minHeight: 28)
+                if showsReference {
+                    ReferenceCard(post: post.ref, replying: true)
+                }
+                PostContent(post: post)
+                if !post.deleted {
+                    PostButtons(post: post)
+                }
+            }
+            .padding(.vertical, 10)
+        }
+        .background {
+            if highlighted {
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(Color.accentColor.opacity(0.08))
+                    .padding(.horizontal, -8)
+            }
+        }
+        .contentShape(Rectangle())
+        .contextMenu {
+            if !post.deleted { PostActions(post: post) }
+        }
+    }
+}
+
+/// Favorite and reply, under a post in a thread, as on the Mac.
+private struct PostButtons: View {
+    let post: Post
+    @Environment(AppModel.self) private var model
+    @Environment(Navigator.self) private var navigator
+
+    var body: some View {
+        HStack(spacing: 20) {
+            Button {
+                model.perform { try model.store.setFavorite(post.id, !post.favorite) }
+            } label: {
+                Image(systemName: post.favorite ? "star.fill" : "star")
+                    .foregroundStyle(post.favorite ? AnyShapeStyle(.yellow) : AnyShapeStyle(.secondary))
+            }
+            .accessibilityLabel(post.favorite ? "Remove from Favorites" : "Add to Favorites")
+            Button {
+                navigator.compose(.reply(post))
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "bubble.left")
+                    if post.replies > 0 {
+                        Text(post.replies, format: .number)
+                    }
+                }
+                .foregroundStyle(.secondary)
+            }
+            .accessibilityLabel(post.replies > 0 ? "Reply, \(post.replies) replies" : "Reply")
+        }
+        .font(.subheadline)
+        .buttonStyle(.plain)
     }
 }
 

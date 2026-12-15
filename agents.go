@@ -280,6 +280,7 @@ func (a *Agents) Save(previous string, in AgentConfig) ([]Agent, error) {
 	}
 	list := a.List()
 	AgentsChanged.Broadcast(list)
+	onLocalChange()
 	return list, nil
 }
 
@@ -293,6 +294,7 @@ func (a *Agents) Delete(name string) ([]Agent, error) {
 	}
 	list := a.List()
 	AgentsChanged.Broadcast(list)
+	onLocalChange()
 	return list, nil
 }
 

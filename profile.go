@@ -59,5 +59,6 @@ func (st *Settings) SetProfile(p Profile) (Profile, error) {
 		return Profile{}, err
 	}
 	ProfileChanged.Broadcast(p)
+	onLocalChange()
 	return p, nil
 }

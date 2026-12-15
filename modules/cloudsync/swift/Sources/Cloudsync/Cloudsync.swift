@@ -44,6 +44,11 @@ final class Bridge: Cloud {
         return Page(records: records, token: page.token, more: page.more, expired: false)
     }
 
+    func saveProfile(account: String, record: Record) async throws {
+        try await client.saveProfile(account: account, payload: record.payload,
+                                     assets: record.assets.map { URL(fileURLWithPath: $0) })
+    }
+
     func save(account: String, record: Record) async throws -> Data {
         try await client.save(account: account, name: record.name, payload: record.payload,
                               assets: record.assets.map { URL(fileURLWithPath: $0) }, system: record.system)

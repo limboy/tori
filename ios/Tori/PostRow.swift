@@ -1,32 +1,76 @@
 import SwiftUI
 import ToriKit
 
-/// A post in a list: what it replies to, its text, attachments and links,
-/// and when it was written.
+/// A post in the feed or the Trash, as the Mac's timeline shows it: who
+/// wrote it and when, what it replies to, then the post itself.
 struct PostRow: View {
-    enum Style { case feed, trash, thread, focus }
+    enum Style { case feed, trash }
 
     let post: Post
     var style: Style = .feed
-    /// Whether to quote the post it replies to; in a thread, only when that
-    /// isn't the post that started it.
-    var replyContext: Bool?
-    @Environment(Navigator.self) private var navigator
-
-    private var opens: Bool { style == .feed }
-    private var showsReplyContext: Bool { replyContext ?? (style == .feed || style == .trash) }
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if !post.author.isEmpty {
-                Label(post.author, systemImage: "sparkles")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.tint)
+            header
+            if post.isReply {
+                ReferenceCard(post: post.ref, replying: true)
             }
-            if showsReplyContext && post.isReply {
-                ReplyContext(post: post)
+            PostContent(post: post, interactive: style != .trash, reading: false)
+        }
+        .padding(.vertical, 6)
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+        .contentShape(Rectangle())
+        .background {
+            if style == .feed {
+                // Opens the thread, but leaves the row's own buttons theirs.
+                NavigationLink(value: Route.thread(post.id)) { EmptyView() }
+                    .opacity(0)
             }
-            if post.deleted && style != .trash {
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 6) {
+            Avatar(identity: Identity(post, profile: model.profile), size: 20)
+            Text(Identity.headline(post, profile: model.profile))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.primary)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            if post.favorite {
+                Image(systemName: "star.fill")
+                    .foregroundStyle(.yellow)
+                    .accessibilityLabel("Favorite")
+            }
+            if post.replies > 0 {
+                HStack(spacing: 3) {
+                    Image(systemName: "bubble.left")
+                    Text(post.replies, format: .number)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(post.replies) replies")
+            }
+            Text(post.timeLabel)
+                .monospacedDigit()
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+    }
+}
+
+/// A post's own content: its text and attachments, or an article, and the
+/// posts it links to.
+struct PostContent: View {
+    let post: Post
+    var interactive = true
+    /// An article opened to read, rather than listed.
+    var reading = false
+    var font: Font = .body
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if post.deleted && interactive {
                 Text("This post was deleted.")
                     .italic()
                     .foregroundStyle(.secondary)
@@ -34,7 +78,7 @@ struct PostRow: View {
                 article
             } else {
                 if !post.body.isEmpty {
-                    BodyText(post: post, interactive: style != .trash, font: style == .focus ? .title3 : .body)
+                    BodyText(post: post, interactive: interactive, font: font)
                 }
                 AttachmentsView(post: post, hidden: [])
             }
@@ -43,28 +87,19 @@ struct PostRow: View {
                     LinkCard(post: link)
                 }
             }
-            footer
-        }
-        .padding(.vertical, 6)
-        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
-        .contentShape(Rectangle())
-        .background {
-            if opens {
-                // Opens the thread, but leaves the row's own buttons theirs.
-                NavigationLink(value: Route.thread(post.id)) { EmptyView() }
-                    .opacity(0)
-            }
         }
     }
 
     @ViewBuilder
     private var article: some View {
-        if style == .focus || style == .thread {
-            Text(post.title)
-                .font(.largeTitle.bold())
-                .fontDesign(.serif)
-            BodyText(post: post, interactive: true, font: .body, article: true)
-            AttachmentsView(post: post, hidden: Set(Article.placed(post.body)))
+        if reading {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(post.title)
+                    .font(.largeTitle.bold())
+                    .fontDesign(.serif)
+                BodyText(post: post, interactive: true, font: .body, article: true)
+                AttachmentsView(post: post, hidden: Set(Article.placed(post.body)))
+            }
         } else {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -85,54 +120,63 @@ struct PostRow: View {
             }
         }
     }
-
-    private var footer: some View {
-        HStack(spacing: 14) {
-            Text(post.timeLabel)
-            if post.replies > 0 {
-                HStack(spacing: 3) {
-                    Image(systemName: "bubble.left")
-                    Text(post.replies, format: .number)
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(post.replies) replies")
-            }
-            if post.isArticle && style == .feed {
-                Label("Article", systemImage: "doc.richtext")
-                    .labelStyle(.iconOnly)
-            }
-            Spacer()
-            if post.favorite {
-                Image(systemName: "star.fill")
-                    .foregroundStyle(.yellow)
-                    .accessibilityLabel("Favorite")
-            }
-        }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .labelStyle(.titleAndIcon)
-    }
 }
 
-/// The post a reply answers, as a quote above it.
-struct ReplyContext: View {
-    let post: Post
+/// The post a reply answers, as the Mac's reference card: "Replying to",
+/// who and when, and the start of it. Tapping it opens that post.
+struct ReferenceCard: View {
+    let post: Post?
+    var replying = true
     @Environment(Navigator.self) private var navigator
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "arrowshape.turn.up.left.fill")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-            if let ref = post.ref {
-                Text(ref.snippet)
-                    .lineLimit(1)
-            } else {
-                Text("Replying to a deleted post").italic()
+        if let post {
+            Button {
+                navigator.open(post.id)
+            } label: {
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(meta(post))
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                        Text(post.snippet)
+                            .font(.subheadline.weight(post.isArticle ? .semibold : .regular))
+                            .foregroundStyle(post.isArticle ? .primary : .secondary)
+                            .lineLimit(3)
+                            .multilineTextAlignment(.leading)
+                    }
+                    Spacer(minLength: 0)
+                    if let image = post.attachments.first(where: { $0.kind == .image }), let url = image.url {
+                        Thumbnail(url: url, video: false)
+                            .frame(width: 44, height: 44)
+                            .clipShape(.rect(cornerRadius: 6))
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator))
             }
+            .buttonStyle(.plain)
+        } else {
+            Text(replying ? "The post this replies to was deleted" : "The linked post is gone")
+                .font(.subheadline)
+                .italic()
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator))
         }
-        .font(.subheadline)
-        .foregroundStyle(.secondary)
+    }
+
+    private func meta(_ post: Post) -> String {
+        var parts: [String] = []
+        if replying { parts.append(String(localized: "Replying to")) }
+        if !post.author.isEmpty { parts.append("@" + post.author) }
+        if post.isArticle { parts.append(String(localized: "Article")) }
+        parts.append(post.timeLabel)
+        return parts.joined(separator: " · ")
     }
 }
 

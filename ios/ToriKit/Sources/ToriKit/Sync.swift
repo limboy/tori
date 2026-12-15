@@ -21,6 +21,14 @@ public protocol CloudTransport: AnyObject {
     func account() async throws -> String
     func fetch(account: String, token: Data, directory: URL) async throws -> CloudPage
     func save(account: String, record: CloudRecord) async throws -> Data
+    /// The Mac's profile record, when it changed since `token`.
+    func fetchProfile(account: String, token: Data, directory: URL) async throws -> CloudPage
+}
+
+extension CloudTransport {
+    public func fetchProfile(account: String, token: Data, directory: URL) async throws -> CloudPage {
+        CloudPage(token: token)
+    }
 }
 
 /// The Tori zone in the user's private iCloud database, through the same
@@ -44,6 +52,14 @@ public final class ICloudTransport: CloudTransport {
 
     public func save(account: String, record: CloudRecord) async throws -> Data {
         try await client.save(account: account, name: record.name, payload: record.payload, assets: record.assets, system: record.system)
+    }
+
+    public func fetchProfile(account: String, token: Data, directory: URL) async throws -> CloudPage {
+        guard let page = try await client.fetchProfile(account: account, token: token, directory: directory) else {
+            return CloudPage(expired: true)
+        }
+        return CloudPage(records: page.entries.map { CloudRecord(name: $0.name, payload: $0.payload, assets: $0.assets, system: $0.system) },
+                         token: page.token, more: page.more)
     }
 }
 
@@ -88,6 +104,34 @@ public final class SyncRun {
         // Walk the dirty posts once, so continuous edits can't keep a run alive.
         var after = ""
         while let id = try await push(after: after) { after = id }
+        // The profile only decorates posts: a failure waits for the next run.
+        try? await pullProfile()
+    }
+
+    /// Keeps the Mac's profile when it changed since the last fetch.
+    func pullProfile() async throws {
+        var token = try store.locked { try store.readMeta("profileToken", as: Data.self) } ?? Data()
+        while true {
+            let dir = try temporaryDirectory("tori-profile")
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let page = try await cloud.fetchProfile(account: account, token: token, directory: dir)
+            if page.expired {
+                if token.isEmpty { return }
+                token = Data()
+                continue
+            }
+            var profile: Profile?
+            for record in page.records where record.name == "profile" {
+                profile = try JSONDecoder().decode(CloudProfile.self, from: record.payload).profile(images: record.assets)
+            }
+            try store.write {
+                if let profile { try store.writeMeta("profile", profile) }
+                try store.writeMeta("profileToken", page.token)
+            }
+            if profile != nil { changed = true }
+            token = page.token
+            if !page.more { return }
+        }
     }
 
     private func temporaryDirectory(_ name: String) throws -> URL {

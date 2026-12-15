@@ -9,6 +9,9 @@ type Cloud interface {
 	Account(ctx context.Context) (string, error)
 	Fetch(ctx context.Context, account string, token []byte, directory string) (Page, error)
 	Save(ctx context.Context, account string, record Record) ([]byte, error)
+	// SaveProfile replaces the profile record other devices show: Payload
+	// and Assets; Name and System are unused.
+	SaveProfile(ctx context.Context, account string, record Record) error
 }
 
 type Record struct {

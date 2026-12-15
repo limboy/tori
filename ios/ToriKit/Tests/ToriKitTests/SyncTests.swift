@@ -10,8 +10,23 @@ final class FakeCloud: CloudTransport {
     var accountName = "user-1"
     var pageSize = 2
     var saves = 0
+    /// The Mac's profile record and how many times it was saved.
+    var profile: (payload: Data, assets: [Data])?
+    var profileRevision = 0
 
     func account() async throws -> String { accountName }
+
+    func fetchProfile(account: String, token: Data, directory: URL) async throws -> CloudPage {
+        let seen = token.isEmpty ? 0 : Int(String(decoding: token, as: UTF8.self))!
+        let next = Data(String(profileRevision).utf8)
+        guard let profile, seen < profileRevision else { return CloudPage(token: next) }
+        let urls = try profile.assets.map { data -> URL in
+            let url = directory.appendingPathComponent(UUID().uuidString)
+            try data.write(to: url)
+            return url
+        }
+        return CloudPage(records: [CloudRecord(name: "profile", payload: profile.payload, assets: urls, system: Data())], token: next)
+    }
 
     func fetch(account: String, token: Data, directory: URL) async throws -> CloudPage {
         let start = token.isEmpty ? 0 : Int(String(decoding: token, as: UTF8.self))!
@@ -169,4 +184,26 @@ final class SyncTests: XCTestCase {
         try record.payload.write(to: out.appendingPathComponent("payload.json"))
         try record.assets.map(\.lastPathComponent).joined(separator: "\n").write(to: out.appendingPathComponent("assets.txt"), atomically: true, encoding: .utf8)
     }
+
+    func testProfileFromMac() async throws {
+        let store = try temporaryStore()
+        let cloud = FakeCloud()
+        let payload = #"{"version":1,"username":"Li","avatar":0,"agents":[{"name":"astra","avatar":1},{"name":"plain","avatar":-1}]}"#
+        cloud.profile = (Data(payload.utf8), [Data("me".utf8), Data("bot".utf8)])
+        cloud.profileRevision = 1
+        let run = SyncRun(store: store, cloud: cloud)
+        try await run.sync(enable: {})
+        let profile = store.profile()
+        XCTAssertEqual(profile.username, "Li")
+        XCTAssertEqual(profile.avatar, Data("me".utf8))
+        XCTAssertEqual(profile.agentAvatars, ["astra": Data("bot".utf8)])
+        XCTAssertTrue(run.changed)
+
+        // Unchanged: nothing new to apply.
+        let again = SyncRun(store: store, cloud: cloud)
+        try await again.sync()
+        XCTAssertFalse(again.changed)
+        XCTAssertEqual(store.profile().username, "Li")
+    }
+
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log"
 	"os"
 
 	"tori/modules/cloudsync"
@@ -18,6 +19,10 @@ type cloudRun struct {
 	client  cloudsync.Cloud
 	account string
 	changed bool
+	// What other devices show for this Mac's posts, as it was when the run
+	// started.
+	profile Profile
+	agents  []AgentConfig
 }
 
 func (r *cloudRun) transaction(ctx context.Context, fn func(*sql.Tx) error) error {
@@ -90,11 +95,20 @@ func (r *cloudRun) sync(ctx context.Context, enable func() error) error {
 	after := ""
 	for {
 		id, err := r.push(ctx, after)
-		if err != nil || id == "" {
+		if err != nil {
 			return err
+		}
+		if id == "" {
+			break
 		}
 		after = id
 	}
+	// The profile only decorates posts: a failure waits for the next run
+	// without holding up the posts.
+	if err := r.pushProfile(ctx); err != nil && ctx.Err() == nil {
+		log.Printf("cloud profile: %v", err)
+	}
+	return nil
 }
 
 func (r *cloudRun) pull(ctx context.Context, token []byte) ([]byte, bool, error) {

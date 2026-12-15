@@ -7,6 +7,11 @@ public final class ToriCloud {
     private let container: CKContainer
     private let scope: String
     private let zone = CKRecordZone(zoneName: "Tori")
+    /// The Mac's profile and agents, for the other devices to show. A zone
+    /// of its own, which clients that sync only posts never read; it reuses
+    /// the post record type, so the schema needs nothing new.
+    private let profileZone = CKRecordZone(zoneName: "ToriProfile")
+    private let profileName = "profile"
     private let type = "ToriPost"
 
     public init(identifier: String, environment: String) {
@@ -44,6 +49,28 @@ public final class ToriCloud {
 
     /// An expired token returns nil. Start again with an empty token.
     public func fetch(account: String, token: Data, directory: URL) async throws -> Page? {
+        try await changes(in: zone, account: account, token: token, directory: directory)
+    }
+
+    /// The profile record when it changed since `token`; an expired token
+    /// returns nil, as for posts.
+    public func fetchProfile(account: String, token: Data, directory: URL) async throws -> Page? {
+        try await changes(in: profileZone, account: account, token: token, directory: directory)
+    }
+
+    /// Replaces the profile record: the Mac is its only writer, so the last
+    /// save wins and needs no record metadata.
+    public func saveProfile(account: String, payload: Data, assets: [URL]) async throws {
+        let db = try await database(account)
+        _ = try await db.save(profileZone)
+        let record = CKRecord(recordType: type, recordID: CKRecord.ID(recordName: profileName, zoneID: profileZone.zoneID))
+        record["payload"] = payload
+        record["files"] = assets.isEmpty ? nil : assets.map { CKAsset(fileURL: $0) }
+        let result = try await db.modifyRecords(saving: [record], deleting: [], savePolicy: .allKeys)
+        _ = try result.saveResults[record.recordID]?.get()
+    }
+
+    private func changes(in zone: CKRecordZone, account: String, token: Data, directory: URL) async throws -> Page? {
         let db = try await database(account)
         var cursor: CKServerChangeToken?
         if token.isEmpty {

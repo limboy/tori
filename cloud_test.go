@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -23,6 +25,13 @@ type testCloud struct {
 	latest  map[string]int
 	onSave  func()
 	expire  bool
+	// profiles holds every profile saved, with its images read back.
+	profiles []testProfile
+}
+
+type testProfile struct {
+	payload []byte
+	images  [][]byte
 }
 
 func newTestCloud(t *testing.T) *testCloud {
@@ -76,6 +85,22 @@ func (f *testCloud) Save(ctx context.Context, account string, r cloudsync.Record
 	f.log = append(f.log, r)
 	f.latest[r.Name] = i
 	return r.System, nil
+}
+
+func (f *testCloud) SaveProfile(ctx context.Context, account string, r cloudsync.Record) error {
+	if account != f.account {
+		return errors.New("account mismatch")
+	}
+	p := testProfile{payload: r.Payload}
+	for _, a := range r.Assets {
+		data, err := os.ReadFile(a)
+		if err != nil {
+			return err
+		}
+		p.images = append(p.images, data)
+	}
+	f.profiles = append(f.profiles, p)
+	return nil
 }
 
 func runSync(t *testing.T, s *Store, f *testCloud) {
@@ -352,5 +377,42 @@ func TestCloudRacingSave(t *testing.T) {
 	runSync(t, b.s, server)
 	if counts, err := b.Counts(); err != nil || counts.All != 2 {
 		t.Fatalf("lost conflict after retry: %+v %v", counts, err)
+	}
+}
+
+func TestCloudProfile(t *testing.T) {
+	a, _ := openTest(t)
+	server := newTestCloud(t)
+	png := "data:image/png;base64," + base64.StdEncoding.EncodeToString([]byte("me"))
+	agentPNG := "data:image/png;base64," + base64.StdEncoding.EncodeToString([]byte("bot"))
+	run := func(p Profile, agents []AgentConfig) {
+		t.Helper()
+		r := cloudRun{s: a.s, db: a.s.db, client: server, profile: p, agents: agents}
+		if err := r.sync(t.Context(), func() error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	agents := []AgentConfig{{Name: "astra", Avatar: agentPNG}, {Name: "plain"}}
+	run(Profile{Username: "Li", Avatar: png}, agents)
+	if len(server.profiles) != 1 {
+		t.Fatalf("uploads: %d", len(server.profiles))
+	}
+	var got cloudProfile
+	if err := json.Unmarshal(server.profiles[0].payload, &got); err != nil {
+		t.Fatal(err)
+	}
+	images := server.profiles[0].images
+	if got.Username != "Li" || got.Avatar != 0 || string(images[0]) != "me" || len(got.Agents) != 2 ||
+		got.Agents[0].Name != "astra" || string(images[got.Agents[0].Avatar]) != "bot" || got.Agents[1].Avatar != -1 {
+		t.Fatalf("%+v %q", got, images)
+	}
+	// Unchanged: no upload. Changed: one more.
+	run(Profile{Username: "Li", Avatar: png}, agents)
+	if len(server.profiles) != 1 {
+		t.Fatal("uploaded an unchanged profile")
+	}
+	run(Profile{Username: "Li Z"}, agents)
+	if len(server.profiles) != 2 {
+		t.Fatal("didn't upload a changed profile")
 	}
 }

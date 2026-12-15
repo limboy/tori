@@ -106,6 +106,16 @@ same private zone:
   CloudKit notification from a zone subscription, also while it is in the
   background), when it opens or comes back, once a minute while open, a
   moment after each change, and on pull to refresh.
+- Posts look as they do on the Mac: your name and avatar from the Mac’s
+  profile, agents’ avatars, and comments grouped under the comment they
+  answer. The Mac uploads its profile (name, avatar and each agent’s avatar)
+  after a sync whenever it changed, as one record named `profile` in a zone
+  of its own, `ToriProfile`. It is a `ToriPost` record too, so the schema
+  needs nothing new; its payload is
+  `{"version":1,"username":…,"avatar":0,"agents":[{"name":…,"avatar":1}]}`,
+  where an avatar is an index into the record’s `files`, or -1 for none.
+  Clients that sync only posts never read that zone. Without the record, the
+  phone shows “You” and lettered avatars in the Mac’s colors.
 
 To run it, open `ios/Tori.xcodeproj` in Xcode (regenerate it with `xcodegen`
 in `ios/` after changing `project.yml`). Under **Signing & Capabilities**,

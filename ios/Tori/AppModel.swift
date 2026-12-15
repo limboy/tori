@@ -7,6 +7,8 @@ import ToriKit
 final class AppModel {
     let store: Store
     private(set) var counts = Counts()
+    /// The Mac's name and avatars, for showing who wrote what.
+    private(set) var profile = Profile()
     /// Bumped on every change, so open lists reload.
     private(set) var revision = 0
     var failure: String?
@@ -33,6 +35,8 @@ final class AppModel {
 
     func reload() {
         counts = (try? store.counts()) ?? counts
+        let fetched = store.profile()
+        if fetched != profile { profile = fetched }
         revision += 1
     }
 
