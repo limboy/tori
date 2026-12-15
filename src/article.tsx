@@ -312,9 +312,9 @@ export function ArticleEditor(props: {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       post ? done() : publish();
-    } else if (e.key === "Escape") {
+    } else if (e.key === "Escape" && post) {
       e.preventDefault();
-      post ? done() : props.onClose();
+      done();
     }
   };
 
@@ -353,10 +353,10 @@ export function ArticleEditor(props: {
             <path d="M7 3v12" stroke="currentColor" stroke-width="1.5" />
           </svg>
         </button>
-        <button class="ghost" title={post ? "Close (Esc)" : "Discard (Esc)"} onClick={post ? done : props.onClose}>
+        <button class="ghost" title={post ? "Close (Esc)" : "Discard"} onClick={post ? done : props.onClose}>
           {post ? "Close" : "Discard"}
         </button>
-        <span class="sub">{adding ? `Adding ${adding === 1 ? "a file" : `${adding} files`}…` : post ? `Article · ${status}` : "New article"}</span>
+        {adding || post ? <span class="sub">{adding ? `Adding ${adding === 1 ? "a file" : `${adding} files`}…` : `Article · ${status}`}</span> : null}
         <span class="writer-actions">
           {error ? <span class="err">{error}</span> : null}
           {post ? (
@@ -484,7 +484,7 @@ export function ArticleEditor(props: {
         <span class={over ? "err" : undefined}>
           {words(body)} {words(body) === 1 ? "word" : "words"} · {readTime(body)}
         </span>
-        <span>{post ? "Changes save as you type" : "Publish (⌘↩) to post it · Discard (Esc) throws it away"}</span>
+        {post ? <span>Changes save as you type</span> : null}
       </div>
     </>
   );

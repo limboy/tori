@@ -25,7 +25,7 @@ Write a line, press Enter, and it's saved. Search finds it again later. Tori sto
 - For something longer than a post, open Articles in the sidebar and choose Write article: a title and as much text as you need, with `##` headings, quotes, lists and `---` rules. The toolbar formats the text, and Preview shows it as it will read.
 - Drop, paste or pick pictures and videos to put them where the cursor is. Each shows at a size that suits its shape: a wide one as wide as the text, a tall one narrowed to fit the window. Write a caption as `![A caption](…)`; click a picture to view it full size, and step through the article's pictures with ← →.
 - Several pictures at once become a `:::gallery`, a strip that scrolls sideways; the Collage button makes `:::collage layout="1-3"`, rows of 1 to 3 pictures that keep their proportions.
-- Publish (⌘↩) posts it; Discard (Esc) throws it away, and Undo in the toast brings it back. There are no drafts.
+- Publish (⌘↩) posts it; Discard throws it away, and Undo in the toast brings it back. There are no drafts.
 - The middle column shows an article card with its title, opening lines, reading time and cover image when available. Open it to read the full article and its replies. Choose Edit from its menu to make changes, which save as you type.
 - Activities shows top-level posts and articles. You can still find comments and replies by searching in Posts. The Articles view shows only articles.
 
