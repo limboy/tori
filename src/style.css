@@ -69,35 +69,11 @@ input, textarea { font: inherit; color: inherit; }
 .row[aria-current="true"] { background: var(--active); font-weight: 600; }
 .row .name { flex: 1; min-width: 0; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .count { font-size: 13px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
-/* Dragging a tag: the row lifts off the list, with the tags nested under
-   it, and follows the pointer; its siblings slide aside, and on release it
-   settles into its gap. */
-.tag-rows { display: flex; flex-direction: column; gap: 2px; }
-.branch { display: flex; flex-direction: column; gap: 2px; border-radius: 8px; }
-.tag-rows.sorting .branch { transition: transform 0.22s cubic-bezier(0.2, 0, 0, 1); }
-.tag-rows.sorting .row:not([aria-current="true"]):hover { background: transparent; }
-.tag-rows .branch.lifted {
-  position: relative; z-index: 2; background: var(--card); scale: 1.03;
-  box-shadow: 0 8px 22px light-dark(rgba(20, 20, 22, 0.14), rgba(0, 0, 0, 0.45)), 0 0 0 0.5px light-dark(rgba(20, 20, 22, 0.08), rgba(255, 255, 255, 0.1));
-  transition: scale 0.16s, box-shadow 0.16s, background 0.16s;
-}
-.tag-rows .branch.lifted.settling {
-  scale: 1; box-shadow: 0 0 0 0 transparent;
-  transition: transform 0.2s cubic-bezier(0.2, 0, 0, 1), scale 0.2s, box-shadow 0.2s, background 0.2s;
-}
-.tag-rows.frozen .branch { transition: none; }
-/* The disclosure triangle of a tag with tags nested under it. */
-.twisty { flex: none; width: 16px; height: 22px; margin-right: -6px; display: grid; place-items: center; border-radius: 4px; color: var(--faint); }
-.twisty:not(.none):hover { color: var(--ink); background: var(--hover); }
-.twisty svg { transition: rotate 0.15s; }
-.twisty.open svg { rotate: 90deg; }
-body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
 
 .tile { flex: none; display: grid; place-items: center; line-height: 1; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08); color: #fff; }
 
 .icon-btn { width: 30px; height: 30px; border: 0; border-radius: 8px; background: transparent; display: grid; place-items: center; color: var(--muted); }
 .icon-btn:hover { background: var(--hover); color: var(--ink); }
-.icon-btn.small { width: 26px; height: 26px; }
 
 /* ---- Main ---- */
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -139,10 +115,27 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; -
 button.time:hover { color: var(--ink-2); text-decoration: underline; }
 .stats { padding: 0 4px; font-size: 12px; color: var(--faint); }
 /* Tag pills follow the time and reply count, set off from them a little. */
-.meta > :not(.tag-pill) + .tag-pill { margin-left: 4px; }
-.acts { margin-left: auto; display: flex; gap: 2px; opacity: 0; transition: opacity 0.12s; }
-.post:hover .acts, .post:focus-within .acts, .post.menu-open .acts { opacity: 1; }
-@media (hover: none) { .acts { opacity: 1; } }
+.acts { margin-left: auto; display: flex; gap: 2px; }
+/* The ··· button, in the same ink as the comment and like buttons. */
+.acts:not(.trash-acts) .act { color: var(--ink); }
+/* The trash's Restore and Delete Forever wait for the pointer. */
+.trash-acts { opacity: 0; transition: opacity 0.12s; }
+.post:hover .trash-acts, .post:focus-within .trash-acts { opacity: 1; }
+@media (hover: none) { .trash-acts { opacity: 1; } }
+/* Who wrote a post, over it: the same avatar and name as a comment's. */
+.post-head { display: flex; align-items: center; gap: 12px; min-height: 28px; }
+.post-head .time { margin-left: -4px; font-size: 13px; }
+/* A post that opens its thread on a click shows the arrow, not the text cursor. */
+.post.opens { cursor: default; }
+.post.opens a { cursor: pointer; }
+.post-head .author, .comment-head strong { font-size: 15px; line-height: 28px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+/* Comments and Favorites, always there beside the time. */
+.meta > .stat:first-child { margin-left: -4px; }
+.stat { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
+/* The same ink as a comment's heart and reply. */
+.act.stat { padding: 0 6px 0 4px; color: var(--ink); font-size: 13px; }
+.meta .heart { padding: 0; justify-content: center; color: var(--ink); }
+.post .heart[aria-pressed="true"], .post .heart[aria-pressed="true"]:hover { color: light-dark(#d22e51, #ff6f8d); }
 .act { height: 24px; min-width: 24px; padding: 0 6px; border: 0; border-radius: 7px; background: transparent; display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
 .act:hover { background: var(--hover); color: var(--ink); }
 .act.danger:hover { color: var(--danger); }
@@ -153,7 +146,7 @@ button.time:hover { color: var(--ink-2); text-decoration: underline; }
 /* All replies to a comment share its avatar column and a single vertical line. */
 .thread-group { border-top: 1px solid var(--line); padding: 6px 0 2px; }
 .thread-group > .comment {
-  --portrait: 36px;
+  --portrait: 28px;
   margin: 0; padding: 10px 0 10px calc(var(--portrait) + 12px);
   gap: 6px; border-radius: 0; background: none;
 }
@@ -162,16 +155,12 @@ button.time:hover { color: var(--ink-2); text-decoration: underline; }
   content: ""; position: absolute; left: calc(var(--portrait) / 2 - 1px);
   top: calc(16px + var(--portrait)); bottom: -4px; width: 2px; background: var(--line);
 }
-.comment-head { display: flex; align-items: baseline; gap: 8px; padding-right: 34px; min-height: 22px; }
-.comment-head strong { font-size: 16px; line-height: 1.4; font-weight: 600; overflow-wrap: anywhere; }
+.comment-head { display: flex; align-items: baseline; gap: 8px; padding-right: 34px; min-height: 28px; }
 .comment-head .time { flex: none; font-size: 13px; }
-.comment .acts { position: absolute; top: 10px; right: -5px; opacity: 1; }
-.comment .acts .act { color: var(--faint); }
-.comment .acts .act:hover { color: var(--ink); }
+.comment .acts { position: absolute; top: 12px; right: -5px; opacity: 1; }
 .thread-group .post.comment > .meta { margin-top: 2px; gap: 10px; }
 .comment .heart { padding: 0; justify-content: center; color: var(--ink); margin-left: -3px; }
-.comment .heart[aria-pressed="true"] { color: light-dark(#d22e51, #ff6f8d); }
-.comment .reply { padding: 0 9px; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; text-transform: lowercase; }
+.comment .reply { padding: 0; justify-content: center; color: var(--ink); }
 
 /* Replies: the post they answer. */
 .ref { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 9px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); text-align: left; }
@@ -182,9 +171,6 @@ button.ref:hover { border-color: var(--faint); }
 .ref img { flex: none; width: 52px; height: 52px; object-fit: cover; border: 1px solid var(--line); border-radius: 8px; }
 .ref.gone { font-size: 13px; color: var(--faint); }
 
-/* A post's tag reads as the composer's chip did when it was chosen (.chip). */
-.tag-pill { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px 0 4px; border: 0; border-radius: 8px; background: var(--chip); font-size: 13px; font-weight: 500; color: var(--ink); }
-.tag-pill:hover { filter: brightness(0.97); }
 
 /* Post content */
 .md { font-family: var(--post-font); font-size: var(--post-size); line-height: 1.6; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 10px; }
@@ -246,16 +232,11 @@ button.file:hover { border-color: var(--faint); }
 .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .tool { height: 30px; min-width: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 13px; color: var(--muted); }
 .tool:hover { background: var(--hover); color: var(--ink); }
-.tool.dashed { border-style: dashed; }
 .tool.square { padding: 0; width: 30px; }
-.tag-anchor { position: relative; display: inline-flex; }
 .edit-actions { margin-left: auto; display: flex; gap: 6px; }
 .tool.primary { border-color: transparent; background: var(--send); color: var(--send-ink); font-weight: 600; }
 .tool.primary:hover { background: var(--send); color: var(--send-ink); }
 .tool.primary:disabled { background: var(--send-off); }
-.chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 2px 0 4px; border-radius: 8px; background: var(--chip); font-size: 13px; font-weight: 500; }
-.chip button { width: 24px; height: 26px; border: 0; background: transparent; display: grid; place-items: center; padding: 0; color: var(--faint); }
-.chip button:hover { color: var(--ink); }
 .send { margin-left: auto; width: 32px; height: 32px; border: 0; border-radius: 50%; background: var(--send); color: var(--send-ink); display: grid; place-items: center; }
 .send:disabled { background: var(--send-off); }
 .counter { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
@@ -278,35 +259,10 @@ button.file:hover { border-color: var(--faint); }
 .pop { position: absolute; z-index: 20; width: 300px; max-width: calc(100vw - 32px); max-height: 360px; overflow-y: auto; padding: 6px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--pop-shadow); }
 .pop.above { left: 0; bottom: calc(100% + 8px); }
 .pop-hint { padding: 6px 10px; font-size: 12px; color: var(--faint); }
-.pop input { width: 100%; height: 32px; margin-bottom: 4px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: 13px; outline: none; }
 .opt { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 0 10px 0 6px; border: 0; border-radius: 7px; background: transparent; text-align: left; font-size: 14px; }
 .opt:hover, .opt.hi { background: var(--hover); }
 .opt .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.opt .count { font-size: 13px; color: var(--faint); font-variant-numeric: tabular-nums; }
-.opt .check { width: 16px; text-align: center; }
-.opt .plus { width: 26px; height: 26px; border-radius: 7px; border: 1px dashed var(--faint); display: grid; place-items: center; color: var(--muted); }
 
-.scrim { position: absolute; inset: 0; z-index: 30; background: rgba(20, 20, 22, 0.32); display: grid; place-items: center; padding: 16px; }
-.dialog { width: 400px; max-width: 100%; background: var(--card); border-radius: 18px; padding: 20px; display: flex; flex-direction: column; gap: 16px; box-shadow: 0 16px 48px rgba(20, 20, 22, 0.25); }
-.dialog label, .dialog .label { font-size: 12px; font-weight: 600; color: var(--muted); }
-.dialog .field { display: flex; flex-direction: column; gap: 6px; }
-.dialog .field-hint { font-size: 12px; color: var(--faint); }
-.dialog input[type="text"] { height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: 14px; }
-.icons { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; }
-.icons button { height: 38px; border: 0; border-radius: 9px; background: var(--side); font-size: 19px; line-height: 1; }
-.icons button[aria-pressed="true"] { background: var(--active); box-shadow: inset 0 0 0 2px var(--faint); }
-.colors { display: flex; flex-wrap: wrap; gap: 8px; }
-.colors button { width: 30px; height: 30px; border: 0; border-radius: 50%; }
-.colors button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--ink-2); }
-.dialog-actions { display: flex; align-items: center; gap: 8px; }
-.btn { min-height: 34px; padding: 0 16px; white-space: nowrap; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
-.btn:hover { background: var(--hover); }
-.btn.primary { border: 0; background: var(--send); color: var(--send-ink); font-weight: 600; }
-.btn.danger { border-color: color-mix(in srgb, var(--danger) 28%, var(--line)); color: var(--danger); background: color-mix(in srgb, var(--danger) 7%, var(--card)); font-weight: 500; }
-.btn.danger:hover { background: color-mix(in srgb, var(--danger) 14%, var(--card)); }
-/* The second, confirming press: filled, so it reads as the point of no return. */
-.btn.danger.solid { border-color: transparent; background: var(--danger); color: light-dark(#ffffff, #1c1c1e); font-weight: 600; }
-.btn.danger.solid:hover { background: color-mix(in srgb, var(--danger) 88%, #000); }
 
 /* A right-click menu: fixed at the pointer, kept inside the window. */
 .menu { position: fixed; z-index: 35; min-width: 196px; padding: 5px; background: var(--card); border: 1px solid var(--line); border-radius: 11px; box-shadow: var(--pop-shadow); }
@@ -317,7 +273,6 @@ button.file:hover { border-color: var(--faint); }
 .menu-item svg { flex: none; color: var(--muted); }
 .menu-item.danger { color: var(--danger); }
 .menu-item.danger svg { color: inherit; }
-.menu-item.danger.confirm { background: var(--danger); color: light-dark(#ffffff, #1c1c1e); font-weight: 600; }
 .menu-sep { height: 1px; margin: 5px 6px; background: var(--line); }
 
 .toast-anchor { position: relative; height: 0; }
@@ -333,7 +288,6 @@ button.file:hover { border-color: var(--faint); }
 
 /* ---- Articles ---- */
 .head[hidden], .feed[hidden] { display: none; }
-.pop.below { left: 0; top: calc(100% + 8px); }
 .write-btn { --app-region: no-drag; margin-left: auto; min-height: 28px; padding: 0 13px; border: 0; border-radius: 999px; background: var(--send); color: var(--send-ink); display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .write-btn:disabled { background: var(--send-off); }
 /* An article in a timeline: its title and opening, a click from the whole of it. */
@@ -360,7 +314,6 @@ button.file:hover { border-color: var(--faint); }
 .writer-actions .write-btn { margin-left: 0; }
 .writer-inner { max-width: var(--column); margin: 0 auto; padding: 28px calc(var(--gutter) + 14px) 48px; display: flex; flex-direction: column; gap: 14px; }
 .writer-title { width: 100%; padding: 0; border: 0; outline: none; background: transparent; font-family: var(--post-font); font-size: calc(var(--post-size) * 2); line-height: 1.25; font-weight: 700; }
-.writer-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .writer-body { width: 100%; min-height: 50vh; padding: 0; border: 0; outline: none; resize: none; overflow: hidden; background: transparent; font-family: var(--post-font); font-size: calc(var(--post-size) + 2px); line-height: 1.75; }
 .writer-foot { flex: none; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 8px calc(var(--gutter) + 14px); border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
 
@@ -415,7 +368,6 @@ button.file:hover { border-color: var(--faint); }
 @media (prefers-reduced-motion: reduce) {
   .post.fresh { animation: none; }
   .side, .side.closed, .side-scrim, .side-scrim.closed, .head, .head .reveal, .head.inset .reveal { transition: none; }
-  .tag-rows.sorting .branch, .tag-rows .branch.lifted, .tag-rows .branch.lifted.settling, .twisty svg { transition: none; }
 }
 
 /* ---- Settings window ---- */
@@ -526,7 +478,6 @@ html.settings-page body { overflow: visible; background: var(--set-bg); -webkit-
 
 /* Agents in the timeline */
 .avatar { flex: none; border-radius: 50%; object-fit: cover; outline: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); outline-offset: -1px; display: inline-grid; place-items: center; color: #ffffff; font-weight: 650; line-height: 1; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
-.by { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
 .author-name { font-size: 13px; font-weight: 600; color: var(--ink-2); }
 .mention { color: var(--link); font-weight: 500; }
 .opt-desc { color: var(--faint); font-size: 12.5px; }

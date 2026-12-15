@@ -1,15 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Ref } from "preact";
 import { isCallError } from "mygo-runtime";
-import { Files, Posts, type Agent, type Attachment, type Post, type Tag } from "./mygo";
-import { TagMenu, TagOptions, Tile, canCreate, composing, matchTags } from "./tags";
+import { Files, Posts, type Agent, type Attachment, type Post } from "./mygo";
+import { composing } from "./keys";
 import { Avatar } from "./avatar";
 
 const MAX = 10000;
 const LONG_PASTE = 2000;
 
 type Pending = { key: string; name: string; preview?: string; video?: boolean; att?: Attachment; error?: string };
-type Hash = { start: number; q: string; hi: number };
 /** An @mention being typed: where its @ is, what follows, the highlighted agent. */
 type At = { start: number; q: string; hi: number };
 
@@ -100,14 +99,10 @@ export function Glyph(props: { d: string; size?: number }) {
 }
 
 /** The composer writes new posts and, given `editing`, is a post's edit
- * form too, in the post's place: the same text, tags and attachments. */
+ * form too, in the post's place: the same text and attachments. */
 export function Composer(props: {
-  tags: Tag[];
-  /** The tag being viewed: new posts get it. */
-  viewTag?: Tag;
   inputRef?: Ref<HTMLTextAreaElement>;
   onPosted?: (p: Post) => void;
-  onCreateTag: (name: string) => Promise<Tag>;
   /** The post being edited. */
   editing?: Post;
   onSaved?: (p: Post) => void;
@@ -119,30 +114,23 @@ export function Composer(props: {
   /** The agents a post can mention, @name. */
   agents?: Agent[];
 }) {
-  const { tags, viewTag, editing, context } = props;
+  const { editing, context } = props;
   const comment = context && !context.post.replyTo;
   const action = comment ? "Comment" : context ? "Reply" : "Post";
   const [draft, setDraft] = useState(editing?.body ?? "");
-  const [chosen, setChosen] = useState<string[]>(editing ? editing.tags : viewTag ? [viewTag.id] : []);
   const [files, setFiles] = useState<Pending[]>(() =>
     (editing?.attachments ?? []).map((a) => {
       const video = !!a.url && isVideo(a);
       return { key: a.id, name: a.name, preview: a.kind === "image" || video ? a.url : undefined, video, att: a };
     }),
   );
-  const [hash, setHash] = useState<Hash | null>(null);
   const [at, setAt] = useState<At | null>(null);
-  const [menu, setMenu] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [drop, setDrop] = useState(false);
   const ta = useRef<HTMLTextAreaElement | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  // Writing in a tag's view files the post there.
-  useEffect(() => {
-    if (!editing) setChosen(viewTag ? [viewTag.id] : []);
-  }, [viewTag?.id]);
   // The edit form opens with the caret after the text.
   useEffect(() => {
     const el = ta.current;
@@ -150,8 +138,6 @@ export function Composer(props: {
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
   }, []);
-  // Drop tags that were deleted.
-  useEffect(() => setChosen((c) => c.filter((id) => tags.some((t) => t.id === id))), [tags]);
 
   // Grow with the text, up to 40% of the window.
   useLayoutEffect(() => {
@@ -161,10 +147,6 @@ export function Composer(props: {
     el.style.height = el.scrollHeight + "px";
   }, [draft]);
 
-  const byId = new Map(tags.map((t) => [t.id, t]));
-  const hashItems = hash ? matchTags(tags, hash.q).slice(0, 8) : [];
-  const hashCreate = hash && canCreate(tags, hash.q) ? hash.q : undefined;
-  const hashTotal = hashItems.length + (hashCreate ? 1 : 0);
   const atItems = at ? (props.agents ?? []).filter((a) => a.name.startsWith(at.q.toLowerCase())).slice(0, 8) : [];
   const busy = files.some((f) => !f.att && !f.error);
   const ready = files.filter((f) => f.att);
@@ -173,12 +155,6 @@ export function Composer(props: {
 
   const detect = (el: HTMLTextAreaElement) => {
     const before = el.value.slice(0, el.selectionStart);
-    const m = /(^|\s)#([^\s#]{0,204})$/.exec(before);
-    if (m) {
-      const start = before.length - m[2]!.length - 1;
-      setHash((h) => ({ start, q: m[2]!, hi: h && h.start === start ? Math.min(h.hi, 50) : 0 }));
-      setMenu(false);
-    } else setHash(null);
     const a = props.agents?.length ? /(^|[\s(])@([a-zA-Z0-9_-]{0,32})$/.exec(before) : null;
     if (a) {
       const start = before.length - a[2]!.length - 1;
@@ -198,35 +174,6 @@ export function Composer(props: {
       el.focus();
       el.setSelectionRange(before.length, before.length);
     });
-  };
-
-  const addTag = (id: string) => setChosen((c) => (c.includes(id) ? c : [...c, id]));
-
-  const finishHash = (id: string) => {
-    const el = ta.current;
-    if (!el || !hash) return;
-    const caret = el.selectionStart;
-    let before = draft.slice(0, hash.start);
-    let after = draft.slice(caret);
-    if (before.endsWith(" ") && (after.startsWith(" ") || after === "")) before = before.slice(0, -1);
-    if (after.startsWith(" ") && before === "") after = after.slice(1);
-    const next = before + after;
-    setDraft(next);
-    setHash(null);
-    addTag(id);
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(before.length, before.length);
-    });
-  };
-
-  const createFromHash = async (name: string) => {
-    try {
-      const t = await props.onCreateTag(name);
-      finishHash(t.id);
-    } catch (e) {
-      setError(message(e));
-    }
   };
 
   const upload = async (list: Iterable<File>) => {
@@ -276,12 +223,11 @@ export function Composer(props: {
     setSending(true);
     setError("");
     const input = {
-    title: editing?.title ?? "",
-    body: draft,
-    tags: chosen,
-    attachments: ready.map((f) => f.att!.id),
-    replyTo: !editing && context ? context.post.id : "",
-  };
+      title: editing?.title ?? "",
+      body: draft,
+      attachments: ready.map((f) => f.att!.id),
+      replyTo: !editing && context ? context.post.id : "",
+    };
     try {
       if (editing) {
         const post = await Posts.update(editing.id, input);
@@ -293,9 +239,7 @@ export function Composer(props: {
       files.forEach((f) => f.preview?.startsWith("blob:") && URL.revokeObjectURL(f.preview));
       setDraft("");
       setFiles([]);
-      setHash(null);
       setAt(null);
-      setChosen(viewTag ? [viewTag.id] : []);
       props.onClearContext?.();
       props.onPosted?.(post);
     } catch (e) {
@@ -325,27 +269,6 @@ export function Composer(props: {
         setAt(null);
         return;
       }
-    }
-    if (hash && hashTotal) {
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        e.preventDefault();
-        const d = e.key === "ArrowDown" ? 1 : -1;
-        setHash({ ...hash, hi: (hash.hi + d + hashTotal) % hashTotal });
-        return;
-      }
-      if (e.key === "Enter" || e.key === "Tab") {
-        e.preventDefault();
-        const t = hashItems[hash.hi];
-        if (t) finishHash(t.id);
-        else if (hashCreate) createFromHash(hashCreate);
-        return;
-      }
-    }
-    if (e.key === "Escape" && (hash || menu)) {
-      e.preventDefault();
-      setHash(null);
-      setMenu(false);
-      return;
     }
     if (e.key === "Escape" && editing) {
       e.preventDefault();
@@ -407,20 +330,6 @@ export function Composer(props: {
               </button>
             ))}
           </div>
-        </div>
-      ) : null}
-      {hash && (hashItems.length || hashCreate) ? (
-        <div class="pop above">
-          <div class="pop-hint">{hash.q ? "Enter adds the highlighted tag" : "Pick a tag, or keep typing"}</div>
-          <TagOptions
-            items={hashItems}
-            selected={chosen}
-            hi={hash.hi}
-            create={hashCreate}
-            onPick={finishHash}
-            onCreate={createFromHash}
-            onHover={(i) => setHash({ ...hash, hi: i })}
-          />
         </div>
       ) : null}
       <div
@@ -505,9 +414,7 @@ export function Composer(props: {
                   ? context.post.author
                     ? `Reply to @${context.post.author}…`
                     : "Write your reply…"
-                  : viewTag
-                    ? `Post to ${viewTag.name}…`
-                    : "What’s on your mind?"
+                  : "What’s on your mind?"
           }
           value={draft}
           onInput={(e) => {
@@ -519,10 +426,7 @@ export function Composer(props: {
           onKeyUp={(e) => (e.key === "ArrowLeft" || e.key === "ArrowRight") && detect(e.currentTarget)}
           onClick={(e) => detect(e.currentTarget)}
           onBlur={() =>
-            setTimeout(() => {
-              setHash(null);
-              setAt(null);
-            }, 120)
+            setTimeout(() => setAt(null), 120)
           }
           onPaste={onPaste}
         />
@@ -543,40 +447,6 @@ export function Composer(props: {
               upload(list);
             }}
           />
-          {chosen.map((id) => {
-            const t = byId.get(id);
-            if (!t) return null;
-            return (
-              <span key={id} class="chip">
-                <Tile tag={t} size={24} soft />
-                {t.name}
-                <button aria-label={`Remove tag ${t.name}`} onClick={() => setChosen((c) => c.filter((x) => x !== id))}>
-                  <svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true">
-                    <path d="M2 2l6 6M8 2l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-                  </svg>
-                </button>
-              </span>
-            );
-          })}
-          {/* The menu opens just above the button that opens it. */}
-          <span class="tag-anchor">
-            <button class="tool dashed" aria-expanded={menu} onMouseDown={(e) => menu && e.stopPropagation()} onClick={() => setMenu(!menu)}>
-              <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true">
-                <path d="M5 1.5L3.5 12.5M10.5 1.5L9 12.5M1.5 4.5h11M1 9.5h11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
-              </svg>
-              {chosen.length ? "Tag" : "Add tag"}
-            </button>
-            {menu ? (
-              <TagMenu
-                class="above"
-                tags={tags}
-                selected={chosen}
-                onToggle={(id) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]))}
-                onCreate={(name) => props.onCreateTag(name).then((t) => addTag(t.id), (e) => setError(message(e)))}
-                onClose={() => setMenu(false)}
-              />
-            ) : null}
-          </span>
           {error ? <span class="err">{error}</span> : null}
           {draft.length > MAX * 0.9 ? <span class={"counter" + (over ? " over" : "")}>{draft.length} / {MAX}</span> : null}
           {editing ? (

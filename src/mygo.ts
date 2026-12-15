@@ -111,7 +111,7 @@ export interface CLIStatus {
 
 /** Change tells every window what changed, so that it reloads. */
 export interface Change {
-  /** "posts" or "tags" */
+  /** "posts", "library", … */
   what: string;
 }
 
@@ -126,7 +126,6 @@ export interface Counts {
   favorites: number;
   /** Tasks counts the open tasks, not the posts that hold them. */
   tasks: number;
-  untagged: number;
   trash: number;
 }
 
@@ -172,7 +171,6 @@ export interface Look {
 export interface NewPost {
   title: string;
   body: string;
-  tags: string[];
   attachments: string[];
   replyTo: string;
 }
@@ -233,7 +231,6 @@ export interface Post {
   /** CreatedAt is in milliseconds since the Unix epoch. */
   createdAt: number;
   favorite: boolean;
-  tags: string[];
   attachments: Attachment[];
   /**
    * ReplyTo is the post this one replies to: "" for none, "deleted" for
@@ -274,8 +271,8 @@ export interface Profile {
 export interface Query {
   /**
    * View is "all", "activities" (no replies), "posts" (no articles), "articles", "favorites", "tasks",
-   * "untagged", "trash", a tag's ID, or "thread:<post ID>" for that post's
-   * conversation and its backlinks.
+   * "trash", or "thread:<post ID>" for that post's conversation and its
+   * backlinks.
    */
   view: string;
   search: string;
@@ -309,28 +306,6 @@ export interface SettingsInfo {
   size: number;
 }
 
-/**
- * Tag is a first-class tag: a name, an icon and a colour, with the number of
- * posts that carry it or a tag nested under it.
- *
- * Tags nest by name: "Reading/Books" sits under "Reading". A nested tag's
- * parents always exist, made as needed when it is created or renamed.
- */
-export interface Tag {
-  id: string;
-  name: string;
-  icon: string;
-  color: string;
-  count: number;
-}
-
-/** TagInput is what the page sends to create or change a tag. */
-export interface TagInput {
-  name: string;
-  icon: string;
-  color: string;
-}
-
 // ---- Services ----
 
 /** Posts manages the feed. */
@@ -338,7 +313,7 @@ export const Posts = {
   /** Counts returns the number of posts in each built-in view. */
   counts: bind<[], Counts>("Posts.Counts", () => []),
   /**
-   * Create publishes a post with its tags and the attachments the composer
+   * Create publishes a post with the attachments the composer
    * added. In the app, agents it mentions, or the agent whose post it
    * replies to, then write their replies.
    */
@@ -370,37 +345,12 @@ export const Posts = {
    */
   setTask: bind<[string, number, boolean], Post>("Posts.SetTask", (id: string, line: number, done: boolean) => [id, line, done]),
   /**
-   * Update replaces a post's text, tags and attachments with what the edit
+   * Update replaces a post's text and attachments with what the edit
    * form sends: Attachments lists, in order, those it keeps and those added
    * while editing. The ones it leaves out go back to being unattached, and
    * Cleanup removes them with their files the next time Tori starts.
    */
   update: bind<[string, NewPost], Post>("Posts.Update", (id: string, in_: NewPost) => [id, in_]),
-} as const;
-
-/** Tags manages the tag list. */
-export const Tags = {
-  /**
-   * Create adds a tag at the end of the list, and the tags it nests under
-   * that don't exist yet.
-   */
-  create: bind<[TagInput], Tag>("Tags.Create", (in_: TagInput) => [in_]),
-  /**
-   * Delete removes a tag, and the tags nested under it, from the list and
-   * from their posts. The posts stay.
-   */
-  delete: bind<[string], void>("Tags.Delete", (id: string) => [id]),
-  /** List returns every tag, in the user's order, with its post count. */
-  list: bind<[], Tag[]>("Tags.List", () => []),
-  /** Reorder sets the order of the tag list. */
-  reorder: bind<[string[]], void>("Tags.Reorder", (ids: string[]) => [ids]),
-  /**
-   * Update renames a tag or changes its icon or colour. Posts refer to tags
-   * by ID, so every post shows the change at once. A renamed tag takes the
-   * tags nested under it along, and may move under another: "Books" renamed
-   * "Reading/Books" goes under Reading, made if need be.
-   */
-  update: bind<[string, TagInput], void>("Tags.Update", (id: string, in_: TagInput) => [id, in_]),
 } as const;
 
 /** Files stores what the composer attaches, before it is posted. */

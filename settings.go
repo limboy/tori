@@ -445,7 +445,7 @@ func (st *Settings) useLibrary(win *mygo.Window, dir string) (SettingsInfo, erro
 			Parent:  win,
 			Type:    mygo.MessageQuestion,
 			Message: "Move your library to “" + filepath.Base(dir) + "”?",
-			Detail: fmt.Sprintf("%s, %s and their tags move to %s. Tori keeps working from there.",
+			Detail: fmt.Sprintf("%s and %s move to %s. Tori keeps working from there.",
 				plural(info.Posts, "post"), plural(info.Attachments, "attachment"), tilde(dir)),
 			Buttons: []string{"Move", "Cancel"},
 		})

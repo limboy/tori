@@ -8,7 +8,7 @@
   Tori's real UI on made-up data, for the README screenshots.
   With the dev server running (`bun run dev:web`), open
   http://localhost:5173/docs/demo/ or run docs/demo/screenshots.sh.
-  Query parameters: ?dark  ?view=<tag, Favorites or Trash>  ?compose  ?editor
+  Query parameters: ?dark  ?view=<Posts, Favorites, Tasks or Trash>  ?compose  ?agents
 -->
 <link rel="stylesheet" href="/src/style.css" />
 <style>
@@ -33,47 +33,38 @@
   if (params.has("dark")) document.documentElement.style.colorScheme = "dark";
 
   const listeners = {};
-  const tags = [
-    { id: "ideas", name: "Ideas", icon: "💡", color: "#7d5bd0" },
-    { id: "reading", name: "Reading", icon: "📖", color: "#5f7fa8" },
-    { id: "questions", name: "Questions", icon: "⁉️", color: "#3f9b5c" },
-    { id: "decisions", name: "Decisions", icon: "🧭", color: "#c4473a" },
-    { id: "garden", name: "Garden", icon: "🌱", color: "#1f8a9e" },
-    { id: "silkies", name: "Garden/Silkies", icon: "🐔", color: "#c9962a" },
-  ];
-
   const day = 86400000;
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const at = (daysAgo, h, m) => today.getTime() - daysAgo * day + (h * 60 + m) * 60000;
   const img = (id, name) => ({ id, kind: "image", name, mime: "image/svg+xml", size: 48000, url: `/docs/demo/${name}` });
 
   let nid = 1;
-  const post = (createdAt, body, tagIds, attachments = [], replyTo = "") => ({ id: "p_demo" + String(nid++).padStart(2, "0"), createdAt, body, favorite: false, tags: tagIds, attachments, replyTo });
+  const post = (createdAt, body, attachments = [], replyTo = "") => ({ id: "p_demo" + String(nid++).padStart(2, "0"), createdAt, body, favorite: false, attachments, replyTo });
   let posts = [
-    post(at(4, 9, 12), "> The best way to have a good idea is to have lots of ideas.\n\nLinus Pauling. Copying this into every notebook I own.", ["reading", "ideas"]),
-    post(at(4, 18, 40), "Seed order arrived: three kinds of strawberries, sugar snap peas, and far too many sunflowers.", ["garden"]),
-    post(at(3, 7, 10), "Coffee, then the long walk along the river. A heron stood perfectly still for ten minutes and caught nothing.", [], [img("a3", "river.svg")]),
-    post(at(2, 8, 30), "Why does sourdough rise faster in a glass jar than in a ceramic one? Heat, or just that I can *see* it?", ["questions"]),
-    post(at(2, 7, 55), "The silkies found the strawberry bed. Fence goes up this weekend.", ["silkies", "garden"], [img("a1", "garden.svg")]),
-    post(at(1, 14, 5), "Re-reading the Ink & Switch essay on **local-first software**. Seven ideals; you get the first few for free just by keeping a SQLite file on disk.", ["reading"], [
+    post(at(4, 9, 12), "> The best way to have a good idea is to have lots of ideas.\n\nLinus Pauling. Copying this into every notebook I own."),
+    post(at(4, 18, 40), "Seed order arrived: three kinds of strawberries, sugar snap peas, and far too many sunflowers."),
+    post(at(3, 7, 10), "Coffee, then the long walk along the river. A heron stood perfectly still for ten minutes and caught nothing.", [img("a3", "river.svg")]),
+    post(at(2, 8, 30), "Why does sourdough rise faster in a glass jar than in a ceramic one? Heat, or just that I can *see* it?"),
+    post(at(2, 7, 55), "The silkies found the strawberry bed. Fence goes up this weekend.", [img("a1", "garden.svg")]),
+    post(at(1, 14, 5), "Re-reading the Ink & Switch essay on **local-first software**. Seven ideals; you get the first few for free just by keeping a SQLite file on disk.", [
       { id: "a2", kind: "file", name: "local-first-software.pdf", mime: "application/pdf", size: 2202009 },
     ]),
-    post(at(1, 21, 20), "Decided: no likes, no follower counts. This timeline is for future me.\n\n- one timeline\n- tags instead of folders\n- export is always one keystroke away", ["decisions"]),
-    post(at(1, 19, 2), "Fence for the strawberry bed, this weekend:\n\n- [x] measure the bed\n- [x] buy posts\n- [ ] chicken wire, 1.2 m\n- [ ] borrow the post driver", ["garden", "silkies"]),
-    post(at(0, 7, 48), "Idea: a tag view that is just a calendar heatmap. How often I think about something, at a glance.", ["ideas"]),
-    post(at(0, 9, 20), "Started *The Overstory* on the train. Forty pages in and I already look at the street trees differently.", ["reading"]),
-    post(at(0, 10, 2), "What would a `someday` tag look like if it nagged me once a month? Maybe that is a feature, maybe that is a reminder app.", ["ideas", "questions"]),
+    post(at(1, 21, 20), "Decided: no likes, no follower counts. This timeline is for future me.\n\n- one timeline\n- search instead of folders\n- export is always one keystroke away"),
+    post(at(1, 19, 2), "Fence for the strawberry bed, this weekend:\n\n- [x] measure the bed\n- [x] buy posts\n- [ ] chicken wire, 1.2 m\n- [ ] borrow the post driver"),
+    post(at(0, 7, 48), "Idea: a view that is just a calendar heatmap. How often I think about something, at a glance."),
+    post(at(0, 9, 20), "Started *The Overstory* on the train. Forty pages in and I already look at the street trees differently."),
+    post(at(0, 10, 2), "What would a `someday` list look like if it nagged me once a month? Maybe that is a feature, maybe that is a reminder app."),
   ];
 
   // A post that asked @pi, and its answer; with ?agents, @pi is answering the newest post too.
   if (params.has("agents")) {
-    const asked = post(at(0, 10, 30), "@pi what's a gentle way to keep notes on what I read without it turning into homework?", ["reading"]);
-    posts.push(asked, { ...post(at(0, 10, 31), "Keep it to one line per sitting: the page you stopped on and **the sentence you'd tell a friend**. If a thought keeps coming back, give it a post of its own and tag it #reading. Skip summaries; your future self wants the spark, not the chapter.", ["reading"], [], asked.id), author: "pi" });
-    posts.push(post(at(0, 11, 5), "@pi @critic which of my garden posts sound like a plan, and which are just wishes?", ["garden"]));
+    const asked = post(at(0, 10, 30), "@pi what's a gentle way to keep notes on what I read without it turning into homework?");
+    posts.push(asked, { ...post(at(0, 10, 31), "Keep it to one line per sitting: the page you stopped on and **the sentence you'd tell a friend**. If a thought keeps coming back, give it a post of its own. Skip summaries; your future self wants the spark, not the chapter.", [], asked.id), author: "pi" });
+    posts.push(post(at(0, 11, 5), "@pi @critic which of my garden posts sound like a plan, and which are just wishes?"));
   }
 
   // One deleted post, for the trash.
-  posts.unshift({ ...post(at(5, 22, 15), "Draft of a rant about seed catalogues. Nobody needs to read this.", ["garden"]), deleted: true });
+  posts.unshift({ ...post(at(5, 22, 15), "Draft of a rant about seed catalogues. Nobody needs to read this."), deleted: true });
 
   const live = () => posts.filter((p) => !p.deleted);
   const linksTo = (p, id) => p.id !== id && p.body.includes("tori://post/" + id);
@@ -109,72 +100,14 @@
     emit("posts");
     return true;
   };
-  // Tags nest by name: a tag's view and count take in the tags under it.
-  const fold = (s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
-  const under = (name, parent) => fold(name).startsWith(fold(parent) + "/");
-  const cleanName = (raw) => {
-    const parts = raw.split("/").map((x) => x.trim().replace(/\s+/g, " "));
-    if (parts.some((p) => !p)) throw new Error(parts.length === 1 ? "give the tag a name" : "a nested tag needs a name between each /");
-    if (parts.some((p) => [...p].length > 40)) throw new Error(parts.length === 1 ? "tag names are 40 characters at most" : "each part of a nested tag is 40 characters at most");
-    if (parts.length > 5) throw new Error("tags nest 5 deep at most");
-    return parts.join("/");
-  };
-  const ensureParents = (name, icon, color) => {
-    const parts = name.split("/");
-    let prefix = "";
-    for (const part of parts.slice(0, -1)) {
-      const want = prefix ? prefix + "/" + part : part;
-      const existing = tags.find((t) => fold(t.name) === fold(want));
-      if (existing) prefix = existing.name;
-      else {
-        tags.push({ id: "t" + nid++, name: want, icon, color });
-        prefix = want;
-      }
-    }
-    return prefix ? prefix + "/" + parts[parts.length - 1] : name;
-  };
-  const subtree = (id) => { const t = tags.find((x) => x.id === id); return new Set(t ? tags.filter((x) => x === t || under(x.name, t.name)).map((x) => x.id) : [id]); };
-  const tagged = (p, id) => { const ids = subtree(id); return p.tags.some((x) => ids.has(x)); };
   const emit = (what) => (listeners["tori:changed"] || []).forEach((f) => f({ what }));
   const api = {
-    "Tags.List": () => tags.map((t) => ({ ...t, count: live().filter((p) => tagged(p, t.id)).length })),
-    "Tags.Create": (i) => {
-      const raw = cleanName(i.name);
-      const icon = (i.icon || "").trim() || "🏷️";
-      const color = /^#[0-9a-fA-F]{6}$/.test(i.color || "") ? i.color : "#55555c";
-      if (tags.some((t) => fold(t.name) === fold(raw))) throw new Error(`there is already a tag named "${raw}"`);
-      const name = ensureParents(raw, icon, color);
-      const t = { id: "t" + nid++, name, icon, color }; tags.push(t); emit("tags"); return { ...t, count: 0 };
-    },
-    "Tags.Update": (id, i) => {
-      const t = tags.find((x) => x.id === id);
-      if (!t) throw new Error("not found");
-      const raw = cleanName(i.name);
-      const icon = (i.icon || "").trim() || "🏷️";
-      const color = /^#[0-9a-fA-F]{6}$/.test(i.color || "") ? i.color : "#55555c";
-      const old = t.name;
-      if (under(raw, old)) throw new Error("a tag can't go inside itself");
-      const nested = raw !== old ? tags.filter((x) => x.id !== id && under(x.name, old)) : [];
-      if (nested.some((x) => (raw + x.name.slice(old.length)).split("/").length > 5)) throw new Error("tags nest 5 deep at most");
-      const conflicts = [raw, ...nested.map((x) => raw + x.name.slice(old.length))];
-      for (const c of conflicts) {
-        if (tags.some((x) => x.id !== id && !nested.includes(x) && fold(x.name) === fold(c))) throw new Error(`there is already a tag named "${c}"`);
-      }
-      const name = ensureParents(raw, icon, color);
-      nested.forEach((x) => (x.name = name + x.name.slice(old.length)));
-      Object.assign(t, { name, icon, color });
-      emit("tags");
-    },
-    "Tags.Delete": (id) => { const ids = subtree(id); tags.splice(0, tags.length, ...tags.filter((t) => !ids.has(t.id))); posts.forEach((p) => (p.tags = p.tags.filter((x) => !ids.has(x)))); emit("tags"); },
-    "Tags.Reorder": (ids) => { tags.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)); emit("tags"); },
-    "Posts.Counts": () => ({ all: live().length, favorites: live().filter((p) => p.favorite).length, untagged: live().filter((p) => !p.tags.length).length, trash: trashed().length }),
+    "Posts.Counts": () => ({ all: live().length, activities: live().filter((p) => !p.replyTo).length, posts: live().filter((p) => !p.title).length, articles: live().filter((p) => p.title).length, tasks: live().filter((p) => /\[ \]/.test(p.body)).length, favorites: live().filter((p) => p.favorite).length, trash: trashed().length }),
     "Posts.List": (q) => {
       let ps = (q.view === "trash" ? trashed() : live()).slice().reverse();
       let root;
-      if (q.view === "untagged") ps = ps.filter((p) => !p.tags.length);
-      else if (q.view === "favorites") ps = ps.filter((p) => p.favorite);
+      if (q.view === "favorites") ps = ps.filter((p) => p.favorite);
       else if (q.view?.startsWith("thread:")) { const ids = threadOf(q.view.slice(7)); ps = ps.filter((p) => ids.has(p.id)); root = [...ids][0]; }
-      else if (q.view && q.view !== "all" && q.view !== "trash") ps = ps.filter((p) => tagged(p, q.view));
       if (q.search) ps = ps.filter((p) => p.body.toLowerCase().includes(q.search.toLowerCase()));
       if (q.from) ps = ps.filter((p) => p.createdAt >= q.from);
       if (q.to) ps = ps.filter((p) => p.createdAt < q.to);
@@ -182,9 +115,7 @@
     },
     "Posts.Days": (view) => {
       let ps = view === "trash" ? trashed() : live();
-      if (view === "untagged") ps = ps.filter((p) => !p.tags.length);
-      else if (view === "favorites") ps = ps.filter((p) => p.favorite);
-      else if (view && view !== "all" && view !== "trash") ps = ps.filter((p) => tagged(p, view));
+      if (view === "favorites") ps = ps.filter((p) => p.favorite);
       const pad = (n) => String(n).padStart(2, "0");
       const out = [];
       for (const p of ps.slice().sort((a, b) => a.createdAt - b.createdAt)) {
@@ -196,7 +127,7 @@
       return out;
     },
     "Posts.Create": (i) => {
-      const p = post(Date.now(), i.body.trim(), i.tags, [], i.replyTo ? target(i.replyTo) : "");
+      const p = post(Date.now(), i.body.trim(), [], i.replyTo ? target(i.replyTo) : "");
       posts.push(p);
       emit("posts");
       return shown(p);
@@ -204,7 +135,7 @@
     "Posts.Update": (id, i) => {
       const p = posts.find((p) => p.id === id);
       const all = [...p.attachments];
-      Object.assign(p, { body: i.body.trim(), tags: i.tags, attachments: i.attachments.map((a) => all.find((x) => x.id === a) ?? { id: a, kind: "text", name: "Pasted text", mime: "text/plain", size: 0, text: "" }) });
+      Object.assign(p, { body: i.body.trim(), attachments: i.attachments.map((a) => all.find((x) => x.id === a) ?? { id: a, kind: "text", name: "Pasted text", mime: "text/plain", size: 0, text: "" }) });
       emit("posts");
       return shown(p);
     },
@@ -244,6 +175,7 @@
         { id: "google/gemma-4-31b-it", provider: "google", name: "Gemma 4 31B", thinking: ["off"] },
       ],
     }),
+    "Settings.Profile": () => ({ username: "Sam" }),
     "Settings.Get": () => ({ appearance: "system", font: "system", fontSize: 15, library: "~/Library/Application Support/Tori", isDefault: true, posts: live().length, attachments: 3, size: 1200000 }),
     "Settings.CLIStatus": () => ({ state: "installed", path: "/usr/local/bin/tori", exe: "/Applications/Tori.app/Contents/MacOS/Tori" }),
     "Agents.Runs": () => {
@@ -279,19 +211,16 @@
     await wait(300);
     await Promise.all([...document.images].map((i) => i.decode().catch(() => {})));
     toBottom();
-    const view = params.get("view") || (params.has("editor") ? "Silkies" : null);
+    const view = params.get("view");
     if (view) {
       row(view)?.click();
       await wait(300);
       await Promise.all([...document.images].map((i) => i.decode().catch(() => {})));
       toBottom();
     }
-    if (params.has("editor")) {
-      [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Edit tag")?.click();
-    }
     if (params.has("compose")) {
       const ta = document.getElementById("draft");
-      const text = "Finished the chapter on tide pools, the octopus part is wild #rea";
+      const text = "Finished the chapter on tide pools, the octopus part is wild. @p";
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(ta, text);
       ta.focus();
       ta.setSelectionRange(text.length, text.length);

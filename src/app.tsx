@@ -1,17 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isCallError } from "mygo-runtime";
-import { Agents, Files, Links, Posts, Settings, Tags, events, type Profile, type AgentRun, type Counts, type DayCount, type Post, type Tag, type TagInput } from "./mygo";
+import { Agents, Files, Links, Posts, Settings, events, type Profile, type AgentRun, type Counts, type DayCount, type Post } from "./mygo";
 import { Markdown, openTasks, postLinks, setMentionable } from "./markdown";
 import { Avatar } from "./avatar";
 import { useAgentRuns, useAgents } from "./agents";
-import { COLORS, TagContextMenu, TagEditor, TagPill, Tile, isNestedUnder, siblingsOf, tagTree, treeOrder } from "./tags";
-import { Composer, Glyph, REPLY_ICON, isVideo, sizeLabel, snippet, type Context } from "./composer";
+import { Composer, Glyph, isVideo, sizeLabel, snippet, type Context } from "./composer";
 import { ARTICLE_ICON, ArticleCard, ArticleEditor, readTime, type ArticleText } from "./article";
 import { imagesOf, mediaRefs } from "./media";
 import { Video } from "./video";
-import { CommentActions, PostList, timeAgo } from "./thread";
+import { COMMENT_ICON, CommentActions, Heart, PostList, timeAgo } from "./thread";
 import { Menu } from "./menu";
-import { TagList } from "./taglist";
 import { ANY_TIME, Heatmap, bounds, inRange, isAnyTime, rangeLabel, rangePhrase, type Range } from "./dates";
 
 const PAGE = 50;
@@ -21,7 +19,6 @@ const VIEW_NAMES = {
   articles: "Articles",
   favorites: "Favorites",
   tasks: "Tasks",
-  untagged: "Untagged",
   trash: "Trash",
 } as const;
 const message = (e: unknown) => (isCallError(e) || e instanceof Error ? e.message : String(e));
@@ -48,7 +45,6 @@ const clock = (ms: number) => {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
-type Editor = { tag?: Tag; parent?: Tag } | null;
 /** The article being written: a new one, maybe brought back after it was closed, or one being edited. */
 type Writing = { post?: Post; seed?: ArticleText } | null;
 
@@ -59,7 +55,6 @@ const ALL_ICON = "M2 8.5h2.5l1.8-4.5 3.4 8 1.8-3.5H14";
 const POSTS_ICON = "M3 4.5h10M3 8h10M3 11.5h6";
 const FAVORITE_ICON = "M8 2l1.8 3.7 4.1.6-3 2.9.7 4.1L8 11.4l-3.6 1.9.7-4.1-3-2.9 4.1-.6z";
 const TASKS_ICON = "M4 2.5h8A1.5 1.5 0 0 1 13.5 4v8a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 12V4A1.5 1.5 0 0 1 4 2.5zM5.5 8.2l1.8 1.8 3.2-3.8";
-const UNTAGGED_ICON = "M3 3h5.5l4.5 4.5-5.5 5.5L3 8.5zM6 6h.01";
 const TRASH_ICON = "M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4";
 const RESTORE_ICON = "M3 8a5 5 0 1 0 1.5-3.6M3 2.5v2.5h2.5";
 const EDIT_ICON = "M10.6 2.9l2.5 2.5M3 13l.6-3 7.6-7.6a1.3 1.3 0 0 1 1.8 0l.7.7a1.3 1.3 0 0 1 0 1.8L6.1 12.4z";
@@ -100,8 +95,7 @@ function FixedRow(props: { name: string; path: string; color: string; count: num
 }
 
 export function App() {
-  const [tags, setTags] = useState<Tag[]>([]);
-  const [counts, setCounts] = useState<Counts>({ all: 0, activities: 0, posts: 0, articles: 0, favorites: 0, tasks: 0, untagged: 0, trash: 0 });
+  const [counts, setCounts] = useState<Counts>({ all: 0, activities: 0, posts: 0, articles: 0, favorites: 0, tasks: 0, trash: 0 });
   const [view, setView] = useState("activities");
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
@@ -116,9 +110,6 @@ export function App() {
   const loaded = shownView === view;
   const [narrow, setNarrow] = useState(() => matchMedia("(max-width: 760px)").matches);
   const [side, setSide] = useState(() => !matchMedia("(max-width: 760px)").matches);
-  const [editor, setEditor] = useState<Editor>(null);
-  const [menu, setMenu] = useState<{ tag: Tag; x: number; y: number } | null>(null);
-  const closeMenu = useCallback(() => setMenu(null), []);
   // A post's ··· menu, opened under its button.
   const [postMenu, setPostMenu] = useState<{ id: string; anchor: HTMLElement } | null>(null);
   const closePostMenu = useCallback(() => setPostMenu(null), []);
@@ -180,8 +171,6 @@ export function App() {
   const runs = useAgentRuns();
   useMemo(() => setMentionable(agents.map((a) => a.name)), [agents]);
 
-  const byId = useMemo(() => new Map(tags.map((t) => [t.id, t])), [tags]);
-  const viewTag = byId.get(view);
   const thread = view.startsWith("thread:");
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -205,11 +194,7 @@ export function App() {
     toastTimer.current = window.setTimeout(() => setToast(null), undo ? 3000 : 2500);
   };
 
-  const loadTags = useCallback(async () => {
-    const [t, c] = await Promise.all([Tags.list(), Posts.counts()]);
-    setTags(t);
-    setCounts(c);
-  }, []);
+  const loadCounts = useCallback(async () => setCounts(await Posts.counts()), []);
 
   const loadFeed = useCallback(
     async (keep = 0) => {
@@ -263,9 +248,9 @@ export function App() {
 
   // First load, and reload whenever any window changes the data.
   useEffect(() => {
-    loadTags();
+    loadCounts();
     return events.toriChanged.on((c) => {
-      loadTags();
+      loadCounts();
       if (c.what === "library") {
         // Settings opened another library: start over in Activities.
         setView("activities");
@@ -346,7 +331,7 @@ export function App() {
     return () => mq.removeEventListener("change", on);
   }, []);
 
-  // Shortcuts: ⌘F search, ⌘\ sidebar, ⌘0 Activities, ⌘1–9 tags, ⌘L the composer.
+  // Shortcuts: ⌘F search, ⌘\ sidebar, ⌘0 Activities, ⌘L the composer.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
@@ -360,15 +345,14 @@ export function App() {
       } else if (e.key === "l") {
         e.preventDefault();
         draftRef.current?.focus();
-      } else if (/^[0-9]$/.test(e.key)) {
+      } else if (e.key === "0") {
         e.preventDefault();
-        const n = Number(e.key);
-        go(n === 0 ? "activities" : (tagTree(tags)[n - 1]?.tag.id ?? view));
+        go("activities");
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [tags, view]);
+  }, [view]);
 
   // A new article closed before it was published can be brought back once.
   const closeWriting = () => {
@@ -427,56 +411,6 @@ export function App() {
     setContext(thread && post.id === root ? null : { post });
     setEditing(null);
     requestAnimationFrame(() => draftRef.current?.focus());
-  };
-
-  // A nested tag may come with new parents, and a renamed one moves the
-  // tags under it: the list is loaded again after either.
-  const createTag = async (name: string) => {
-    const t = await Tags.create({ name, icon: "🏷️", color: COLORS[tags.length % COLORS.length]! });
-    setTags((ts) => [...ts, t]);
-    loadTags();
-    return t;
-  };
-
-  const saveTag = async (input: TagInput) => {
-    if (editor?.tag) await Tags.update(editor.tag.id, input);
-    else {
-      const t = await Tags.create(input);
-      setTags((ts) => [...ts, t]);
-      go(t.id);
-    }
-    loadTags();
-    setEditor(null);
-  };
-
-  /** How many tags are nested under t. */
-  const nestedCount = (t: Tag) => tags.filter((x) => isNestedUnder(x.name, t.name)).length;
-
-  const deleteTag = async (t: Tag) => {
-    try {
-      await Tags.delete(t.id);
-    } catch (e) {
-      return showToast(message(e));
-    }
-    setEditor(null);
-    const shown = byId.get(view);
-    if (view === t.id || (shown && isNestedUnder(shown.name, t.name))) setView("activities");
-    showToast(`Deleted ${t.name}`);
-  };
-
-  // Up or down among its siblings, taking the tags nested under it along.
-  const moveTag = (t: Tag, by: -1 | 1) => {
-    const tree = tagTree(tags);
-    const at = siblingsOf(tree, t.id);
-    if (!at) return;
-    const sib = [...at.ids];
-    const i = at.index;
-    const j = i + by;
-    if (j < 0 || j >= sib.length) return;
-    [sib[i], sib[j]] = [sib[j]!, sib[i]!];
-    const ids = treeOrder(tree, at.parent, sib);
-    setTags(ids.map((id) => byId.get(id)!));
-    Tags.reorder(ids).catch((e) => showToast(message(e)));
   };
 
   const toggleFavorite = (p: Post) => Posts.setFavorite(p.id, !p.favorite).catch((e) => showToast(message(e)));
@@ -583,12 +517,12 @@ export function App() {
     else groups.push({ key: k, label: dayLabel(p.createdAt), items: [p] });
   }
 
-  const fixedView = favorites || tasks || trash || articles || view === "untagged" || view === "posts" ? view : "activities";
+  const fixedView = favorites || tasks || trash || articles || view === "posts" ? view : "activities";
   // An article's thread reads as the article, with its replies under it.
   const rootPost = thread ? conversation.find((p) => p.id === root) : undefined;
   const reading = !!rootPost?.title;
-  const title = thread ? (reading ? "Article" : "Thread") : viewTag?.name ?? VIEW_NAMES[fixedView as keyof typeof VIEW_NAMES];
-  const total = viewTag?.count ?? counts[fixedView as keyof typeof VIEW_NAMES];
+  const title = thread ? (reading ? "Article" : "Thread") : VIEW_NAMES[fixedView as keyof typeof VIEW_NAMES];
+  const total = counts[fixedView as keyof typeof VIEW_NAMES];
   // The composer adds a comment to the original post unless Reply selects a parent.
   const composerContext = context ?? (rootPost ? { post: rootPost } : null);
 
@@ -827,39 +761,7 @@ export function App() {
             <FixedRow name={VIEW_NAMES.articles} path={ARTICLE_ICON} color="#b5532f" count={counts.articles} current={articles} onClick={() => go("articles")} />
             <FixedRow name={VIEW_NAMES.favorites} path={FAVORITE_ICON} color="#93601b" count={counts.favorites} current={favorites} onClick={() => go("favorites")} />
             <FixedRow name={VIEW_NAMES.tasks} path={TASKS_ICON} color="#3a7d5c" count={counts.tasks} current={tasks} onClick={() => go("tasks")} />
-            <FixedRow name={VIEW_NAMES.untagged} path={UNTAGGED_ICON} color="#8e8e93" count={counts.untagged} current={view === "untagged"} onClick={() => go("untagged")} />
             <FixedRow name={VIEW_NAMES.trash} path={TRASH_ICON} color="#636366" count={counts.trash} current={trash} onClick={() => go("trash")} />
-          </div>
-          <div class="list">
-            <div class="list-head">
-              <span>Tags</span>
-              <button class="icon-btn small" aria-label="New tag" title="New tag" onClick={() => setEditor({})}>
-                <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-                  <path d="M7 2v10M2 7h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-                </svg>
-              </button>
-            </div>
-            <TagList
-              tags={tags}
-              view={view}
-              scroller={sideScroll}
-              onOpen={go}
-              onMenu={(tag, x, y) => setMenu({ tag, x, y })}
-              onReorder={(ids) => {
-                setTags(ids.map((id) => byId.get(id)!));
-                Tags.reorder(ids).catch((e) => showToast(message(e)));
-              }}
-            />
-            {!tags.length ? (
-              <button class="row" onClick={() => setEditor({})}>
-                <span class="tile" style={{ width: "28px", height: "28px", borderRadius: "7px", border: "1px dashed var(--faint)", boxShadow: "none", color: "var(--muted)" }}>
-                  +
-                </span>
-                <span class="name" style={{ color: "var(--muted)" }}>
-                  Create your first tag
-                </span>
-              </button>
-            ) : null}
           </div>
           <Heatmap days={days} range={range} onChange={setRange} />
         </div>
@@ -870,12 +772,10 @@ export function App() {
         {writing ? (
           <ArticleEditor
             key={writing.post?.id ?? "new"}
-            tags={tags}
             post={writing.post}
             seed={writing.seed}
             headClass={"head" + (side && !narrow ? "" : " inset")}
             revealSidebar={() => setSide(true)}
-            onCreateTag={createTag}
             onOpenImage={openImage}
             onChange={(t) => {
               if (!writing.post) writingText.current = t;
@@ -901,7 +801,6 @@ export function App() {
               </svg>
             </button>
           ) : null}
-          {viewTag ? <Tile tag={viewTag} size={24} /> : null}
           <span class="title">{title}</span>
           {thread ? null : <span class="sub">{sub}</span>}
           {backlinkCount ? (
@@ -913,11 +812,6 @@ export function App() {
                 Backlinks<span class="n">{backlinkCount}</span>
               </button>
             </div>
-          ) : null}
-          {viewTag ? (
-            <button class="ghost" onClick={() => setEditor({ tag: viewTag })}>
-              Edit tag
-            </button>
           ) : null}
           {trash && counts.trash ? (
             <button class="ghost" onClick={emptyTrash}>
@@ -957,7 +851,7 @@ export function App() {
                 {query ? (
                   <>
                     <strong>No posts match “{query}”</strong>
-                    {dated ? "Try fewer words, or another date." : favorites || tasks ? "Try fewer words, or switch views." : "Try fewer words, or another tag."}
+                    {dated ? "Try fewer words, or another date." : "Try fewer words, or switch views."}
                   </>
                 ) : trash && !dated ? (
                   <>
@@ -971,10 +865,6 @@ export function App() {
                   <>
                     <strong>Nothing written {rangePhrase(range)}</strong>
                     Pick another date, or clear it.
-                  </>
-                ) : viewTag ? (
-                  <>
-                    <strong>Nothing in {viewTag.name} yet</strong>What you write below is tagged {viewTag.name}.
                   </>
                 ) : favorites ? (
                   <>
@@ -992,13 +882,9 @@ export function App() {
                   <>
                     <strong>No posts yet</strong>Write anything below and press Enter.
                   </>
-                ) : view === "untagged" ? (
-                  <>
-                    <strong>Every post has a tag</strong>Nice and tidy.
-                  </>
                 ) : (
                   <>
-                    <strong>Your first post goes below</strong>Write anything and press Enter. Type # to tag it.
+                    <strong>Your first post goes below</strong>Write anything and press Enter.
                   </>
                 )}
               </div>
@@ -1011,16 +897,14 @@ export function App() {
                   const comment = inConversation && p.id !== root;
                   const name = p.author || profile.username || "You";
                   const avatar = p.author ? agentByName.get(p.author)?.avatar : profile.avatar;
-                  const portrait = <Avatar name={name} avatar={avatar} agent={!!p.author} size={comment ? 36 : 20} />;
+                  const portrait = <Avatar name={name} avatar={avatar} agent={!!p.author} size={28} />;
                   if (editing === p.id) {
                     return (
                       <article key={p.id} class={comment ? "post comment editing" : "post editing"}>
                         {comment && portrait}
                         <Composer
-                          tags={tags}
                           agents={agents}
                           editing={p}
-                          onCreateTag={createTag}
                           onSaved={(saved) => {
                             if (kept.current.has(saved.id)) kept.current.set(saved.id, saved);
                             setPosts((ps) => ps.map((x) => (x.id === saved.id ? saved : x)));
@@ -1032,6 +916,9 @@ export function App() {
                     );
                   }
                   const replies = p.replyTo ? plural(p.replies, "reply", "replies") : plural(p.replies, "comment", "comments");
+                  // Commenting in place in a thread; elsewhere a post with comments opens them.
+                  const onComment = () => (thread || !p.replies ? answer(p) : openThread(p.id, "replies", true));
+                  const commentLabel = p.replyTo ? "Reply" : "Comment";
                   const time = trash ? (
                     <span class="time" title={new Date(p.createdAt).toLocaleString()}>{clock(p.createdAt)}</span>
                   ) : (
@@ -1044,12 +931,27 @@ export function App() {
                       {clock(p.createdAt)}
                     </button>
                   );
+                  // A post opens its thread from anywhere on it but its controls,
+                  // unless it is the thread's own post, one of its comments, or in the trash.
+                  const opens = !trash && !comment && !(thread && p.id === root);
                   return (
                     <article
                       key={p.id}
                       data-post={p.id}
+                      onClick={
+                        opens
+                          ? (e) => {
+                              const t = e.target as HTMLElement;
+                              if (t.closest("button, a, input, textarea, select, label, video, audio, [role=menu]")) return;
+                              // Selecting text isn't a click on the post.
+                              if (getSelection()?.toString()) return;
+                              openThread(p.id);
+                            }
+                          : undefined
+                      }
                       class={
                         "post" +
+                        (opens ? " opens" : "") +
                         (reading && p.id === root ? " reader" : "") +
                         (comment ? " comment" : "") +
                         (p.author ? " by-agent" : "") +
@@ -1067,7 +969,13 @@ export function App() {
                             </time>
                           </div>
                         </>
-                      ) : null}
+                      ) : reading && p.id === root ? null : (
+                        <div class="post-head">
+                          {portrait}
+                          <strong class="author">{name}</strong>
+                          {time}
+                        </div>
+                      )}
                       {showRef ? card(p.ref, "The post this replies to was deleted", "Replying to") : null}
                       {content(p)}
                       {/* Under the post it links to, a backlink needs no card of it; an article's card has none. */}
@@ -1086,17 +994,27 @@ export function App() {
                           <CommentActions post={p} onFavorite={() => toggleFavorite(p)} onReply={() => answer(p)} />
                         ) : (
                           <>
-                            {p.author || profile.username || avatar ? <span class="by">{portrait}{name}</span> : null}
-                            {time}
-                            {p.replies ? (
-                              thread || trash ? (
-                                <span class="stats">{replies}</span>
-                              ) : (
-                                <button class="replies-link" onClick={() => openThread(p.id)}>{replies}</button>
-                              )
-                            ) : view === "activities" ? (
-                              <button class="act" onClick={() => answer(p)}>Comment</button>
-                            ) : null}
+                            {trash ? (
+                              p.replies ? (
+                                <span class="stat" title={replies}>
+                                  <Glyph d={COMMENT_ICON} size={17} />
+                                  {p.replies}
+                                </span>
+                              ) : null
+                            ) : (
+                              <>
+                                <button
+                                  class="act stat"
+                                  aria-label={p.replies ? `${commentLabel} · ${replies}` : commentLabel}
+                                  title={p.replies ? `${commentLabel} · ${replies}` : commentLabel}
+                                  onClick={onComment}
+                                >
+                                  <Glyph d={COMMENT_ICON} size={17} />
+                                  {p.replies ? p.replies : null}
+                                </button>
+                                <Heart post={p} onClick={() => toggleFavorite(p)} />
+                              </>
+                            )}
                           </>
                         )}
                         {p.backlinks ? (
@@ -1113,12 +1031,8 @@ export function App() {
                             </button>
                           )
                         ) : null}
-                        {p.tags.map((id) => {
-                          const t = byId.get(id);
-                          return t ? <TagPill key={id} tag={t} onClick={() => go(id)} /> : null;
-                        })}
                         {trash ? (
-                          <span class="acts">
+                          <span class="acts trash-acts">
                             <button class="act" title="Put back in the timeline" onClick={() => restorePost(p)}>
                               <Glyph d={RESTORE_ICON} />
                               Restore
@@ -1152,15 +1066,6 @@ export function App() {
                       {trash ? null : runs.filter((r) => r.post === p.id).map(agentRun)}
                       {postMenu?.id === p.id && !trash ? (
                         <Menu label="Post actions" at={postMenu.anchor} onClose={closePostMenu}>
-                          <button class="menu-item" role="menuitem" onClick={menuAct(() => answer(p))}>
-                            <Glyph d={REPLY_ICON} />
-                            {p.replyTo ? "Reply" : "Comment"}
-                          </button>
-                          <button class="menu-item" role="menuitem" onClick={menuAct(() => toggleFavorite(p))}>
-                            <Glyph d={FAVORITE_ICON} />
-                            {p.favorite ? "Remove from Favorites" : "Add to Favorites"}
-                          </button>
-                          <div class="menu-sep" role="separator" />
                           <button class="menu-item" role="menuitem" onClick={menuAct(() => (p.title ? setWriting({ post: p }) : setEditing(p.id)))}>
                             <Glyph d={EDIT_ICON} />
                             Edit
@@ -1201,11 +1106,8 @@ export function App() {
         {/* Hidden rather than gone in the trash and Articles, so a draft survives a look in them. */}
         <div class="composer-slot" hidden={trash || articles || !!writing || (thread && !composerContext)}>
           <Composer
-            tags={tags}
             agents={agents}
-            viewTag={viewTag}
             inputRef={draftRef}
-            onCreateTag={createTag}
             context={composerContext}
             onClearContext={context ? () => setContext(null) : undefined}
             onPosted={(p) => {
@@ -1221,54 +1123,11 @@ export function App() {
                 return setPart("replies");
               }
               if (thread) setView(back);
-              else if (
-                view !== "activities" &&
-                view !== "posts" &&
-                view !== "untagged" &&
-                !(tasks && openTasks(p.body) > 0) &&
-                !p.tags.some((id) => id === view || (viewTag && isNestedUnder(byId.get(id)?.name ?? "", viewTag.name)))
-              )
-                setView("activities");
-              else if (view === "untagged" && p.tags.length) setView("activities");
+              else if (view !== "activities" && view !== "posts" && !(tasks && openTasks(p.body) > 0)) setView("activities");
             }}
           />
         </div>
       </main>
-
-      {menu && byId.has(menu.tag.id)
-        ? (() => {
-            const mt = byId.get(menu.tag.id)!;
-            const at = siblingsOf(tagTree(tags), mt.id);
-            return (
-              <TagContextMenu
-                tag={mt}
-                x={menu.x}
-                y={menu.y}
-                canMoveUp={(at?.index ?? 0) > 0}
-                canMoveDown={!!at && at.index < at.ids.length - 1}
-                nested={nestedCount(mt)}
-                onShow={() => go(mt.id)}
-                onEdit={() => setEditor({ tag: mt })}
-                onNew={() => setEditor({ parent: mt })}
-                onMove={(by) => moveTag(mt, by)}
-                onDelete={() => deleteTag(mt)}
-                onClose={closeMenu}
-              />
-            );
-          })()
-        : null}
-
-      {editor ? (
-        <TagEditor
-          tag={editor.tag}
-          parent={editor.parent}
-          nested={editor.tag ? nestedCount(editor.tag) : 0}
-          defaultColor={COLORS[tags.length % COLORS.length]!}
-          onSave={saveTag}
-          onDelete={editor.tag ? () => deleteTag(editor.tag!) : undefined}
-          onClose={() => setEditor(null)}
-        />
-      ) : null}
 
       {lightbox ? (
         <button

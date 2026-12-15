@@ -28,15 +28,9 @@ func renderText(w io.Writer, v any) error {
 		}
 		fmt.Fprintf(w, "Tori %s\n", x.Version)
 		fmt.Fprintf(w, "Library: %s%s\n", x.LibraryPath, suffix)
-		fmt.Fprintf(w, "Posts: %d active (%d posts, %d articles), %d favorites, %d untagged, %d in trash; %d open tasks\n", x.Counts.All, x.Counts.Posts, x.Counts.Articles, x.Counts.Favorites, x.Counts.Untagged, x.Counts.Trash, x.Counts.Tasks)
+		fmt.Fprintf(w, "Posts: %d active (%d posts, %d articles), %d favorites, %d in trash; %d open tasks\n", x.Counts.All, x.Counts.Posts, x.Counts.Articles, x.Counts.Favorites, x.Counts.Trash, x.Counts.Tasks)
 		fmt.Fprintf(w, "Attachments: %d (%s)\n", x.Attachments, formatBytes(x.SizeBytes))
 		fmt.Fprintf(w, "Look: appearance=%s font=%s fontSize=%dpx\n", x.Look.Appearance, x.Look.Font, x.Look.FontSize)
-		if len(x.Tags) > 0 {
-			fmt.Fprintln(w, "Tags:")
-			for _, t := range x.Tags {
-				fmt.Fprintf(w, "  %s %s (%s, %d posts)\n", t.Icon, t.Name, t.ID, t.Count)
-			}
-		}
 		return nil
 	case cliPost:
 		renderTextPost(w, x)
@@ -83,32 +77,12 @@ func renderText(w io.Writer, v any) error {
 			if t.Done {
 				box = "[x]"
 			}
-			tagPart := ""
-			if len(t.Tags) > 0 {
-				names := make([]string, len(t.Tags))
-				for i, tg := range t.Tags {
-					names[i] = "#" + tg.Name
-				}
-				tagPart = "  (" + strings.Join(names, ", ") + ")"
-			}
-			fmt.Fprintf(w, "%s %s:%d %s%s\n", box, t.PostID, t.Line, t.Text, tagPart)
+			fmt.Fprintf(w, "%s %s:%d %s\n", box, t.PostID, t.Line, t.Text)
 		}
 		if x.HasMore {
 			fmt.Fprintln(w, "(more tasks matched; pass a higher --limit)")
 		}
 		return nil
-	case []Tag:
-		if len(x) == 0 {
-			_, err := fmt.Fprintln(w, "(no tags)")
-			return err
-		}
-		for _, t := range x {
-			fmt.Fprintf(w, "%s %s (%s, %s, %d posts)\n", t.Icon, t.Name, t.ID, t.Color, t.Count)
-		}
-		return nil
-	case Tag:
-		_, err := fmt.Fprintf(w, "%s %s (%s, %s, %d posts)\n", x.Icon, x.Name, x.ID, x.Color, x.Count)
-		return err
 	case []DayCount:
 		if len(x) == 0 {
 			_, err := fmt.Fprintln(w, "(no activity)")
@@ -131,7 +105,7 @@ func renderText(w io.Writer, v any) error {
 		}
 		return nil
 	case cliExportResult:
-		_, err := fmt.Fprintf(w, "Exported %d posts and %d tags to %s\n", x.Posts, x.Tags, x.Path)
+		_, err := fmt.Fprintf(w, "Exported %d posts to %s\n", x.Posts, x.Path)
 		return err
 	case cliExportStdout, cliSchemaOutput:
 		return writeJSON(w, x, true)
@@ -170,17 +144,6 @@ func renderTextPost(w io.Writer, p cliPost) {
 		header += " · reply to deleted post"
 	} else if p.ReplyTo != "" {
 		header += fmt.Sprintf(" · reply to %s", p.ReplyTo)
-	}
-	if len(p.Tags) > 0 {
-		tags := make([]string, len(p.Tags))
-		for i, t := range p.Tags {
-			if t.Name != "" {
-				tags[i] = "#" + t.Name
-			} else {
-				tags[i] = t.ID
-			}
-		}
-		header += " · " + strings.Join(tags, " ")
 	}
 	fmt.Fprintln(w, header)
 	if p.Title != "" {

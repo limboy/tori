@@ -12,13 +12,13 @@ import (
 )
 
 func TestArticles(t *testing.T) {
-	posts, _, _ := openTest(t)
+	posts, _ := openTest(t)
 	note, err := posts.Create(NewPost{Body: "a quick thought"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	long := strings.Repeat("word ", 4000) // past a post's limit, within an article's
-	art, err := posts.Create(NewPost{Title: "  Why I stopped\n using folders ", Body: long, Tags: []string{starterTags[0].ID}})
+	art, err := posts.Create(NewPost{Title: "  Why I stopped\n using folders ", Body: long})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestArticles(t *testing.T) {
 	if _, err := posts.Update(art.ID, NewPost{Body: "shorter now"}); err == nil {
 		t.Fatal("an article's edit without a title should be refused")
 	}
-	edited, err := posts.Update(art.ID, NewPost{Title: "Folders, revisited", Body: "shorter now", Tags: art.Tags})
+	edited, err := posts.Update(art.ID, NewPost{Title: "Folders, revisited", Body: "shorter now"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestArticles(t *testing.T) {
 }
 
 func TestTitleMigrationFromV6(t *testing.T) {
-	posts, _, _ := openTest(t)
+	posts, _ := openTest(t)
 	post, err := posts.Create(NewPost{Body: "written before articles"})
 	if err != nil {
 		t.Fatal(err)

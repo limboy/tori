@@ -4,8 +4,8 @@
 // shows one in a timeline.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { isCallError } from "mygo-runtime";
-import { Files, Posts, type Attachment, type Post, type Tag } from "./mygo";
-import { TagMenu, Tile, composing } from "./tags";
+import { Files, Posts, type Attachment, type Post } from "./mygo";
+import { composing } from "./keys";
 import { isVideo, toBase64 } from "./composer";
 import { Markdown } from "./markdown";
 import { FILE_REF, coverOf, insertBlock, measure, mediaRefs, prefix, uploadToken, withoutMedia, wrap, wrapSet, type Edit } from "./media";
@@ -73,7 +73,7 @@ export function ArticleCard({ post, onOpen }: { post: Post; onOpen: () => void }
 }
 
 /** What a new article holds, to bring it back after it was closed. */
-export type ArticleText = { title: string; body: string; tags: string[] };
+export type ArticleText = { title: string; body: string };
 
 /** A file the editor can place: a picture, or a video the page can play. */
 const isMedia = (f: File) => f.type.startsWith("image/") || isVideo({ mime: f.type, name: f.name });
@@ -114,14 +114,12 @@ function Tool({ icon, label, onClick, disabled }: { icon: keyof typeof ICONS; la
  * files the text places, and any it had that its text never placed.
  */
 export function ArticleEditor(props: {
-  tags: Tag[];
   post?: Post;
   /** What a new article starts with. */
   seed?: ArticleText;
   /** The header's class, for the sidebar's inset. */
   headClass: string;
   revealSidebar: () => void;
-  onCreateTag: (name: string) => Promise<Tag>;
   /** Opens a picture of the preview in the viewer, among the others. */
   onOpenImage?: (url: string, all: string[]) => void;
   onChange?: (text: ArticleText) => void;
@@ -129,11 +127,9 @@ export function ArticleEditor(props: {
   onSaved: (p: Post) => void;
   onClose: () => void;
 }) {
-  const { post, tags } = props;
+  const { post } = props;
   const [title, setTitle] = useState(post?.title ?? props.seed?.title ?? "");
   const [body, setBody] = useState(post?.body ?? props.seed?.body ?? "");
-  const [chosen, setChosen] = useState<string[]>(post?.tags ?? props.seed?.tags ?? []);
-  const [menu, setMenu] = useState(false);
   const [status, setStatus] = useState(post ? "Saved" : "");
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
@@ -149,8 +145,8 @@ export function ArticleEditor(props: {
   // The edit not saved yet, and the save under way.
   const pending = useRef(false);
   const saving = useRef<Promise<unknown> | null>(null);
-  const latest = useRef({ title, body, chosen });
-  latest.current = { title, body, chosen };
+  const latest = useRef({ title, body });
+  latest.current = { title, body };
   // The post's files its text didn't place when it opened: kept, whatever the text does.
   const loose = useRef((post?.attachments ?? []).map((a) => a.id).filter((id) => !mediaRefs(post?.body ?? "").includes(id)));
   // What to select once the text a toolbar button wrote is on the page.
@@ -158,7 +154,6 @@ export function ArticleEditor(props: {
   const seq = useRef(0);
   const drags = useRef(0);
 
-  const byId = new Map(tags.map((t) => [t.id, t]));
   const over = body.length > MAX_BODY || title.length > MAX_TITLE;
   const canPublish = !!title.trim() && !over && !sending && !adding;
   const attachments = (text: string) => [...new Set([...mediaRefs(text), ...loose.current])];
@@ -167,8 +162,6 @@ export function ArticleEditor(props: {
     // A new article starts at its title; an article with one, at its text.
     (title ? bodyRef : titleRef).current?.focus();
   }, []);
-  // Drop tags that were deleted.
-  useEffect(() => setChosen((c) => c.filter((id) => tags.some((t) => t.id === id))), [tags]);
 
   // The text grows the page, which scrolls, rather than scrolling itself.
   useLayoutEffect(() => {
@@ -188,7 +181,7 @@ export function ArticleEditor(props: {
     if (!post) return;
     clearTimeout(timer.current);
     pending.current = false;
-    const { title, body, chosen } = latest.current;
+    const { title, body } = latest.current;
     if (!title.trim()) {
       setStatus("");
       setError("An article needs a title");
@@ -198,7 +191,6 @@ export function ArticleEditor(props: {
     const run = Posts.update(post.id, {
       title,
       body,
-      tags: chosen,
       attachments: attachments(body),
       replyTo: "",
     }).then(
@@ -220,7 +212,7 @@ export function ArticleEditor(props: {
   const changed = (next: Partial<ArticleText>) => {
     setError("");
     const now = latest.current;
-    const text = { title: next.title ?? now.title, body: next.body ?? now.body, tags: next.tags ?? now.chosen };
+    const text = { title: next.title ?? now.title, body: next.body ?? now.body };
     props.onChange?.(text);
     if (!post) return;
     pending.current = true;
@@ -302,7 +294,7 @@ export function ArticleEditor(props: {
     setSending(true);
     setError("");
     try {
-      const p = await Posts.create({ title, body, tags: chosen, attachments: attachments(body), replyTo: "" });
+      const p = await Posts.create({ title, body, attachments: attachments(body), replyTo: "" });
       props.onPublished(p);
     } catch (e) {
       setError(message(e));
@@ -321,7 +313,7 @@ export function ArticleEditor(props: {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       post ? done() : publish();
-    } else if (e.key === "Escape" && !menu) {
+    } else if (e.key === "Escape") {
       e.preventDefault();
       post ? done() : props.onClose();
     }
@@ -340,12 +332,6 @@ export function ArticleEditor(props: {
     if (!m) return;
     e.preventDefault();
     apply((s, a, b) => wrap(s, a, b, ...m));
-  };
-
-  const toggleTag = (id: string) => {
-    const next = chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id];
-    setChosen(next);
-    changed({ tags: next });
   };
 
   const host = {
@@ -467,46 +453,6 @@ export function ArticleEditor(props: {
               }
             }}
           />
-          <div class="writer-tags">
-            {chosen.map((id) => {
-              const t = byId.get(id);
-              if (!t) return null;
-              return (
-                <span key={id} class="chip">
-                  <Tile tag={t} size={24} soft />
-                  {t.name}
-                  <button aria-label={`Remove tag ${t.name}`} onClick={() => toggleTag(id)}>
-                    <svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true">
-                      <path d="M2 2l6 6M8 2l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-                    </svg>
-                  </button>
-                </span>
-              );
-            })}
-            <span class="tag-anchor">
-              <button class="tool dashed" aria-expanded={menu} onMouseDown={(e) => menu && e.stopPropagation()} onClick={() => setMenu(!menu)}>
-                <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true">
-                  <path d="M5 1.5L3.5 12.5M10.5 1.5L9 12.5M1.5 4.5h11M1 9.5h11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
-                </svg>
-                {chosen.length ? "Tag" : "Add tag"}
-              </button>
-              {menu ? (
-                <TagMenu
-                  class="below"
-                  tags={tags}
-                  selected={chosen}
-                  onToggle={toggleTag}
-                  onCreate={(name) =>
-                    props.onCreateTag(name).then(
-                      (t) => !chosen.includes(t.id) && toggleTag(t.id),
-                      (e) => setError(message(e)),
-                    )
-                  }
-                  onClose={() => setMenu(false)}
-                />
-              ) : null}
-            </span>
-          </div>
           {preview ? (
             <div class="writer-preview">
               {body.trim() ? <Markdown text={body} article host={host} /> : <p class="writer-empty">Nothing written yet.</p>}

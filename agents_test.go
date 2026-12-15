@@ -124,7 +124,7 @@ echo '{"type":"agent_end","messages":[]}'`
 
 func openAgents(t *testing.T, pi string) (*Agents, *Posts) {
 	t.Helper()
-	posts, _, _ := openTest(t)
+	posts, _ := openTest(t)
 	cfg := loadConfig(filepath.Join(t.TempDir(), "settings.json"))
 	if err := cfg.update(func(c *configData) { c.PiPath = pi }); err != nil {
 		t.Fatal(err)
@@ -169,7 +169,7 @@ func TestAgentReplies(t *testing.T) {
 	if st := a.Pi(); st.Version != "9.9.9" || st.Setting == "" {
 		t.Fatalf("Pi() = %+v", st)
 	}
-	post, err := posts.Create(NewPost{Body: "@pi what's a good name for a cat?", Tags: []string{"t_starter_ideas"}})
+	post, err := posts.Create(NewPost{Body: "@pi what's a good name for a cat?"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestAgentReplies(t *testing.T) {
 		}
 		return false
 	})
-	if reply.Author != "pi" || reply.Body != "Hello from pi" || !slices.Equal(reply.Tags, []string{"t_starter_ideas"}) {
+	if reply.Author != "pi" || reply.Body != "Hello from pi" {
 		t.Fatalf("reply = %+v", reply)
 	}
 	waitFor(t, "the run to end", func() bool { return len(a.Runs()) == 0 })
@@ -325,7 +325,7 @@ func TestAgentPromptTrimsLongThreads(t *testing.T) {
 }
 
 func TestAuthorMigrationFromV7(t *testing.T) {
-	posts, _, _ := openTest(t)
+	posts, _ := openTest(t)
 	post, err := posts.Create(NewPost{Body: "written before agents"})
 	if err != nil {
 		t.Fatal(err)

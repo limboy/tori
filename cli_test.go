@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"database/sql"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -161,7 +160,7 @@ func TestCLIInfoVersionSchemaHelp(t *testing.T) {
 	lib := newTestLib(t)
 
 	info := mustCLIJSON[cliInfo](t, lib, "", "info")
-	if info.Version != cliVersion() || info.LibraryPath != lib || len(info.Tags) != len(starterTags) {
+	if info.Version != cliVersion() || info.LibraryPath != lib {
 		t.Fatalf("unexpected info: %+v", info)
 	}
 
@@ -220,82 +219,38 @@ func TestCLIInfoVersionSchemaHelp(t *testing.T) {
 	}
 }
 
-func TestCLITags(t *testing.T) {
+// Tori has no tags: the tag commands and flags are gone.
+func TestCLINoTags(t *testing.T) {
 	lib := newTestLib(t)
-
-	tags := mustCLIJSON[[]Tag](t, lib, "", "tag", "list")
-	if len(tags) != len(starterTags) {
-		t.Fatalf("got %d starter tags", len(tags))
-	}
-
-	created := mustCLIJSON[Tag](t, lib, "", "tag", "create", "Projects", "--icon", "🚀", "--color", "#3f9b5c")
-	if created.Name != "Projects" || created.Icon != "🚀" || created.Color != "#3f9b5c" {
-		t.Fatalf("created tag = %+v", created)
-	}
-
-	// Duplicate fails with exit 4 (conflict).
-	code, _, errOut := runCLIWith(t, lib, "", "tag", "create", "projects")
-	if code != exitConflict || !strings.Contains(errOut, `"conflict"`) {
-		t.Fatalf("duplicate tag got exit %d stderr=%s", code, errOut)
-	}
-
-	// --if-not-exists returns existing tag cleanly.
-	dup := mustCLIJSON[Tag](t, lib, "", "tag", "create", "projects", "--if-not-exists")
-	if dup.ID != created.ID {
-		t.Fatalf("if-not-exists returned %+v, want %+v", dup, created)
-	}
-
-	// Invalid hex color fails with exit 2.
-	code, _, _ = runCLIWith(t, lib, "", "tag", "create", "BadColor", "--color", "red")
-	if code != exitUsage {
-		t.Fatalf("bad color expected exit 2, got %d", code)
-	}
-
-	// Patch update preserves icon and color when only --name is changed.
-	updated := mustCLIJSON[Tag](t, lib, "", "tag", "update", "Projects", "--name", "Active Projects")
-	if updated.Name != "Active Projects" || updated.Icon != "🚀" || updated.Color != "#3f9b5c" {
-		t.Fatalf("updated tag = %+v", updated)
-	}
-
-	// Partial reorder moves specified tags to the front and keeps remaining tags.
-	reordered := mustCLIJSON[[]Tag](t, lib, "", "tag", "reorder", "Active Projects", "Decisions")
-	if len(reordered) != 5 || reordered[0].Name != "Active Projects" || reordered[1].Name != "Decisions" {
-		t.Fatalf("reordered = %+v", reordered)
-	}
-
-	// Delete requires --yes.
-	code, _, errOut = runCLIWith(t, lib, "", "tag", "delete", "Active Projects")
-	if code != exitUsage || !strings.Contains(errOut, `"confirmation_required"`) {
-		t.Fatalf("tag delete without --yes got exit %d stderr=%s", code, errOut)
-	}
-
-	delRes := mustCLIJSON[map[string]any](t, lib, "", "tag", "delete", "Active Projects", "--yes")
-	if delRes["deleted"] != true {
-		t.Fatalf("tag delete res = %+v", delRes)
-	}
-	after := mustCLIJSON[[]Tag](t, lib, "", "tag", "list")
-	if len(after) != len(starterTags) {
-		t.Fatalf("after delete got %d tags", len(after))
+	for _, args := range [][]string{
+		{"tag", "list"},
+		{"post", "create", "an idea", "--tag", "Ideas"},
+		{"post", "list", "--tag", "Ideas"},
+		{"post", "list", "--view", "untagged"},
+	} {
+		if code, _, _ := runCLIWith(t, lib, "", args...); code != exitUsage {
+			t.Fatalf("%v expected exit 2, got %d", args, code)
+		}
 	}
 }
 
 func TestCLIPostsCRUDAndSearch(t *testing.T) {
 	lib := newTestLib(t)
 
-	// Positional body + --tag by name
-	p1 := mustCLIJSON[cliPost](t, lib, "", "post", "create", "first idea note", "--tag", "Ideas")
-	if p1.Body != "first idea note" || p1.URL != "tori://post/"+p1.ID || len(p1.Tags) != 1 || p1.Tags[0].Name != "Ideas" {
+	// Positional body
+	p1 := mustCLIJSON[cliPost](t, lib, "", "post", "create", "first idea note")
+	if p1.Body != "first idea note" || p1.URL != "tori://post/"+p1.ID {
 		t.Fatalf("p1 = %+v", p1)
 	}
 
-	// Leading dash via --body and --, plus #Tag and --create-tags
-	p2 := mustCLIJSON[cliPost](t, lib, "", "post", "create", "--body", "- [ ] milk", "--tag", "#Reading", "--tag", "Errands", "--create-tags")
-	if p2.Body != "- [ ] milk" || len(p2.Tags) != 2 || len(p2.Tasks) != 1 || p2.Tasks[0].Text != "milk" {
+	// Leading dash via --body and --
+	p2 := mustCLIJSON[cliPost](t, lib, "", "post", "create", "--body", "- [ ] milk")
+	if p2.Body != "- [ ] milk" || len(p2.Tasks) != 1 || p2.Tasks[0].Text != "milk" {
 		t.Fatalf("p2 = %+v", p2)
 	}
 
 	p3 := mustCLIJSON[cliPost](t, lib, "", "post", "create", "--", "- [ ] bread")
-	if p3.Body != "- [ ] bread" || len(p3.Tags) != 0 {
+	if p3.Body != "- [ ] bread" {
 		t.Fatalf("p3 = %+v", p3)
 	}
 
@@ -317,19 +272,13 @@ func TestCLIPostsCRUDAndSearch(t *testing.T) {
 		t.Fatalf("p6 = %+v", p6)
 	}
 
-	// Unknown tag without --create-tags -> exit 3
-	code, _, _ := runCLIWith(t, lib, "", "post", "create", "bad tag", "--tag", "MissingTag")
-	if code != exitNotFound {
-		t.Fatalf("unknown tag expected exit 3, got %d", code)
-	}
-
 	// post get by id and tori://post/<id>
 	got := mustCLIJSON[cliPost](t, lib, "", "post", "get", p1.ID)
 	gotLink := mustCLIJSON[cliPost](t, lib, "", "post", "get", p1.URL)
 	if got.ID != p1.ID || gotLink.ID != p1.ID {
 		t.Fatalf("post get mismatch: %+v / %+v", got, gotLink)
 	}
-	code, _, _ = runCLIWith(t, lib, "", "post", "get", "p_00000000000000000000000000")
+	code, _, _ := runCLIWith(t, lib, "", "post", "get", "p_00000000000000000000000000")
 	if code != exitNotFound {
 		t.Fatalf("missing post expected exit 3, got %d", code)
 	}
@@ -348,15 +297,7 @@ func TestCLIPostsCRUDAndSearch(t *testing.T) {
 		t.Fatalf("page2 = %+v", page2)
 	}
 
-	// Filter by tag, untagged, search, date
-	byTag := mustCLIJSON[cliFeedPage](t, lib, "", "post", "list", "--tag", "Errands")
-	if len(byTag.Posts) != 1 || byTag.Posts[0].ID != p2.ID {
-		t.Fatalf("byTag = %+v", byTag)
-	}
-	untagged := mustCLIJSON[cliFeedPage](t, lib, "", "post", "list", "--view", "untagged")
-	if len(untagged.Posts) != 4 {
-		t.Fatalf("untagged = %d, want 4", len(untagged.Posts))
-	}
+	// Filter by search and date
 	searched := mustCLIJSON[cliFeedPage](t, lib, "", "search", "stdin flag")
 	if len(searched.Posts) != 1 || searched.Posts[0].ID != p5.ID {
 		t.Fatalf("searched = %+v", searched)
@@ -370,22 +311,10 @@ func TestCLIPostsCRUDAndSearch(t *testing.T) {
 		t.Fatalf("yesterday = %d, want 0", len(yest.Posts))
 	}
 
-	// post update: patch preserves tags, --add-tag, --remove-tag, --clear-tags, --tag
+	// post update patches the body
 	u1 := mustCLIJSON[cliPost](t, lib, "", "post", "update", p2.ID, "--body", "- [ ] oat milk")
-	if u1.Body != "- [ ] oat milk" || len(u1.Tags) != 2 {
+	if u1.Body != "- [ ] oat milk" {
 		t.Fatalf("u1 = %+v", u1)
-	}
-	u2 := mustCLIJSON[cliPost](t, lib, "", "post", "update", p2.ID, "--add-tag", "Ideas", "--remove-tag", "Errands")
-	if len(u2.Tags) != 2 || u2.Tags[0].Name != "Ideas" && u2.Tags[1].Name != "Ideas" {
-		t.Fatalf("u2 tags = %+v", u2.Tags)
-	}
-	u3 := mustCLIJSON[cliPost](t, lib, "", "post", "update", p2.ID, "--clear-tags")
-	if len(u3.Tags) != 0 {
-		t.Fatalf("u3 tags = %+v", u3.Tags)
-	}
-	u4 := mustCLIJSON[cliPost](t, lib, "", "post", "update", p2.ID, "--tag", "Decisions")
-	if len(u4.Tags) != 1 || u4.Tags[0].Name != "Decisions" {
-		t.Fatalf("u4 tags = %+v", u4.Tags)
 	}
 
 	// Conflicting flags & no-op update -> exit 2
@@ -393,9 +322,9 @@ func TestCLIPostsCRUDAndSearch(t *testing.T) {
 	if code != exitUsage {
 		t.Fatalf("no-op update expected exit 2, got %d", code)
 	}
-	code, _, _ = runCLIWith(t, lib, "", "post", "update", p2.ID, "--tag", "Ideas", "--add-tag", "Reading")
+	code, _, _ = runCLIWith(t, lib, "", "post", "update", p2.ID, "--clear-body", "--body", "x")
 	if code != exitUsage {
-		t.Fatalf("conflicting tag flags expected exit 2, got %d", code)
+		t.Fatalf("conflicting body flags expected exit 2, got %d", code)
 	}
 }
 
@@ -451,7 +380,7 @@ func TestCLIRepliesThreads(t *testing.T) {
 func TestCLITasks(t *testing.T) {
 	lib := newTestLib(t)
 
-	p := mustCLIJSON[cliPost](t, lib, "", "post", "create", "List:\n- [ ] alpha\n- [x] beta\n```\n- [ ] in code\n```", "--tag", "Ideas")
+	p := mustCLIJSON[cliPost](t, lib, "", "post", "create", "List:\n- [ ] alpha\n- [x] beta\n```\n- [ ] in code\n```")
 	openTasks := mustCLIJSON[cliTaskList](t, lib, "", "task", "list")
 	if len(openTasks.Tasks) != 1 || openTasks.Tasks[0].PostID != p.ID || openTasks.Tasks[0].Line != 1 || openTasks.Tasks[0].Text != "alpha" {
 		t.Fatalf("openTasks = %+v", openTasks)
@@ -460,7 +389,7 @@ func TestCLITasks(t *testing.T) {
 	if len(inView.Posts) != 1 || inView.Posts[0].ID != p.ID {
 		t.Fatalf("post list --view tasks = %+v", inView)
 	}
-	allTasks := mustCLIJSON[cliTaskList](t, lib, "", "task", "list", "--status", "all", "--tag", "Ideas")
+	allTasks := mustCLIJSON[cliTaskList](t, lib, "", "task", "list", "--status", "all")
 	if len(allTasks.Tasks) != 2 {
 		t.Fatalf("allTasks = %+v", allTasks)
 	}
@@ -508,9 +437,9 @@ func TestCLIAttachments(t *testing.T) {
 	}
 
 	// Failed post create must roll back uploaded attachments so none leak.
-	code, _, _ := runCLIWith(t, lib, "", "post", "create", "fails", "--attach", imgPath, "--tag", "DoesNotExist")
-	if code != exitNotFound {
-		t.Fatalf("expected exit 3, got %d", code)
+	code, _, _ := runCLIWith(t, lib, "", "post", "create", "fails", "--attach", imgPath, "--reply-to", "p_00000000000000000000000000")
+	if code == exitOK {
+		t.Fatal("a reply to a missing post should fail")
 	}
 	files, _ := os.ReadDir(filepath.Join(lib, "attachments"))
 	if len(files) != 1 {
@@ -654,7 +583,7 @@ func TestCLIDaysAndExport(t *testing.T) {
 	if err := os.WriteFile(attFile, []byte("attachment body"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	post := mustCLIJSON[cliPost](t, lib, "", "post", "create", "hello export", "--tag", "Ideas", "--attach", attFile)
+	post := mustCLIJSON[cliPost](t, lib, "", "post", "create", "hello export", "--attach", attFile)
 	mustCLIJSON[map[string]any](t, lib, "", "post", "favorite", post.ID)
 	page := mustCLIJSON[cliFeedPage](t, lib, "", "search", "export", "--view", "favorites")
 	if len(page.Posts) != 1 || page.Posts[0].ID != post.ID || !page.Posts[0].Favorite {
@@ -692,7 +621,7 @@ func TestCLIDaysAndExport(t *testing.T) {
 
 func TestCLITextAndPrettyFormatting(t *testing.T) {
 	lib := newTestLib(t)
-	created := mustCLIJSON[cliPost](t, lib, "", "post", "create", "- [ ] check text output", "--tag", "Ideas")
+	created := mustCLIJSON[cliPost](t, lib, "", "post", "create", "- [ ] check text output")
 
 	code, out, errOut := runCLIWith(t, lib, "", "--text", "info")
 	if code != exitOK || errOut != "" || !strings.Contains(out, "Library:") || !strings.Contains(out, "Posts: 1 active") {
@@ -700,7 +629,7 @@ func TestCLITextAndPrettyFormatting(t *testing.T) {
 	}
 
 	code, out, errOut = runCLIWith(t, lib, "", "post", "list", "--text")
-	if code != exitOK || errOut != "" || !strings.Contains(out, created.ID) || !strings.Contains(out, "#Ideas") {
+	if code != exitOK || errOut != "" || !strings.Contains(out, created.ID) {
 		t.Fatalf("--text post list unexpected: code=%d out=%q err=%q", code, out, errOut)
 	}
 
@@ -868,41 +797,6 @@ func TestCLIExportStdoutLargeLibrary(t *testing.T) {
 	}
 }
 
-func TestCLICreateTagsRollbackOnFailure(t *testing.T) {
-	lib := newTestLib(t)
-	missingFile := filepath.Join(t.TempDir(), "missing.png")
-
-	code, _, _ := runCLIWith(t, lib, "", "post", "create", "x", "--create-tags", "--tag", "GhostTag1", "--attach", missingFile)
-	if code != exitNotFound {
-		t.Fatalf("expected exit 3, got %d", code)
-	}
-
-	existing := mustCLIJSON[cliPost](t, lib, "", "post", "create", "base")
-	code, _, _ = runCLIWith(t, lib, "", "post", "update", existing.ID, "--create-tags", "--add-tag", "GhostTag2", "--add-attach", missingFile)
-	if code != exitNotFound {
-		t.Fatalf("expected exit 3, got %d", code)
-	}
-
-	tags := mustCLIJSON[[]Tag](t, lib, "", "tag", "list")
-	for _, tg := range tags {
-		if tg.Name == "GhostTag1" || tg.Name == "GhostTag2" {
-			t.Fatalf("leaked tag from failed command: %+v", tg)
-		}
-	}
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(lib, "tori.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	var ghostCount int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM tags WHERE name IN ('GhostTag1', 'GhostTag2')`).Scan(&ghostCount); err != nil {
-		t.Fatal(err)
-	}
-	if ghostCount != 0 {
-		t.Fatalf("leaked %d dirty tag tombstone(s)", ghostCount)
-	}
-}
-
 func TestCLIToriFormatPrecedence(t *testing.T) {
 	runWithEnvFormat := func(args ...string) (int, string, string) {
 		t.Helper()
@@ -932,67 +826,5 @@ func TestCLIToriFormatPrecedence(t *testing.T) {
 	code, out, errOut = runWithEnvFormat("--help")
 	if code != exitOK || errOut != "" || out == "" {
 		t.Fatalf("--help with bad TORI_FORMAT failed: code=%d out=%q err=%q", code, out, errOut)
-	}
-}
-
-func TestCLINestedTags(t *testing.T) {
-	lib := newTestLib(t)
-
-	// Canonicalization and --if-not-exists for slash-spaced nested names.
-	created := mustCLIJSON[Tag](t, lib, "", "tag", "create", "Reading / Books")
-	if created.Name != "Reading/Books" {
-		t.Fatalf("created name = %q, want Reading/Books", created.Name)
-	}
-	same := mustCLIJSON[Tag](t, lib, "", "tag", "create", "Reading / Books", "--if-not-exists")
-	if same.ID != created.ID {
-		t.Fatalf("--if-not-exists returned %+v, want %+v", same, created)
-	}
-
-	// task list --tag includes tasks from nested tags.
-	post := mustCLIJSON[cliPost](t, lib, "", "post", "create", "- [ ] Read chapter 1", "--tag", "Reading / Books")
-	tasks := mustCLIJSON[cliTaskList](t, lib, "", "task", "list", "--tag", "Reading")
-	if len(tasks.Tasks) != 1 || tasks.Tasks[0].PostID != post.ID || tasks.Tasks[0].Text != "Read chapter 1" {
-		t.Fatalf("task list --tag Reading = %+v", tasks.Tasks)
-	}
-
-	// Failed post create / update rolls back both leaf and auto-created parent tags.
-	code, _, _ := runCLIWith(t, lib, "", "post", "create", "x", "--create-tags", "--tag", "GhostParent/Child", "--tag", "bad//tag")
-	if code != exitUsage {
-		t.Fatalf("expected exit 2, got %d", code)
-	}
-	existing := mustCLIJSON[cliPost](t, lib, "", "post", "create", "base")
-	missingFile := filepath.Join(t.TempDir(), "missing.png")
-	code, _, _ = runCLIWith(t, lib, "", "post", "update", existing.ID, "--create-tags", "--add-tag", "GhostParent2/Child", "--add-attach", missingFile)
-	if code != exitNotFound {
-		t.Fatalf("expected exit 3, got %d", code)
-	}
-
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(lib, "tori.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	var ghostCount int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM tags WHERE name IN ('GhostParent', 'GhostParent/Child', 'GhostParent2', 'GhostParent2/Child')`).Scan(&ghostCount); err != nil {
-		t.Fatal(err)
-	}
-	if ghostCount != 0 {
-		t.Fatalf("leaked %d nested tag row(s) after failed command", ghostCount)
-	}
-
-	// tag delete warns about nested tags and deletes them alongside the target.
-	code, _, errOut := runCLIWith(t, lib, "", "tag", "delete", "Reading")
-	if code != exitUsage || !strings.Contains(errOut, `"confirmation_required"`) || !strings.Contains(errOut, "1 nested tag") {
-		t.Fatalf("tag delete without --yes got exit %d stderr=%s", code, errOut)
-	}
-	delRes := mustCLIJSON[map[string]any](t, lib, "", "tag", "delete", "Reading", "--yes")
-	if delRes["deleted"] != true || delRes["nestedDeleted"] != float64(1) {
-		t.Fatalf("tag delete res = %+v", delRes)
-	}
-	after := mustCLIJSON[[]Tag](t, lib, "", "tag", "list")
-	for _, tg := range after {
-		if tg.Name == "Reading" || tg.Name == "Reading/Books" {
-			t.Fatalf("tag %q survived delete", tg.Name)
-		}
 	}
 }

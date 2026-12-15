@@ -181,7 +181,6 @@ var cliGlobalFlags = []cliFlagDef{
 
 var cliGroupAliases = map[string]string{
 	"posts":       "post",
-	"tags":        "tag",
 	"tasks":       "task",
 	"attachments": "attachment",
 	"file":        "attachment",
@@ -190,13 +189,12 @@ var cliGroupAliases = map[string]string{
 
 var cliGroupSummaries = map[string]string{
 	"post":       "Create, read, update, thread, and delete posts",
-	"tag":        "List, create, update, reorder, and delete tags",
 	"task":       "List and toggle checklist tasks inside posts",
 	"trash":      "Inspect, restore, or permanently purge trashed posts",
 	"attachment": "Inspect, add, and discard attachments",
 }
 
-var cliGroupOrder = []string{"post", "tag", "task", "trash", "attachment"}
+var cliGroupOrder = []string{"post", "task", "trash", "attachment"}
 
 func defaultGlobalOpts() cliGlobalOpts {
 	opts := cliGlobalOpts{

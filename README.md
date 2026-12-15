@@ -2,23 +2,22 @@
 
 A personal timeline for your own thoughts: a tiny, private Twitter that lives on your Mac.
 
-Write a line, press Enter, and it's saved. Tags keep it findable later. Tori stores your library locally on your Mac. Asking an agent to reply shares conversation context with its model provider. Inspired by [flomo](https://flomoapp.com), with a composer that feels like a chat app.
+Write a line, press Enter, and it's saved. Search finds it again later. Tori stores your library locally on your Mac. Asking an agent to reply shares conversation context with its model provider. Inspired by [flomo](https://flomoapp.com), with a composer that feels like a chat app.
 
-![Tori's main window: a sidebar of tags with emoji icons and counts, a timeline of posts grouped by day, and a composer at the bottom](docs/screenshots/light.png)
+![Tori's main window: a sidebar of views with counts, a timeline of posts grouped by day, each with its author, and a composer at the bottom](docs/screenshots/light.png)
 
 ## Features
 
 **Writing**
 
 - Enter to post, Shift+Enter for a new line.
-- Type `#` to tag as you write. Pick an existing tag or create a new one without leaving the keyboard.
 - Paste or drop images and files. Very long pastes become a text attachment instead of filling the post.
 - Light Markdown: **bold**, *italic*, `code`, quotes, lists, code blocks and links.
 - Checklists: write `- [ ] milk` and tick the box right in the timeline. Tasks in the sidebar gathers every post with something left to tick, and counts the open tasks.
 
 **Articles**
 
-- For something longer than a post, open Articles in the sidebar and choose Write article: a title, tags, and as much text as you need, with `##` headings, quotes, lists and `---` rules. The toolbar formats the text, and Preview shows it as it will read.
+- For something longer than a post, open Articles in the sidebar and choose Write article: a title and as much text as you need, with `##` headings, quotes, lists and `---` rules. The toolbar formats the text, and Preview shows it as it will read.
 - Drop, paste or pick pictures and videos to put them where the cursor is. Each shows at a size that suits its shape: a wide one as wide as the text, a tall one narrowed to fit the window. Write a caption as `![A caption](…)`; click a picture to view it full size, and step through the article's pictures with ← →.
 - Several pictures at once become a `:::gallery`, a strip that scrolls sideways; the Collage button makes `:::collage layout="1-3"`, rows of 1 to 3 pictures that keep their proportions.
 - Publish (⌘↩) posts it; Discard (Esc) throws it away, and Undo in the toast brings it back. There are no drafts.
@@ -27,9 +26,9 @@ Write a line, press Enter, and it's saved. Tags keep it findable later. Tori sto
 
 **Comments, replies and links**
 
-- In Activities, click Comment or the comment count to open a thread. Write a comment on the original post or article, or choose Reply under a comment to answer it. Each comment and its replies share one vertical line. Replying to a reply keeps it in that group. Esc returns the composer to a new comment.
+- Each post shows who wrote it, with their photo, username and time. Click anywhere on a post to open its thread. Under it, the speech bubble shows how many comments it has: click it to open the thread, or to comment on a post that has none yet. Write a comment on the original post or article, or choose Reply under a comment to answer it. Each comment and its replies share one vertical line. Replying to a reply keeps it in that group. Esc returns the composer to a new comment.
 - Set your username and photo in Settings → Profile. In Settings → Agents, choose Edit to give an agent its own photo. Photos are cropped to a square and saved locally.
-- Click the heart on a comment or reply to add it to Favorites. Click again to remove it.
+- Click the heart on any post, comment or reply to add it to Favorites. Click again to remove it.
 - To build on a post without replying, copy its link and paste it into a new one. The linked post shows as a card under what you wrote (a line that is only the link turns into the card), and it counts your post among its backlinks.
 - Deleting a post keeps its replies; they say it was deleted.
 
@@ -39,42 +38,30 @@ Write a line, press Enter, and it's saved. Tags keep it findable later. Tori sto
 - **Privacy.** When you mention an agent or reply to one, pi sends your post and thread history to the configured model provider. This can include excerpts from linked posts, attached text, local file paths and up to four images from the two most recent posts. With a remote provider, this content leaves your Mac even when tools are off.
 - Agents are [pi](https://pi.dev), the coding agent, run on your Mac with your own pi logins and API keys. Tori finds pi where your shell would; if it can't, enter its path in Settings → Agents.
 - `@pi` is built in: pi with your default model, no tools, answering from the conversation. Add agents of your own in Settings → Agents, each with a name, a model picked from those pi can use, a thinking level that model supports, the pi tools it may use and instructions of its own, such as an `@editor` that tightens your prose or a `@critic` that pokes holes.
-- While an agent works, its reply streams into the thread. Click Stop to interrupt it. If it can’t answer, you’ll see the error and a Retry button. Its reply carries its name and your post's tags.
+- While an agent works, its reply streams into the thread. Click Stop to interrupt it. If it can’t answer, you’ll see the error and a Retry button. Its reply carries its name.
 - An agent with tools can use them on your Mac, and reads your posts with the `tori` command. Agents only answer posts written in the app, not ones made with the CLI.
-
-**Tags come first**
-
-- Every tag has an emoji, a colour and a live post count in the sidebar.
-- Click a tag to see only its posts. New posts written there get that tag automatically.
-- Nest tags with a slash: `#reading/books` sits under Reading, which is made for you if it doesn't exist yet. A tag's view and count include the tags nested under it, and renaming or deleting a tag takes them along.
-- Drag tags to reorder them among their siblings. Right-click a tag to rename it, change its icon or colour, or add a tag nested under it.
-- Edit any post in place from its hover menu: its text, tags and attachments. Untagged posts have their own view.
 
 **Finding and keeping**
 
-- Add or remove a post from Favorites using its ellipsis menu.
+- Edit any post in place from its ··· menu: its text and attachments.
 - Search across posts and attachment names.
 - Deleted posts go to the Trash for 30 days. Restore them from there, or delete them forever.
-- Copy a post's link (`tori://post/p_...`) from its hover menu. Paste it into another post, or into any app, and clicking it opens that post's thread in Tori.
+- Copy a post's link (`tori://post/p_...`) from its ··· menu. Paste it into another post, or into any app, and clicking it opens that post's thread in Tori.
 - Backlinks: a post that other posts link to says how many, next to its replies. Click it to see them in the post's thread, under Backlinks, each beside the post it links to.
 - File → Export (⌘E) saves everything as JSON, with a folder of your attachments.
 
-| A tag view, in dark mode | Tagging while you type |
+| Dark mode | Asking an agent while you type |
 | --- | --- |
-| ![The Reading tag view in dark mode, showing a quote, a PDF attachment and a short note](docs/screenshots/dark.png) | ![The composer with "#rea" typed and a tag picker offering Reading or creating a new tag](docs/screenshots/compose.png) |
-
-![The tag editor: name, a grid of emoji icons and a row of colours](docs/screenshots/tags.png)
+| ![The timeline in dark mode, showing a quote, a PDF attachment and a short note](docs/screenshots/dark.png) | ![The composer with "@p" typed and a picker offering the agents](docs/screenshots/compose.png) |
 
 ### Keyboard shortcuts
 
 | Shortcut | Action |
 | --- | --- |
 | Enter / Shift+Enter | Post / new line |
-| `#` | Tag the post you're writing |
 | ⌘L | Jump to the composer |
 | ⌘F | Search |
 | ⌘0 | Activities (posts and articles) |
-| ⌘1 – ⌘9 | Open the first nine tags |
 | ⌘\ | Show or hide the sidebar |
 | ⌘E | Export |
 | ⌘, | Settings |
@@ -86,7 +73,7 @@ Tori stores your library locally without a Tori account or sync service. The def
 
 ```
 ~/Library/Application Support/Tori/
-├── tori.db         SQLite database: posts, tags and links between them
+├── tori.db         SQLite database: posts, replies and links between them
 └── attachments/    images and files you added
 ```
 
@@ -124,20 +111,19 @@ AI agents can inspect the full command and flag contract with `tori schema`.
 
 ```bash
 tori schema                                        # full JSON spec of commands, args, flags, and exit codes
-tori info                                          # library location, counts, tags, and look settings
-tori post list --limit 10                          # recent posts with resolved tags, tasks, and file paths
+tori info                                          # library location, counts, and look settings
+tori post list --limit 10                          # recent posts with tasks and file paths
 tori post list --view favorites                    # saved favorites
 tori post list --view tasks                        # posts with open checklist tasks
 tori post favorite p_...                           # add a post to Favorites
 tori post unfavorite tori://post/p_...              # remove a post from Favorites
-tori post create "Captured an idea" --tag Ideas    # create a post (use --body or --stdin for '-' lists)
-tori post create --title "On tags" --body-file essay.md  # publish an article; its ![caption](photo.jpg) lines attach those files
+tori post create "Captured an idea"                # create a post (use --body or --stdin for '-' lists)
+tori post create --title "On notes" --body-file essay.md  # publish an article; its ![caption](photo.jpg) lines attach those files
 tori post list --view articles                     # articles only (--view posts for posts only)
-tori post update p_... --add-tag Decisions          # patch body, tags, or attachments on an existing post
+tori post update p_... --body "Revised thought"    # patch the body or attachments of an existing post
 tori task list                                     # open checklist items across posts
-tori search "architecture" --tag Ideas             # search posts and attachment names
-tori tag list                                      # list all tags with IDs, icons, colors, and counts
-tori export --out ~/Desktop/tori-backup.json       # export posts, tags, and attachments
+tori search "architecture"                         # search posts and attachment names
+tori export --out ~/Desktop/tori-backup.json       # export posts and attachments
 ```
 
 Pass `--library <dir>` (or `TORI_LIBRARY`) to target a specific library folder (create a new one there with `tori init --library <dir>`), or `--dev` (or `TORI_DEV=1`) to use the Tori Dev library.
@@ -159,7 +145,7 @@ CGO_ENABLED=0 go test ./...
 | Path | What's there |
 | --- | --- |
 | `main.go` | Window, menus and app setup |
-| `services.go` | The `Posts`, `Tags` and `Files` services the UI calls |
+| `services.go` | The `Posts` and `Files` services the UI calls |
 | `agents.go` | Agents: runs pi for posts that mention one, and posts its replies |
 | `store.go` | SQLite schema, migrations and cleanup |
 | `export.go` | JSON export |

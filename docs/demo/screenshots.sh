@@ -20,6 +20,5 @@ shot() {
 }
 
 shot light ""
-shot dark "?dark&view=Reading"
+shot dark "?dark"
 shot compose "?compose"
-shot tags "?editor&dark"

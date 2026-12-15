@@ -380,7 +380,7 @@ export function SettingsPage() {
             <div class="set-row">
               <span class="set-text">
                 <span class="set-label">Location</span>
-                <span class="set-desc">Changing it moves your posts, tags and attachments there.</span>
+                <span class="set-desc">Changing it moves your posts and attachments there.</span>
               </span>
               {info && !info.isDefault ? (
                 <button class="push" disabled={busy} onClick={() => relocate(Settings.useDefaultLibrary)}>
