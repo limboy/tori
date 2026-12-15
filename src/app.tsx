@@ -49,7 +49,6 @@ const clock = (ms: number) => {
 type Writing = { post?: Post; seed?: ArticleText } | null;
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-type Part = "replies" | "backlinks";
 
 const ALL_ICON = "M2 8.5h2.5l1.8-4.5 3.4 8 1.8-3.5H14";
 const POSTS_ICON = "M3 4.5h10M3 8h10M3 11.5h6";
@@ -134,13 +133,6 @@ export function App() {
   const [context, setContext] = useState<Context | null>(null);
   // Where a thread's back button goes.
   const [back, setBack] = useState("activities");
-  // Which part of a thread is on screen: the conversation, or the posts
-  // that link to it.
-  const [part, setPart] = useState<Part>("replies");
-  // The part a thread opens on.
-  const openPart = useRef<Part>("replies");
-  // The posts of a thread there only because they link to it.
-  const [linkers, setLinkers] = useState<Set<string>>(new Set());
 
   const feed = useRef<HTMLDivElement>(null);
   const sideScroll = useRef<HTMLDivElement>(null);
@@ -203,14 +195,12 @@ export function App() {
       let page = await Posts.list(request);
       if (my !== seq.current) return;
       let list = page.posts;
-      const backlinks = new Set(page.backlinks);
       // The root and parents of recent replies can be on earlier pages.
       while (thread && page.hasMore) {
         const oldest = list[list.length - 1]!;
         page = await Posts.list({ ...request, beforeTime: oldest.createdAt, beforeID: oldest.id });
         if (my !== seq.current) return;
         list.push(...page.posts);
-        page.backlinks?.forEach((id) => backlinks.add(id));
       }
       if (view === "tasks" && kept.current.size) {
         const ids = new Set(list.map((p) => p.id));
@@ -223,7 +213,6 @@ export function App() {
       setPosts(list.slice().reverse());
       setHasMore(page.hasMore);
       setRoot(page.root ?? "");
-      setLinkers(backlinks);
       setShownView(view);
     },
     [view, query, from, to, thread],
@@ -293,12 +282,6 @@ export function App() {
     return () => clearTimeout(t);
   }, [search]);
 
-  // A thread opens on its conversation, unless it was opened for its backlinks.
-  useEffect(() => {
-    setPart(openPart.current);
-    openPart.current = "replies";
-  }, [view]);
-
   // Keep the newest post in view, or the reading position when older posts arrive.
   useLayoutEffect(() => {
     const el = feed.current;
@@ -319,7 +302,7 @@ export function App() {
       el.scrollTop = el.scrollHeight;
       toBottom.current = false;
     }
-  }, [posts, part, runs, fresh]);
+  }, [posts, runs, fresh]);
 
   useEffect(() => {
     const mq = matchMedia("(max-width: 760px)");
@@ -385,9 +368,7 @@ export function App() {
   };
 
   // A thread: the post that started it and every reply under it.
-  const openThread = (id: string, at: Part = "replies", comment = false) => {
-    if (view === `thread:${id}`) setPart(at);
-    else openPart.current = at;
+  const openThread = (id: string, comment = false) => {
     if (!thread) setBack(view);
     focusOn.current = { id, comment };
     setContext(null);
@@ -407,7 +388,7 @@ export function App() {
   }, []);
 
   const answer = (post: Post) => {
-    if (articles || view === "activities") return openThread(post.id, "replies", true);
+    if (articles || view === "activities") return openThread(post.id, true);
     setContext(thread && post.id === root ? null : { post });
     setEditing(null);
     requestAnimationFrame(() => draftRef.current?.focus());
@@ -472,44 +453,9 @@ export function App() {
     }
   };
 
-  // A thread splits into its conversation and the posts that link to it.
-  // Those that link to it without replying in it are only backlinks.
-  const conversation = !loaded ? [] : thread ? posts.filter((p) => !linkers.has(p.id)) : posts;
-  // Backlinks sit under the post they link to, the first of the conversation
-  // they name; a reply that links back is one too.
-  const backlinkList: Post[] = [];
-  // The post each backlink sits under, whose card it needs no more.
-  const placedUnder = new Map<string, string>();
-  if (thread && loaded) {
-    const incoming = new Map<string, Post[]>();
-    for (const p of posts) {
-      for (const id of postLinks(p.body)) {
-        if (id === p.id) continue;
-        const list = incoming.get(id) ?? [];
-        list.push(p);
-        incoming.set(id, list);
-      }
-    }
-    for (const p of conversation) {
-      const links = incoming.get(p.id)?.filter((l) => !placedUnder.has(l.id));
-      if (!links?.length) continue;
-      backlinkList.push(p, ...links);
-      links.forEach((l) => placedUnder.set(l.id, p.id));
-    }
-  }
-  const backlinkCount = placedUnder.size;
-  const shownPart = part === "backlinks" && backlinkCount ? "backlinks" : "replies";
-  const inConversation = thread && shownPart === "replies";
-  const visible = shownPart === "backlinks" ? backlinkList : conversation;
-  const replyCount = thread ? conversation.filter((p) => p.replyTo).length : 0;
-  const showPart = (next: Part) => {
-    if (next === shownPart) return;
-    toBottom.current = true;
-    setPart(next);
-  };
-
   // Keep a thread together across days. Other feeds group posts by day.
   const groups: { key: string; label: string; items: Post[] }[] = [];
+  const visible = loaded ? posts : [];
   for (const p of visible) {
     const k = thread ? view : dayKey(p.createdAt);
     const g = groups[groups.length - 1];
@@ -519,7 +465,7 @@ export function App() {
 
   const fixedView = favorites || tasks || trash || articles || view === "posts" ? view : "activities";
   // An article's thread reads as the article, with its replies under it.
-  const rootPost = thread ? conversation.find((p) => p.id === root) : undefined;
+  const rootPost = thread ? visible.find((p) => p.id === root) : undefined;
   const reading = !!rootPost?.title;
   const title = thread ? (reading ? "Article" : "Thread") : VIEW_NAMES[fixedView as keyof typeof VIEW_NAMES];
   const total = counts[fixedView as keyof typeof VIEW_NAMES];
@@ -546,7 +492,7 @@ export function App() {
   // An article shows as a card, except in its own thread, where it is read in full.
   const asCard = (p: Post) => !!p.title && !(thread && p.id === root);
 
-  const content = (p: Post) => {
+  const content = (p: Post, author: string) => {
     if (asCard(p)) return <ArticleCard post={p} onOpen={() => openThread(p.id)} />;
     // An article's text places its files; those it doesn't show after it, as a post's do.
     const placed = p.title ? mediaRefs(p.body) : [];
@@ -560,7 +506,7 @@ export function App() {
           <header class="reader-head">
             <h1 class="reader-title">{p.title}</h1>
             <span class="reader-meta">
-              {dayLabel(p.createdAt)} · {readTime(p.body)}
+              <bdi>{author}</bdi> · {dayLabel(p.createdAt)} · {readTime(p.body)}
             </span>
           </header>
         ) : null}
@@ -803,16 +749,6 @@ export function App() {
           ) : null}
           <span class="title">{title}</span>
           {thread ? null : <span class="sub">{sub}</span>}
-          {backlinkCount ? (
-            <div class="units thread-parts" role="radiogroup" aria-label="Show">
-              <button role="radio" aria-checked={shownPart === "replies"} onClick={() => showPart("replies")}>
-                Replies<span class="n">{replyCount}</span>
-              </button>
-              <button role="radio" aria-checked={shownPart === "backlinks"} onClick={() => showPart("backlinks")}>
-                Backlinks<span class="n">{backlinkCount}</span>
-              </button>
-            </div>
-          ) : null}
           {trash && counts.trash ? (
             <button class="ghost" onClick={emptyTrash}>
               Empty Trash
@@ -893,8 +829,8 @@ export function App() {
               <section key={g.key}>
                 {/* A thread reads as one conversation: no day headings, the day goes with the time instead. */}
                 {thread ? null : <div class="day">{g.label}</div>}
-                <PostList posts={g.items} root={inConversation ? root : undefined} backlinks={shownPart === "backlinks"}>{(p, showRef) => {
-                  const comment = inConversation && p.id !== root;
+                <PostList posts={g.items} root={thread ? root : undefined}>{(p, showRef) => {
+                  const comment = thread && p.id !== root;
                   const name = p.author || profile.username || "You";
                   const avatar = p.author ? agentByName.get(p.author)?.avatar : profile.avatar;
                   const portrait = <Avatar name={name} avatar={avatar} agent={!!p.author} size={28} />;
@@ -917,7 +853,7 @@ export function App() {
                   }
                   const replies = p.replyTo ? plural(p.replies, "reply", "replies") : plural(p.replies, "comment", "comments");
                   // Commenting in place in a thread; elsewhere a post with comments opens them.
-                  const onComment = () => (thread || !p.replies ? answer(p) : openThread(p.id, "replies", true));
+                  const onComment = () => (thread || !p.replies ? answer(p) : openThread(p.id, true));
                   const commentLabel = p.replyTo ? "Reply" : "Comment";
                   const time = trash ? (
                     <span class="time" title={new Date(p.createdAt).toLocaleString()}>{clock(p.createdAt)}</span>
@@ -931,9 +867,8 @@ export function App() {
                       {clock(p.createdAt)}
                     </button>
                   );
-                  // A post opens its thread from anywhere on it but its controls,
-                  // unless it is the thread's own post, one of its comments, or in the trash.
-                  const opens = !trash && !comment && !(thread && p.id === root);
+                  // Outside threads and the trash, clicking the post opens its thread.
+                  const opens = !trash && !thread;
                   return (
                     <article
                       key={p.id}
@@ -977,60 +912,39 @@ export function App() {
                         </div>
                       )}
                       {showRef ? card(p.ref, "The post this replies to was deleted", "Replying to") : null}
-                      {content(p)}
-                      {/* Under the post it links to, a backlink needs no card of it; an article's card has none. */}
-                      {(asCard(p) ? [] : cardsOf(p))
-                        .filter((id) => !(shownPart === "backlinks" && placedUnder.get(p.id) === id))
-                        .map((id) =>
-                          card(
-                            p.links?.find((l) => l.id === id),
-                            "The linked post is gone",
-                            undefined,
-                            id,
-                          ),
-                        )}
+                      {content(p, name)}
+                      {(asCard(p) ? [] : cardsOf(p)).map((id) =>
+                        card(
+                          p.links?.find((l) => l.id === id),
+                          "The linked post is gone",
+                          undefined,
+                          id,
+                        ),
+                      )}
                       <div class="meta">
                         {comment ? (
                           <CommentActions post={p} onFavorite={() => toggleFavorite(p)} onReply={() => answer(p)} />
+                        ) : trash ? (
+                          p.replies ? (
+                            <span class="stat" title={replies}>
+                              <Glyph d={COMMENT_ICON} size={17} />
+                              {p.replies}
+                            </span>
+                          ) : null
                         ) : (
                           <>
-                            {trash ? (
-                              p.replies ? (
-                                <span class="stat" title={replies}>
-                                  <Glyph d={COMMENT_ICON} size={17} />
-                                  {p.replies}
-                                </span>
-                              ) : null
-                            ) : (
-                              <>
-                                <button
-                                  class="act stat"
-                                  aria-label={p.replies ? `${commentLabel} · ${replies}` : commentLabel}
-                                  title={p.replies ? `${commentLabel} · ${replies}` : commentLabel}
-                                  onClick={onComment}
-                                >
-                                  <Glyph d={COMMENT_ICON} size={17} />
-                                  {p.replies ? p.replies : null}
-                                </button>
-                                <Heart post={p} onClick={() => toggleFavorite(p)} />
-                              </>
-                            )}
+                            <Heart post={p} onClick={() => toggleFavorite(p)} />
+                            <button
+                              class="act stat"
+                              aria-label={p.replies ? `${commentLabel} · ${replies}` : commentLabel}
+                              title={p.replies ? `${commentLabel} · ${replies}` : commentLabel}
+                              onClick={onComment}
+                            >
+                              <Glyph d={COMMENT_ICON} size={17} />
+                              {p.replies ? p.replies : null}
+                            </button>
                           </>
                         )}
-                        {p.backlinks ? (
-                          trash ? (
-                            <span class="stats">{plural(p.backlinks, "backlink", "backlinks")}</span>
-                          ) : (
-                            <button
-                              class="replies-link"
-                              title="Posts that link to this one"
-                              // In its own thread, a post's backlinks are a click away.
-                              onClick={() => (thread && conversation.some((c) => c.id === p.id) ? showPart("backlinks") : openThread(p.id, "backlinks"))}
-                            >
-                              {plural(p.backlinks, "backlink", "backlinks")}
-                            </button>
-                          )
-                        ) : null}
                         {trash ? (
                           <span class="acts trash-acts">
                             <button class="act" title="Put back in the timeline" onClick={() => restorePost(p)}>
@@ -1118,9 +1032,9 @@ export function App() {
               if (dated && !inRange(range, p.createdAt)) setRange(ANY_TIME);
               // A reply may land in an earlier branch, outside the viewport.
               if (p.replyTo && (thread || view === "activities")) {
-                if (!thread || !conversation.some((parent) => parent.id === p.replyTo)) return openThread(p.id);
+                if (!thread || !visible.some((parent) => parent.id === p.replyTo)) return openThread(p.id);
                 focusOn.current = { id: p.id };
-                return setPart("replies");
+                return;
               }
               if (thread) setView(back);
               else if (view !== "activities" && view !== "posts" && !(tasks && openTasks(p.body) > 0)) setView("activities");

@@ -355,8 +355,13 @@ func TestRetweetsMigrationFromV5(t *testing.T) {
 	if len(page.Posts) != 6 {
 		t.Fatalf("posts after upgrade = %+v", page.Posts)
 	}
-	if !byID[orig.ID].Favorite || byID[orig.ID].Backlinks != 2 {
-		t.Fatalf("original after upgrade = %+v, want a favorite with 2 backlinks", byID[orig.ID])
+	if !byID[orig.ID].Favorite {
+		t.Fatalf("original after upgrade = %+v, want a favorite", byID[orig.ID])
+	}
+	for _, id := range []string{"p_quote", "p_quote_rt"} {
+		if links := byID[id].Links; len(links) != 1 || links[0].ID != orig.ID {
+			t.Fatalf("%s links after upgrade = %+v", id, links)
+		}
 	}
 	if r := byID["p_reply_rt"]; r.ReplyTo != orig.ID || r.Ref == nil || r.Ref.ID != orig.ID {
 		t.Fatalf("reply to a retweet after upgrade = %+v", r)
@@ -816,71 +821,36 @@ func TestPostLinks(t *testing.T) {
 	}
 }
 
-func TestBacklinks(t *testing.T) {
+func TestPostLinksDoNotExpandThread(t *testing.T) {
 	posts, _ := openTest(t)
-	link := func(p Post) string { return "tori://post/" + p.ID }
-	root, _ := posts.Create(NewPost{Body: "an idea"})
-	reply, _ := posts.Create(NewPost{Body: "more on it", ReplyTo: root.ID})
-	// A reply elsewhere and a post of its own, linking into the thread.
-	other, _ := posts.Create(NewPost{Body: "unrelated"})
-	elsewhere, _ := posts.Create(NewPost{Body: "as in " + link(reply), ReplyTo: other.ID})
-	quoteOther, _ := posts.Create(NewPost{Body: "cf. " + link(root)})
-	// A reply in the thread that links to its root is a reply, and a backlink too.
-	inThread, _ := posts.Create(NewPost{Body: "back to " + link(root), ReplyTo: reply.ID})
-	// Neither of these counts: a link in code, and one to itself.
-	posts.Create(NewPost{Body: "`" + link(root) + "`"})
-	self, _ := posts.Create(NewPost{Body: "me"})
-	if _, err := posts.Update(self.ID, NewPost{Body: "me: " + link(self)}); err != nil {
-		t.Fatal(err)
-	}
-
-	backlinks := func(id string) int {
+	create := func(body, parent string) Post {
 		t.Helper()
-		page, err := posts.List(Query{})
+		p, err := posts.Create(NewPost{Body: body, ReplyTo: parent})
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, p := range page.Posts {
-			if p.ID == id {
-				return p.Backlinks
-			}
-		}
-		t.Fatalf("post %s not listed", id)
-		return 0
+		return p
 	}
-	if n := backlinks(root.ID); n != 2 {
-		t.Fatalf("root backlinks = %d, want 2", n)
-	}
-	if n := backlinks(reply.ID); n != 1 {
-		t.Fatalf("reply backlinks = %d, want 1", n)
-	}
-	if n := backlinks(self.ID); n != 0 {
-		t.Fatalf("a link to itself counted: %d", n)
-	}
+	root := create("an idea", "")
+	reply := create("more on it", root.ID)
+	nested := create("see tori://post/"+root.ID, reply.ID)
+	other := create("unrelated", "")
+	create("as in tori://post/"+reply.ID, other.ID)
+	create("cf. tori://post/"+root.ID, "")
 
-	page, err := posts.List(Query{View: "thread:" + reply.ID})
+	page, err := posts.List(Query{View: "thread:" + reply.ID, Limit: 3})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var ids []string
-	for _, p := range page.Posts {
-		ids = append(ids, p.ID)
+	if page.Root != root.ID || page.HasMore || len(page.Posts) != 3 ||
+		page.Posts[0].ID != nested.ID || page.Posts[1].ID != reply.ID || page.Posts[2].ID != root.ID {
+		t.Fatalf("thread opened from reply = %+v", page)
 	}
-	want := []string{inThread.ID, quoteOther.ID, elsewhere.ID, reply.ID, root.ID}
-	if strings.Join(ids, ",") != strings.Join(want, ",") {
-		t.Fatalf("thread = %v, want %v", ids, want)
-	}
-	if got := strings.Join(page.Backlinks, ","); got != quoteOther.ID+","+elsewhere.ID {
-		t.Fatalf("thread backlinks = %s, want %s,%s", got, quoteOther.ID, elsewhere.ID)
+	if links := page.Posts[0].Links; len(links) != 1 || links[0].ID != root.ID {
+		t.Fatalf("nested reply's links = %+v", links)
 	}
 
-	// A deleted post links no more, and a link to a deleted reply brings nothing in.
-	if err := posts.Delete(quoteOther.ID); err != nil {
-		t.Fatal(err)
-	}
-	if n := backlinks(root.ID); n != 1 {
-		t.Fatalf("root backlinks after deleting one = %d, want 1", n)
-	}
+	// Replies remain part of the conversation through a deleted parent.
 	if err := posts.Delete(reply.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -888,8 +858,8 @@ func TestBacklinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(page.Backlinks) != 0 {
-		t.Fatalf("backlinks to a deleted reply = %v", page.Backlinks)
+	if len(page.Posts) != 2 || page.Posts[0].ID != nested.ID || page.Posts[1].ID != root.ID {
+		t.Fatalf("thread after deleting parent = %+v", page)
 	}
 }
 

@@ -45,13 +45,9 @@ var (
 	inlineCodeRe = regexp.MustCompile("`[^`\n]+`")
 )
 
-// mayLink is true of a body, as body, that might link to a post: a cheap
-// test before postLinks reads it.
-const mayLink = `body LIKE '%tori://post/%'`
-
 // postLinks lists the posts a post's text links to, each once, in the order
 // it first names them. Links in code, a ``` block or a `span`, are code.
-// src/markdown.tsx reads links the same way, to file backlinks under them.
+// src/markdown.tsx reads links the same way, to show them as cards.
 func postLinks(body string) []string {
 	var out []string
 	inCode := false

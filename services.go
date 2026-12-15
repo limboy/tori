@@ -69,10 +69,8 @@ type Post struct {
 	// order it names them, to show as cards with it; those deleted are left
 	// out.
 	Links []Post `json:"links,omitempty"`
-	// Replies counts the replies to this post, and Backlinks the other posts
-	// that link to it, tori://post/<id>.
-	Replies   int `json:"replies"`
-	Backlinks int `json:"backlinks"`
+	// Replies counts the replies to this post.
+	Replies int `json:"replies"`
 }
 
 // NewPost is what the composer, or the article editor, sends. ReplyTo only
@@ -89,8 +87,7 @@ type NewPost struct {
 // Query selects a page of the feed.
 type Query struct {
 	// View is "all", "activities" (no replies), "posts" (no articles), "articles", "favorites", "tasks",
-	// "trash", or "thread:<post ID>" for that post's conversation and its
-	// backlinks.
+	// "trash", or "thread:<post ID>" for that post's conversation.
 	View   string `json:"view"`
 	Search string `json:"search"`
 	// From and To, in milliseconds since the Unix epoch, keep posts written
@@ -109,11 +106,8 @@ type FeedPage struct {
 	Posts   []Post `json:"posts"`
 	HasMore bool   `json:"hasMore"`
 	// Root is the post that started a thread, for a thread's view: the
-	// conversation is it and the replies under it, the rest link to them.
+	// conversation is it and the replies under it.
 	Root string `json:"root,omitempty"`
-	// Backlinks are the posts of the page that a thread shows only because
-	// they link to its conversation, rather than reply in it.
-	Backlinks []string `json:"backlinks,omitempty"`
 }
 
 // Counts are the numbers beside the built-in views.
@@ -204,9 +198,6 @@ func (p *Posts) List(q Query) (FeedPage, error) {
 	page := FeedPage{Posts: list}
 	if root, ok, _ := p.s.threadOf(q.View); ok {
 		page.Root = root
-		if page.Backlinks, err = p.s.backlinksOf(root, page.Posts); err != nil {
-			return FeedPage{}, err
-		}
 	}
 	if len(page.Posts) > q.Limit {
 		page.Posts, page.HasMore = page.Posts[:q.Limit], true
@@ -242,11 +233,8 @@ func (s *Store) viewWhere(view string) ([]string, []any, error) {
 			if err != nil {
 				return nil, nil, err
 			}
-			// The post that started it, every reply under it, and every
-			// other post that links to one of them.
-			where = append(where, `p.id IN (WITH RECURSIVE t(id) AS (`+threadTree+`)
-				SELECT id FROM t UNION SELECT l.id FROM posts l WHERE l.purged_at IS NULL AND l.`+mayLink+`
-					AND EXISTS (SELECT 1 FROM t JOIN posts tp ON tp.id = t.id WHERE tp.deleted_at IS NULL AND t.id != l.id AND links_to(l.body, t.id)))`)
+			// The post that started it and every reply under it.
+			where = append(where, `p.id IN (WITH RECURSIVE t(id) AS (`+threadTree+`) SELECT id FROM t)`)
 			return where, []any{root}, nil
 		}
 		where = append(where, "0")
@@ -258,34 +246,6 @@ func (s *Store) viewWhere(view string) ([]string, []any, error) {
 // for the posts of its conversation: the root and every reply under it,
 // deleted ones among them, so that the replies under those still count.
 const threadTree = `SELECT ? UNION SELECT c.id FROM posts c JOIN t ON c.reply_to = t.id WHERE c.purged_at IS NULL`
-
-// backlinksOf picks, of a page of root's thread, the posts that are there
-// only because they link to it: those not in its conversation.
-func (s *Store) backlinksOf(root string, page []Post) ([]string, error) {
-	rows, err := s.db.Query(`WITH RECURSIVE t(id) AS (`+threadTree+`) SELECT id FROM t`, root)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	tree := map[string]bool{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		tree[id] = true
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	var out []string
-	for _, p := range page {
-		if !tree[p.ID] {
-			out = append(out, p.ID)
-		}
-	}
-	return out, nil
-}
 
 // DayCount is how many posts were written on a day.
 type DayCount struct {
@@ -375,7 +335,7 @@ func (s *Store) threadRoot(id string) (string, error) {
 	return id, nil
 }
 
-// fill loads the attachments, reply and backlink counts of posts, and
+// fill loads the attachments and reply counts of posts, and
 // the posts they reply to and link to.
 func (s *Store) fill(posts []Post) error {
 	if err := s.fillOwn(posts); err != nil {
@@ -472,28 +432,6 @@ func (s *Store) fillOwn(posts []Post) error {
 			return err
 		}
 		posts[at[pid]].Replies = n
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	rows.Close()
-	// Backlinks: every post that might link anywhere is read, as links live
-	// in the text, not in a table of their own.
-	rows, err = s.db.Query(`SELECT id, body FROM posts WHERE deleted_at IS NULL AND purged_at IS NULL AND ` + mayLink)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id, body string
-		if err := rows.Scan(&id, &body); err != nil {
-			return err
-		}
-		for _, to := range postLinks(body) {
-			if i, ok := at[to]; ok && to != id {
-				posts[i].Backlinks++
-			}
-		}
 	}
 	return rows.Err()
 }

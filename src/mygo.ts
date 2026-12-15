@@ -142,14 +142,9 @@ export interface FeedPage {
   hasMore: boolean;
   /**
    * Root is the post that started a thread, for a thread's view: the
-   * conversation is it and the replies under it, the rest link to them.
+   * conversation is it and the replies under it.
    */
   root?: string;
-  /**
-   * Backlinks are the posts of the page that a thread shows only because
-   * they link to its conversation, rather than reply in it.
-   */
-  backlinks?: string[];
 }
 
 /** Font is the typeface of posts and the composer. */
@@ -248,12 +243,8 @@ export interface Post {
    * out.
    */
   links?: Post[];
-  /**
-   * Replies counts the replies to this post, and Backlinks the other posts
-   * that link to it, tori://post/<id>.
-   */
+  /** Replies counts the replies to this post. */
   replies: number;
-  backlinks: number;
 }
 
 /** PostLink asks a window to show a post's thread. */
@@ -271,8 +262,7 @@ export interface Profile {
 export interface Query {
   /**
    * View is "all", "activities" (no replies), "posts" (no articles), "articles", "favorites", "tasks",
-   * "trash", or "thread:<post ID>" for that post's conversation and its
-   * backlinks.
+   * "trash", or "thread:<post ID>" for that post's conversation.
    */
   view: string;
   search: string;

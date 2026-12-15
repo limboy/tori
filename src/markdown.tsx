@@ -201,7 +201,7 @@ const POST_LINK = /tori:\/\/post\/(p_[0-9a-zA-Z][0-9a-zA-Z_-]{0,60}[0-9a-zA-Z])/
 /**
  * The posts a post's text links to, each once, in the order it first names
  * them. Links in code, a ``` block or a `span`, are code. It reads them as
- * postLinks in links.go does, which counts a post's backlinks.
+ * postLinks in links.go does.
  */
 export function postLinks(src: string) {
   const out: string[] = [];

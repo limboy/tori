@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -16,17 +15,8 @@ import (
 	"modernc.org/sqlite"
 )
 
-// Every connection, the app's and the CLI's, can count a post's open tasks
-// and tell whether a post links to another.
+// Every connection, the app's and the CLI's, can count a post's open tasks.
 func init() {
-	sqlite.MustRegisterDeterministicScalarFunction("links_to", 2, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
-		body, _ := args[0].(string)
-		if b, ok := args[0].([]byte); ok {
-			body = string(b)
-		}
-		id, _ := args[1].(string)
-		return id != "" && slices.Contains(postLinks(body), id), nil
-	})
 	sqlite.MustRegisterDeterministicScalarFunction("open_tasks", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
 		switch v := args[0].(type) {
 		case string:
@@ -251,11 +241,9 @@ func (s *Store) upgradeSchema() error {
 	return tx.Commit()
 }
 
-// dropRetweets upgrades a v5 library to v6, which has no retweets: posts
-// link to each other instead, and the post linked to lists them as its
-// backlinks. A quote keeps what it said and links to the post it quoted; a
-// plain retweet said nothing, so it goes for good, its favorite moving to
-// the post it retweeted. Then posts lose repost_of.
+// dropRetweets upgrades a v5 library to v6. A quote keeps its text and
+// links to the post it quoted. A plain retweet is removed and its favorite
+// moves to the original post. Then posts lose repost_of.
 func dropRetweets(tx *sql.Tx) error {
 	var dev string
 	if err := tx.QueryRow(`SELECT value FROM sync_meta WHERE key = 'device_id'`).Scan(&dev); err != nil {

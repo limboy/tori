@@ -54,10 +54,9 @@ type cliPost struct {
 	Tasks       []cliTask       `json:"tasks,omitempty"`
 	ReplyTo     string          `json:"replyTo,omitempty"`
 	// Author is the agent that wrote the post, as a reply; "" for the user's.
-	Author    string   `json:"author,omitempty"`
-	Ref       *cliPost `json:"ref,omitempty"`
-	Replies   int      `json:"replies"`
-	Backlinks int      `json:"backlinks"`
+	Author  string   `json:"author,omitempty"`
+	Ref     *cliPost `json:"ref,omitempty"`
+	Replies int      `json:"replies"`
 	// LinksTo are the posts this one links to, tori://post/<id>.
 	LinksTo []string `json:"linksTo,omitempty"`
 }
@@ -69,12 +68,10 @@ type cliFeedPage struct {
 }
 
 type cliThread struct {
-	Root  string    `json:"root"`
-	Posts []cliPost `json:"posts"`
-	// Backlinks are the posts listed only because they link to the thread.
-	Backlinks  []string `json:"backlinks,omitempty"`
-	HasMore    bool     `json:"hasMore"`
-	NextCursor string   `json:"nextCursor,omitempty"`
+	Root       string    `json:"root"`
+	Posts      []cliPost `json:"posts"`
+	HasMore    bool      `json:"hasMore"`
+	NextCursor string    `json:"nextCursor,omitempty"`
 }
 
 type cliTaskItem struct {
@@ -222,7 +219,7 @@ func cliRegistry() []*cliCmdDef {
 		},
 		{
 			Path:    []string{"post", "thread"},
-			Summary: "Fetch a post's full thread (root, replies, and posts linking to it) in chronological order",
+			Summary: "Fetch the original post and all its replies in chronological order",
 			Args:    []cliArgDef{{Name: "id", Required: true, Description: "Any post ID in the thread"}},
 			Flags: []cliFlagDef{
 				{Name: "limit", Short: "n", Type: "int", Default: 200, Description: "Maximum posts to return (1-200)"},
@@ -836,7 +833,6 @@ func toCLIPost(p Post, metas map[string]postMeta, filesDir string) cliPost {
 		ReplyTo:     p.ReplyTo,
 		Author:      p.Author,
 		Replies:     p.Replies,
-		Backlinks:   p.Backlinks,
 		LinksTo:     postLinks(p.Body),
 	}
 	if m, ok := metas[p.ID]; ok {
@@ -1204,7 +1200,6 @@ func runPostThreadCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 	return cliThread{
 		Root:       page.Root,
 		Posts:      posts,
-		Backlinks:  page.Backlinks,
 		HasMore:    page.HasMore,
 		NextCursor: nextCursor,
 	}, nil

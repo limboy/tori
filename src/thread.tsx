@@ -31,14 +31,13 @@ export function commentGroups<T extends Pick<Post, "id" | "replyTo">>(posts: T[]
   return [...groups.values()];
 }
 
-export function PostList({ posts, root, backlinks, children: render }: {
+export function PostList({ posts, root, children: render }: {
   posts: Post[];
   root?: string;
-  backlinks: boolean;
   children: RenderPost;
 }) {
   if (!root) {
-    return <>{posts.map((p, i) => render(p, !!p.replyTo && !(backlinks && posts[i - 1]?.id === p.replyTo)))}</>;
+    return <>{posts.map((p) => render(p, !!p.replyTo))}</>;
   }
 
   const original = posts.find((p) => p.id === root);

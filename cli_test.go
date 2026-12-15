@@ -346,24 +346,21 @@ func TestCLIRepliesThreads(t *testing.T) {
 		t.Fatalf("thread = %+v", th)
 	}
 
-	// A post elsewhere that links to the reply is listed as a backlink.
+	// A link names its target without adding the linking post to the thread.
 	linker := mustCLIJSON[cliPost](t, lib, "", "post", "create", "see "+reply.URL)
 	if len(linker.LinksTo) != 1 || linker.LinksTo[0] != reply.ID {
 		t.Fatalf("linker linksTo = %v", linker.LinksTo)
 	}
-	got := mustCLIJSON[cliPost](t, lib, "", "post", "get", reply.ID)
-	if got.Backlinks != 1 {
-		t.Fatalf("reply backlinks = %d, want 1", got.Backlinks)
-	}
 	th = mustCLIJSON[cliThread](t, lib, "", "post", "thread", root.ID)
-	if len(th.Posts) != 3 || th.Posts[2].ID != linker.ID || len(th.Backlinks) != 1 || th.Backlinks[0] != linker.ID {
-		t.Fatalf("thread with backlink = %+v", th)
+	if len(th.Posts) != 2 || th.Posts[0].ID != root.ID || th.Posts[1].ID != reply.ID || th.HasMore {
+		t.Fatalf("thread after linking to a reply = %+v", th)
 	}
 
+	nested := mustCLIJSON[cliPost](t, lib, "", "post", "create", "follow-up", "--reply-to", reply.ID)
 	// Thread cursor pagination returns newest slice first (in chronological order),
 	// then follows nextCursor back to the root.
 	th1 := mustCLIJSON[cliThread](t, lib, "", "post", "thread", reply.ID, "--limit", "2")
-	if !th1.HasMore || th1.NextCursor == "" || len(th1.Posts) != 2 || th1.Posts[0].ID != reply.ID || th1.Posts[1].ID != linker.ID {
+	if !th1.HasMore || th1.NextCursor == "" || len(th1.Posts) != 2 || th1.Posts[0].ID != reply.ID || th1.Posts[1].ID != nested.ID {
 		t.Fatalf("thread page 1 = %+v", th1)
 	}
 	th2 := mustCLIJSON[cliThread](t, lib, "", "post", "thread", reply.ID, "--limit", "2", "--cursor", th1.NextCursor)

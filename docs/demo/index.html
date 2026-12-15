@@ -67,8 +67,7 @@
   posts.unshift({ ...post(at(5, 22, 15), "Draft of a rant about seed catalogues. Nobody needs to read this."), deleted: true });
 
   const live = () => posts.filter((p) => !p.deleted);
-  const linksTo = (p, id) => p.id !== id && p.body.includes("tori://post/" + id);
-  const own = ({ deleted, ...p }) => ({ ...p, replies: live().filter((x) => x.replyTo === p.id).length, backlinks: live().filter((x) => linksTo(x, p.id)).length });
+  const own = ({ deleted, ...p }) => ({ ...p, replies: live().filter((x) => x.replyTo === p.id).length });
   // A post as Posts.List returns it: with the post it replies to, and those it links to.
   const shown = (p) => {
     const r = live().find((x) => x.id === p.replyTo);
