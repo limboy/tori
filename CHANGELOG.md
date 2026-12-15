@@ -3,6 +3,15 @@
 Each version's section is what Tori's update window shows when that version
 is out. Add one, under a `## <version>` heading, before tagging a release.
 
+## 0.5.0
+
+- Mention an agent in a post or reply, like `@pi what should I read next?`, and it answers in the thread. Typing `@` lists your agents; reply to an answer to keep talking without mentioning it again. Replies stream in, with Stop and Retry.
+- Agents are pi, run on your Mac with your own logins and API keys. `@pi` is built in; add your own in Settings → Agents, each with its model, thinking level, tools, photo and instructions.
+- Asking an agent to reply sends your post and thread history to your model provider, which can include linked post excerpts, attached text, local file paths and images. An agent with tools can use them on your Mac.
+- Comments and replies are threaded: click a post or its comment count to open its thread, comment on the original post, or reply under a comment. Each comment and its replies share one vertical line, and the heart adds any post, comment or reply to Favorites.
+- Set your username and photo in Settings → Profile. Each post shows who wrote it, with their photo, username and time, and the article reader shows its author too.
+- Tags and backlinks have been removed: there are no tag views or `#` tagging in the app, and the `tag` and `--tag` options are gone from the command line. Links to other posts still show as cards.
+
 ## 0.4.0
 
 - Write articles: a post with a title, in its own editor opened from the Articles view. Publish with Cmd-Return and read it in full in its thread, with headings, quotes and rules. Timelines show articles as cards, with the first picture as a cover.
