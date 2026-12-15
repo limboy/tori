@@ -1,11 +1,13 @@
+import CloudKit
 import QuickLook
 import SwiftUI
 import ToriKit
 
 @main
 struct ToriApp: App {
-    @State private var model = AppModel()
+    @UIApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var navigator = Navigator()
+    private var model: AppModel { delegate.model }
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
@@ -21,6 +23,28 @@ struct ToriApp: App {
                 model.sync.deactivate()
             }
         }
+    }
+}
+
+/// Owns the library, so CloudKit's change notifications reach it even when
+/// no window is open.
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    let model = AppModel()
+
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        // Silent notifications need no permission from the user.
+        application.registerForRemoteNotifications()
+        return true
+    }
+
+    /// Another device changed the Tori zone: sync now, in the background too.
+    func application(_ application: UIApplication,
+                     didReceiveRemoteNotification userInfo: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
+        guard CKNotification(fromRemoteNotificationDictionary: userInfo)?.subscriptionID == SyncModel.subscriptionID else {
+            return .noData
+        }
+        return await model.sync.refresh() ? .newData : .noData
     }
 }
 

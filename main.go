@@ -52,6 +52,7 @@ func main() {
 	mygo.Bind(&Settings{s: store, cfg: cfg, appDir: appDir})
 	mygo.Bind(&Links{})
 	cloud := &CloudSync{s: store, cfg: cfg}
+	onLocalChange = cloud.Soon
 	mygo.Bind(cloud)
 	// Posts that mention an agent, @name, have pi reply as it.
 	mygo.Bind(NewAgents(store, cfg))

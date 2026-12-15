@@ -499,7 +499,7 @@ func (a *Agents) reply(ctx context.Context, r *agentRun, to Post, text string) e
 	err = tx.Commit()
 	a.mu.Unlock()
 	if err == nil {
-		Changed.Broadcast(Change{What: "posts"})
+		postsChanged()
 	}
 	return err
 }

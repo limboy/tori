@@ -66,9 +66,15 @@ struct FeedView: View {
                     .disabled(posts.isEmpty)
             }
         } else {
+            if #available(iOS 26, *) {
+                // Bare text, as Mail's status; no glass bubble around it
+                // when there's nothing to say.
+                ToolbarItem(placement: .status) { SyncStatus() }
+                    .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .status) { SyncStatus() }
+            }
             ToolbarItemGroup(placement: .bottomBar) {
-                Spacer()
-                SyncStatus()
                 Spacer()
                 Menu {
                     Button {

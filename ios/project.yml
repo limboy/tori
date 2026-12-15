@@ -31,6 +31,9 @@ targets:
         # Debug: Development, like `bun run dev` on the Mac. Release:
         # Production, like the released Mac app.
         com.apple.developer.icloud-container-environment: $(TORI_CLOUD_ENVIRONMENT)
+        # CloudKit tells the app when another device changes the zone. Xcode
+        # signs archives for the App Store with "production".
+        aps-environment: development
     info:
       path: Tori/Info.plist
       properties:
@@ -39,6 +42,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}
+        UIBackgroundModes: [remote-notification]
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: true
         UISupportedInterfaceOrientations:

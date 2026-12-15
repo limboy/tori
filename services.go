@@ -133,6 +133,17 @@ type Change struct {
 // Changed is broadcast after every change to the data.
 var Changed = mygo.NewEvent[Change]("tori:changed")
 
+// onLocalChange runs after posts change on this Mac; main points it at the
+// cloud worker.
+var onLocalChange = func() {}
+
+// postsChanged has every window reload after a change made on this Mac, and
+// has iCloud sync upload it soon.
+func postsChanged() {
+	Changed.Broadcast(Change{What: "posts"})
+	onLocalChange()
+}
+
 const maxBody = 10000
 
 // An article's text can be much longer than a post's, and its title is one line.
@@ -502,7 +513,7 @@ func (p *Posts) Create(in NewPost) (Post, error) {
 	if err := p.s.fill(posts); err != nil {
 		return Post{}, err
 	}
-	Changed.Broadcast(Change{What: "posts"})
+	postsChanged()
 	// Register the runs before a library switch can take the write lock.
 	if p.s.agents != nil {
 		p.s.agents.onPost(posts[0])
@@ -683,7 +694,7 @@ func (p *Posts) Update(id string, in NewPost) (Post, error) {
 	if err := p.s.fill(posts); err != nil {
 		return Post{}, err
 	}
-	Changed.Broadcast(Change{What: "posts"})
+	postsChanged()
 	return posts[0], nil
 }
 
@@ -751,7 +762,7 @@ func (p *Posts) SetTask(id string, line int, done bool) (Post, error) {
 	if err := p.s.fill(posts); err != nil {
 		return Post{}, err
 	}
-	Changed.Broadcast(Change{What: "posts"})
+	postsChanged()
 	return posts[0], nil
 }
 
@@ -785,7 +796,7 @@ func (p *Posts) SetFavorite(id string, favorite bool) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	Changed.Broadcast(Change{What: "posts"})
+	postsChanged()
 	return nil
 }
 
@@ -811,7 +822,7 @@ func (p *Posts) Delete(id string) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	Changed.Broadcast(Change{What: "posts"})
+	postsChanged()
 	return nil
 }
 
@@ -842,7 +853,7 @@ func (p *Posts) Restore(id string) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	Changed.Broadcast(Change{What: "posts"})
+	postsChanged()
 	return nil
 }
 
@@ -868,7 +879,7 @@ func (p *Posts) purge(id string) error {
 	if err != nil {
 		return err
 	}
-	Changed.Broadcast(Change{What: "posts"})
+	postsChanged()
 	return nil
 }
 
@@ -900,7 +911,7 @@ func (p *Posts) emptyTrash() error {
 	if err := p.s.purge(`deleted_at IS NOT NULL AND purged_at IS NULL`); err != nil {
 		return err
 	}
-	Changed.Broadcast(Change{What: "posts"})
+	postsChanged()
 	return nil
 }
 

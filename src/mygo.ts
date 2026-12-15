@@ -433,6 +433,11 @@ export const Links = {
 export const CloudSync = {
   now: bind<[], void>("CloudSync.Now", () => []),
   setEnabled: bind<[boolean], void>("CloudSync.SetEnabled", (enabled: boolean) => [enabled]),
+  /**
+   * Soon syncs a moment after a change made on this Mac, so other devices get
+   * it without waiting for the minute timer; a burst of changes goes up as one.
+   */
+  soon: bind<[], void>("CloudSync.Soon", () => []),
   status: bind<[], CloudStatus>("CloudSync.Status", () => []),
 } as const;
 

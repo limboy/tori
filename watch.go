@@ -79,7 +79,7 @@ func watchLibrary(ctx context.Context, s *Store, dir string) {
 		v, err := s.dataVersion()
 		if err == nil && v != last {
 			last = v
-			Changed.Broadcast(Change{What: "posts"})
+			postsChanged()
 		}
 	}
 }

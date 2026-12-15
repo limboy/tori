@@ -1,3 +1,4 @@
+import CloudKit
 import SwiftUI
 import ToriKit
 
@@ -55,6 +56,12 @@ final class SyncModel {
     private(set) var running = false
     private(set) var lastSync: Date?
     private(set) var error: String?
+    /// A few words for the toolbar, shown for a moment when sync starts
+    /// failing; syncs that work say nothing.
+    private(set) var notice: Notice?
+    @ObservationIgnored private var hideNotice: Task<Void, Never>?
+    @ObservationIgnored private var remoteChanges = 0
+    @ObservationIgnored private var subscribed = false
     var onRemoteChange: () -> Void = {}
 
     @ObservationIgnored private var transport: CloudTransport?
@@ -64,6 +71,7 @@ final class SyncModel {
 
     private static let enabledKey = "iCloudSyncEnabled"
     nonisolated static let container = "iCloud.me.limboy.tori"
+    nonisolated static let subscriptionID = "tori-zone-changes"
     /// Development or Production, as this build is signed. The library
     /// remembers it with the account, so a build signed for the other one
     /// won't mix the two.
@@ -126,10 +134,35 @@ final class SyncModel {
     }
 
     /// Waits for a full pass, for pull to refresh.
-    func refresh() async {
-        guard enabled else { return }
+    /// Waits for a full pass, for pull to refresh and change notifications;
+    /// says whether it brought in changes.
+    @discardableResult
+    func refresh() async -> Bool {
+        guard enabled else { return false }
+        let before = remoteChanges
         now()
         while running { try? await Task.sleep(for: .milliseconds(150)) }
+        return remoteChanges != before
+    }
+
+    /// Asks CloudKit to wake the app when another device changes the zone,
+    /// once a launch, after a sync has made sure the zone exists.
+    private func subscribe() {
+        guard !subscribed else { return }
+        subscribed = true
+        let subscription = CKRecordZoneSubscription(zoneID: CKRecordZone.ID(zoneName: "Tori"), subscriptionID: SyncModel.subscriptionID)
+        let info = CKSubscription.NotificationInfo()
+        info.shouldSendContentAvailable = true
+        subscription.notificationInfo = info
+        Task {
+            do {
+                _ = try await CKContainer(identifier: SyncModel.container).privateCloudDatabase
+                    .modifySubscriptions(saving: [subscription], deleting: [])
+            } catch {
+                // The minute timer still syncs; try again next launch.
+                subscribed = false
+            }
+        }
     }
 
     private func run(enable: Bool) {
@@ -139,6 +172,7 @@ final class SyncModel {
             return
         }
         running = true
+        let wasFailing = error != nil
         error = nil
         let run = SyncRun(store: store, cloud: cloud)
         Task {
@@ -151,15 +185,34 @@ final class SyncModel {
                     }
                 } : nil)
                 lastSync = Date()
+                subscribe()
             } catch {
                 self.error = error.localizedDescription
+                if !wasFailing { announce(.paused) }
             }
             running = false
-            if run.changed { onRemoteChange() }
+            if run.changed {
+                remoteChanges += 1
+                onRemoteChange()
+            }
             if again {
                 again = false
                 now()
             }
         }
+    }
+
+    private func announce(_ notice: Notice) {
+        self.notice = notice
+        hideNotice?.cancel()
+        hideNotice = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            self?.notice = nil
+        }
+    }
+
+    enum Notice {
+        case paused
     }
 }

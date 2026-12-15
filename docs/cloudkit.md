@@ -12,8 +12,9 @@ Trash. Unpublished attachments, settings, profiles, agents and credentials stay
 local. Incoming posts never start an agent. A second local library that you
 explicitly enable will also merge into that same cloud library.
 
-While enabled, the Mac app syncs at startup, once a minute while open, and on
-**Sync Now**. CLI writes wait for the app. Failed changes stay queued. The
+While enabled, the Mac app syncs at startup, a couple of seconds after each
+change (including CLI writes and agent replies, once the app sees them), once a
+minute while open, and on **Sync Now**. CLI writes wait for the app. Failed changes stay queued. The
 last successful sync time is for the current app session. **Turn Off** stops
 future sync and leaves data in both places. A request already sent can still
 finish. Export a backup before the initial merge. Deletions propagate too.
@@ -101,8 +102,10 @@ same private zone:
   and replies; articles with placed media; photos, videos and files; tasks you
   tick; search; swipe actions and context menus. Agents, the CLI and choosing
   a library location stay on the Mac.
-- With sync on, it syncs when it opens or comes back, once a minute while
-  open, a moment after each change, and on pull to refresh.
+- With sync on, it syncs when another device changes the zone (a silent
+  CloudKit notification from a zone subscription, also while it is in the
+  background), when it opens or comes back, once a minute while open, a
+  moment after each change, and on pull to refresh.
 
 To run it, open `ios/Tori.xcodeproj` in Xcode (regenerate it with `xcodegen`
 in `ios/` after changing `project.yml`). Under **Signing & Capabilities**,

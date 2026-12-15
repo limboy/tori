@@ -30,6 +30,10 @@ type CloudSync struct {
 	db      *sql.DB
 	last    int64
 	failure string
+	soon    *time.Timer
+	// again asks for one more run after the current one, for a change made
+	// while it was running.
+	again bool
 }
 
 func (c *CloudSync) start() {
@@ -93,12 +97,30 @@ func (c *CloudSync) SetEnabled(enabled bool) error {
 
 func (c *CloudSync) Now() error { return c.begin(false) }
 
+// Soon syncs a moment after a change made on this Mac, so other devices get
+// it without waiting for the minute timer; a burst of changes goes up as one.
+func (c *CloudSync) Soon() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.client == nil || c.ctx == nil || c.ctx.Err() != nil {
+		return
+	}
+	if c.soon != nil {
+		c.soon.Stop()
+	}
+	c.soon = time.AfterFunc(2*time.Second, func() { c.Now() })
+}
+
 func (c *CloudSync) begin(enable bool) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	defer c.s.read()()
 	id := c.s.deviceID
-	if c.active != nil || id == "" || (!enable && c.cfg.get().CloudLibrary != id) {
+	if c.active != nil {
+		c.again = true
+		return nil
+	}
+	if id == "" || (!enable && c.cfg.get().CloudLibrary != id) {
 		return nil
 	}
 	if c.client == nil {
@@ -139,9 +161,14 @@ func (c *CloudSync) begin(enable bool) error {
 				c.last = nowMs()
 			}
 		}
+		again := c.again
+		c.again = false
 		c.mu.Unlock()
 		if r.changed {
 			Changed.Broadcast(Change{What: "posts"})
+		}
+		if again {
+			c.Now()
 		}
 	}()
 	return nil

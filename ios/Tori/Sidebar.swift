@@ -26,8 +26,11 @@ struct Sidebar: View {
                     Label("Settings", systemImage: "gearshape")
                 }
             }
-            ToolbarItem(placement: .status) {
-                SyncStatus()
+            if #available(iOS 26, *) {
+                ToolbarItem(placement: .status) { SyncStatus() }
+                    .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .status) { SyncStatus() }
             }
         }
     }
@@ -53,30 +56,25 @@ struct Sidebar: View {
 }
 
 /// "Updated Just Now", as Mail says it, at the foot of a list.
+/// A moment's notice when sync stops working. Settings has the rest.
 struct SyncStatus: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let sync = model.sync
-        if sync.enabled || sync.running {
-            VStack(spacing: 1) {
-                if sync.running {
-                    Text("Syncing…")
-                } else if sync.error != nil {
-                    Label("Sync Paused", systemImage: "exclamationmark.icloud")
-                        .labelStyle(.titleAndIcon)
-                } else if let last = sync.lastSync {
-                    TimelineView(.periodic(from: last, by: 30)) { context in
-                        if context.date.timeIntervalSince(last) < 60 {
-                            Text("Updated Just Now")
-                        } else {
-                            Text("Updated \(last.formatted(date: .omitted, time: .shortened))")
-                        }
-                    }
-                }
+        ZStack {
+            switch model.sync.notice {
+            case .paused:
+                Label("Sync Paused", systemImage: "exclamationmark.icloud")
+                    .labelStyle(.titleAndIcon)
+                    .transition(.opacity)
+            case nil:
+                EmptyView()
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
         }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .fixedSize()
+        .animation(.easeInOut(duration: 0.3), value: model.sync.notice)
     }
 }
