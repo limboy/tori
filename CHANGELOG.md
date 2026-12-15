@@ -3,6 +3,11 @@
 Each version's section is what Tori's update window shows when that version
 is out. Add one, under a `## <version>` heading, before tagging a release.
 
+## 0.6.2
+
+- Search in Activities now also matches comments and replies, listing the post or article whose thread holds the match.
+- Timeline preview text follows the post font size setting, and posts no longer get a background on hover.
+
 ## 0.6.1
 
 - The timeline now shows each author's avatar and the day and time on every row, instead of sticky date headings.
