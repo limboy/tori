@@ -757,7 +757,7 @@ export function App() {
               )}
             </div>
           ) : null}
-          {loaded && <Timeline posts={posts} selected={selected} username={profile.username} onSelect={select} onOpen={openThread} />}
+          {loaded && <Timeline posts={posts} selected={selected} profile={profile} agents={agentByName} onSelect={select} onOpen={openThread} />}
           {loaded && hasMore ? (
             <div class="more">
               <button class="pill-btn" onClick={loadOlder}>

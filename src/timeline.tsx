@@ -1,17 +1,14 @@
 import { useMemo } from "preact/hooks";
 import { ArticleCard, readTime } from "./article";
-import { Glyph, snippet } from "./composer";
+import { Avatar } from "./avatar";
+import { snippet } from "./composer";
 import { LikeIcon, ReplyIcon } from "./icons";
 import { Markdown, postLinks } from "./markdown";
-import type { Post } from "./mygo";
+import type { Agent, Post, Profile } from "./mygo";
 
 export const POSTS_ICON = "M3 4.5h10M3 8h10M3 11.5h6";
 
 const pad = (n: number) => String(n).padStart(2, "0");
-const dayKey = (ms: number) => {
-  const d = new Date(ms);
-  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-};
 export function dayLabel(ms: number) {
   const d = new Date(ms);
   const now = new Date();
@@ -67,13 +64,16 @@ export function LinkedPosts({ post, onOpen }: { post: Post; onOpen: OpenPost }) 
 type TimelineProps = {
   posts: Post[];
   selected: string;
-  username: string;
+  profile: Profile;
+  agents: Map<string, Agent>;
   onSelect: OpenPost;
   onOpen: OpenPost;
 };
 
-function Preview({ post, selected, username, onSelect, onOpen, tabbable }: Omit<TimelineProps, "posts"> & { post: Post; tabbable: boolean }) {
+function Preview({ post, selected, profile, agents, onSelect, onOpen, tabbable }: Omit<TimelineProps, "posts"> & { post: Post; tabbable: boolean }) {
   const { title, author, replyTo, createdAt, favorite, replies } = post;
+  const who = author || profile.username || "You";
+  const avatar = author ? agents.get(author)?.avatar : profile.avatar;
   const image = !title && post.attachments.find((a) => a.kind === "image" && a.url);
   const body = useMemo(() => {
     if (title) return <ArticleCard post={post} />;
@@ -91,11 +91,13 @@ function Preview({ post, selected, username, onSelect, onOpen, tabbable }: Omit<
           onSelect(post.id);
         }}
       >
-        {replyTo ? <ReplyIcon size={13} /> : <Glyph d={POSTS_ICON} size={14} />}
-        <strong>{author ? `@${author}` : replyTo ? "Reply" : username || "You"}</strong>
+        <Avatar agent={!!author} name={who} avatar={avatar} size={18} />
+        <strong>{author ? `@${author}` : replyTo ? "Reply" : profile.username || "You"}</strong>
         {favorite && <span class="preview-heart" aria-label="Favorite"><LikeIcon filled size={12} /></span>}
         {!!replies && <span class="preview-count"><ReplyIcon size={12} />{replies}</span>}
-        <time dateTime={new Date(createdAt).toISOString()}>{clock(createdAt)}</time>
+        <time dateTime={new Date(createdAt).toISOString()} title={new Date(createdAt).toLocaleString()}>
+          {dayLabel(createdAt)} · {clock(createdAt)}
+        </time>
       </button>
       {replyTo && <ReferenceCard post={post.ref} replying onOpen={onOpen} />}
       <div class="preview-body" id={`preview-${post.id}`}>
@@ -108,17 +110,6 @@ function Preview({ post, selected, username, onSelect, onOpen, tabbable }: Omit<
 }
 
 export function Timeline({ posts, ...props }: TimelineProps) {
-  const groups = useMemo(() => {
-    const days = new Map<string, Post[]>();
-    for (const post of posts) {
-      const key = dayKey(post.createdAt);
-      const group = days.get(key);
-      if (group) group.push(post);
-      else days.set(key, [post]);
-    }
-    return [...days];
-  }, [posts]);
-
   return (
     <div onKeyDown={(e) => {
       const row = e.target as HTMLElement;
@@ -131,13 +122,8 @@ export function Timeline({ posts, ...props }: TimelineProps) {
       next?.closest(".preview")?.scrollIntoView({ block: "nearest" });
       next?.click();
     }}>
-      {groups.map(([key, items]) => (
-        <section key={key}>
-          <h2 class="day">{dayLabel(items[0]!.createdAt)}</h2>
-          {items.map((post) => (
-            <Preview key={post.id} post={post} {...props} tabbable={(props.selected || posts[0]?.id) === post.id} />
-          ))}
-        </section>
+      {posts.map((post) => (
+        <Preview key={post.id} post={post} {...props} tabbable={(props.selected || posts[0]?.id) === post.id} />
       ))}
     </div>
   );
