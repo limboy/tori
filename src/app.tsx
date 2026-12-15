@@ -11,7 +11,7 @@ import { Video } from "./video";
 import { CommentActions, Heart, PostList, timeAgo } from "./thread";
 import { ReplyIcon } from "./icons";
 import { loadPages, selectionAfterLoad, useThread } from "./feed";
-import { Timeline, POSTS_ICON, ReferenceCard, LinkedPosts, cardsOf, clock, dayLabel } from "./timeline";
+import { ImageStrip, Timeline, POSTS_ICON, ReferenceCard, LinkedPosts, cardsOf, clock, dayLabel } from "./timeline";
 import { Menu } from "./menu";
 import { ANY_TIME, Heatmap, bounds, inRange, isAnyTime, rangeLabel, rangePhrase, type Range } from "./dates";
 
@@ -514,15 +514,7 @@ export function App() {
             onOpenPost={openThread}
           />
         ) : null}
-        {imgs.length ? (
-          <div class={"images" + (imgs.length === 1 ? " one" : "")}>
-            {imgs.map((a) => (
-              <button key={a.id} onClick={() => a.url && openImage(a.url, imgs.flatMap((x) => (x.url ? [x.url] : [])))} aria-label={`Open ${a.name}`}>
-                <img src={a.url} alt={a.name} loading="lazy" />
-              </button>
-            ))}
-          </div>
-        ) : null}
+        {imgs.length ? <ImageStrip images={imgs} onOpen={openImage} /> : null}
         {videos.length ? (
           <div class="videos">
             {videos.map((a) => (
@@ -757,7 +749,7 @@ export function App() {
               )}
             </div>
           ) : null}
-          {loaded && <Timeline posts={posts} selected={selected} profile={profile} agents={agentByName} onSelect={select} onOpen={openThread} />}
+          {loaded && <Timeline posts={posts} selected={selected} profile={profile} agents={agentByName} onSelect={select} onOpen={openThread} onOpenImage={openImage} />}
           {loaded && hasMore ? (
             <div class="more">
               <button class="pill-btn" onClick={loadOlder}>

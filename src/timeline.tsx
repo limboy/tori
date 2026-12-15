@@ -4,7 +4,7 @@ import { Avatar } from "./avatar";
 import { snippet } from "./composer";
 import { LikeIcon, ReplyIcon } from "./icons";
 import { Markdown, postLinks } from "./markdown";
-import type { Agent, Post, Profile } from "./mygo";
+import type { Agent, Attachment, Post, Profile } from "./mygo";
 
 export const POSTS_ICON = "M3 4.5h10M3 8h10M3 11.5h6";
 
@@ -27,6 +27,22 @@ export const clock = (ms: number) => {
 };
 
 type OpenPost = (id: string) => void;
+
+// The list and the reader show a post's pictures the same way: one row that
+// scrolls across, with the first click opening the viewer.
+export function ImageStrip({ images, onOpen }: { images: Attachment[]; onOpen: (url: string, all: string[]) => void }) {
+  if (!images.length) return null;
+  const urls = images.flatMap((a) => (a.url ? [a.url] : []));
+  return (
+    <div class={"images" + (images.length === 1 ? " one" : "")}>
+      {images.map((a) => (
+        <button key={a.id} onClick={() => a.url && onOpen(a.url, urls)} aria-label={`Open ${a.name}`}>
+          <img src={a.url} alt={a.name} loading="lazy" />
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export const cardsOf = (post: Pick<Post, "id" | "body">) => postLinks(post.body).filter((id) => id !== post.id);
 
@@ -68,13 +84,14 @@ type TimelineProps = {
   agents: Map<string, Agent>;
   onSelect: OpenPost;
   onOpen: OpenPost;
+  onOpenImage: (url: string, all: string[]) => void;
 };
 
-function Preview({ post, selected, profile, agents, onSelect, onOpen, tabbable }: Omit<TimelineProps, "posts"> & { post: Post; tabbable: boolean }) {
+function Preview({ post, selected, profile, agents, onSelect, onOpen, onOpenImage, tabbable }: Omit<TimelineProps, "posts"> & { post: Post; tabbable: boolean }) {
   const { title, author, replyTo, createdAt, favorite, replies } = post;
   const who = author || profile.username || "You";
   const avatar = author ? agents.get(author)?.avatar : profile.avatar;
-  const image = !title && post.attachments.find((a) => a.kind === "image" && a.url);
+  const images = !title ? post.attachments.filter((a) => a.kind === "image" && a.url) : [];
   const body = useMemo(() => {
     if (title) return <ArticleCard post={post} />;
     if (!post.body) return snippet(post);
@@ -102,8 +119,8 @@ function Preview({ post, selected, profile, agents, onSelect, onOpen, tabbable }
       {replyTo && <ReferenceCard post={post.ref} replying onOpen={onOpen} />}
       <div class="preview-body" id={`preview-${post.id}`}>
         <div class="preview-copy">{body}</div>
-        {image && <img class="preview-image" src={image.url} alt="" loading="lazy" />}
       </div>
+      <ImageStrip images={images} onOpen={onOpenImage} />
       <LinkedPosts post={post} onOpen={onOpen} />
     </article>
   );
