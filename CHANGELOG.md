@@ -3,6 +3,14 @@
 Each version's section is what Tori's update window shows when that version
 is out. Add one, under a `## <version>` heading, before tagging a release.
 
+## 0.6.0
+
+- The feed is split into a timeline and a reading pane: the middle column lists posts and articles by day, and clicking an item opens its thread on the right so you can read and reply without losing your place. Your search, date filter and place in the list stay put.
+- Write a new post below the list, or a comment below the thread. In a narrow window, use Back to return to the list, and press ↑ / ↓ to select the previous or next item in the list. The window now keeps at least 960×600 so the two panes fit.
+- The timeline shows article cards with their title, opening lines, reading time and cover image when available.
+- The Posts count in the sidebar no longer includes comments and replies.
+- Heart and speech-bubble buttons now share the same icons across posts, comments and replies.
+
 ## 0.5.0
 
 - Mention an agent in a post or reply, like `@pi what should I read next?`, and it answers in the thread. Typing `@` lists your agents; reply to an answer to keep talking without mentioning it again. Replies stream in, with Stop and Retry.
