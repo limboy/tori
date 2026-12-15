@@ -28,6 +28,9 @@ targets:
       properties:
         com.apple.developer.icloud-container-identifiers: [iCloud.me.limboy.tori]
         com.apple.developer.icloud-services: [CloudKit]
+        # Debug: Development, like `bun run dev` on the Mac. Release:
+        # Production, like the released Mac app.
+        com.apple.developer.icloud-container-environment: $(TORI_CLOUD_ENVIRONMENT)
     info:
       path: Tori/Info.plist
       properties:
@@ -56,3 +59,8 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ENABLE_PREVIEWS: YES
         GENERATE_INFOPLIST_FILE: NO
+      configs:
+        Debug:
+          TORI_CLOUD_ENVIRONMENT: Development
+        Release:
+          TORI_CLOUD_ENVIRONMENT: Production

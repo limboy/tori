@@ -213,6 +213,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = me.limboy.tori.ios;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
+				TORI_CLOUD_ENVIRONMENT = Development;
 			};
 			name = Debug;
 		};
@@ -233,6 +234,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = me.limboy.tori.ios;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
+				TORI_CLOUD_ENVIRONMENT = Production;
 			};
 			name = Release;
 		};

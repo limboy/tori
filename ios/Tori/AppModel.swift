@@ -64,11 +64,10 @@ final class SyncModel {
 
     private static let enabledKey = "iCloudSyncEnabled"
     nonisolated static let container = "iCloud.me.limboy.tori"
-    #if DEBUG
-    static let environment = "Development"
-    #else
-    static let environment = "Production"
-    #endif
+    /// Development or Production, as this build is signed. The library
+    /// remembers it with the account, so a build signed for the other one
+    /// won't mix the two.
+    static let environment = CloudEntitlement.environment
 
     /// Whether this build is signed for iCloud.
     let available = CloudEntitlement.available

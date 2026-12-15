@@ -109,10 +109,19 @@ in `ios/` after changing `project.yml`). Under **Signing & Capabilities**,
 choose your team. With automatic signing Xcode registers the App ID
 `me.limboy.tori.ios` with iCloud and the `iCloud.me.limboy.tori` container.
 Until it has, the app runs without sync: Settings says the build isn’t signed
-for iCloud rather than crashing in CloudKit. Debug builds use the
-**Development** environment, as `bun run dev` does on the Mac; App Store and
-TestFlight builds use **Production**, as the release Mac app does. Deploy the
-schema to Production before shipping, as for the Mac.
+for iCloud rather than crashing in CloudKit. A newly registered App ID can
+get “Invalid bundle ID for container” from CloudKit for a quarter of an hour
+or so; it clears on its own.
+
+The build configuration picks the environment: `TORI_CLOUD_ENVIRONMENT` in
+`project.yml` signs **Debug** builds for **Development**, as `bun run dev`
+does on the Mac, and **Release** builds, including archives for TestFlight and
+the App Store, for **Production**, as the release Mac app does. To run against
+your real library from Xcode, edit the scheme and set Run’s build
+configuration to Release. The app reads the environment from its own
+signature and the library remembers it, so it refuses to sync a library made
+under the other one; delete the app to start over. Deploy the schema to
+Production before shipping, as for the Mac.
 
 ```sh
 cd ios/ToriKit && swift test   # store, clocks, tasks and two-device sync
