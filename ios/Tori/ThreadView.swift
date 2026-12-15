@@ -1,6 +1,11 @@
 import SwiftUI
 import ToriKit
 
+private extension Post {
+    // Only the original post can leave a placeholder when deleted.
+    var isVisibleInThread: Bool { !deleted || !isReply }
+}
+
 /// A post's conversation, as the Mac shows it: the post that started it,
 /// then each comment with the replies under it in one flat group, oldest
 /// first, and a bar to reply to the post opened.
@@ -18,14 +23,16 @@ struct ThreadView: View {
     private var focus: Post? { posts.first { $0.id == id } }
 
     var body: some View {
+        let groups = CommentGroup.make(posts)
+        let visibleIDs = posts.compactMap { $0.isVisibleInThread ? $0.id : nil }
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    if let root {
+                    if let root, root.isVisibleInThread {
                         RootPost(post: root)
                             .id(root.id)
                     }
-                    ForEach(CommentGroup.make(posts)) { group in
+                    ForEach(groups) { group in
                         Divider()
                         VStack(alignment: .leading, spacing: 0) {
                             ForEach(Array(group.posts.enumerated()), id: \.element.id) { index, post in
@@ -44,7 +51,7 @@ struct ThreadView: View {
             .contentShape(Rectangle())
             .simultaneousGesture(TapGesture().onEnded { replying = false })
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: posts.map(\.id)) { old, new in
+            .onChange(of: visibleIDs) { old, new in
                 if !scrolled, new.contains(id) {
                     scrolled = true
                     if id != root?.id { proxy.scrollTo(id, anchor: .top) }
@@ -54,7 +61,7 @@ struct ThreadView: View {
             }
         }
         .background(Color.paper)
-        .navigationTitle(root?.isArticle == true ? "Article" : posts.count > 1 ? "Thread" : "Post")
+        .navigationTitle(root?.isArticle == true ? "Article" : groups.isEmpty ? "Post" : "Thread")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let focus, !focus.deleted {
@@ -73,7 +80,7 @@ struct ThreadView: View {
             }
         }
         .overlay {
-            if posts.isEmpty {
+            if visibleIDs.isEmpty {
                 ContentUnavailableView("Post Not Found", systemImage: "questionmark.bubble",
                                        description: Text("It may have been deleted for good on another device."))
             }
@@ -173,7 +180,12 @@ struct CommentGroup: Identifiable {
                                            showsReference: byID[first.replyTo] == nil))
             }
         }
-        return groups
+        // Keep deleted ancestors for grouping, then hide their rows and any empty groups.
+        return groups.compactMap { group in
+            let visible = group.posts.filter(\.isVisibleInThread)
+            guard !visible.isEmpty else { return nil }
+            return CommentGroup(posts: visible, showsReference: group.showsReference)
+        }
     }
 }
 
@@ -253,24 +265,20 @@ private struct CommentRow: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 0)
-                    if !post.deleted {
-                        Menu {
-                            PostActions(post: post)
-                        } label: {
-                            Image(systemName: "ellipsis").frame(width: 32, height: 28)
-                        }
-                        .foregroundStyle(.primary)
-                        .accessibilityLabel("More actions")
+                    Menu {
+                        PostActions(post: post)
+                    } label: {
+                        Image(systemName: "ellipsis").frame(width: 32, height: 28)
                     }
+                    .foregroundStyle(.primary)
+                    .accessibilityLabel("More actions")
                 }
                 .frame(minHeight: 28)
                 if showsReference {
                     ReferenceCard(post: post.ref, replying: true)
                 }
                 PostContent(post: post)
-                if !post.deleted {
-                    PostButtons(post: post)
-                }
+                PostButtons(post: post)
             }
             .padding(.vertical, 10)
         }
@@ -283,7 +291,7 @@ private struct CommentRow: View {
         }
         .contentShape(Rectangle())
         .contextMenu {
-            if !post.deleted { PostActions(post: post) }
+            PostActions(post: post)
         }
     }
 }

@@ -249,8 +249,8 @@ public final class Store: @unchecked Sendable {
     }
 
     /// A post's conversation, oldest first: the post that started it and
-    /// every reply under it. Deleted posts stay in it, so the replies under
-    /// them still show; the view shows them as deleted.
+    /// every reply under it. Keep deleted ancestors so the view can group
+    /// surviving replies before hiding deleted comments.
     public func thread(_ id: String) throws -> [Post] {
         try locked {
             let root = try threadRoot(id)
