@@ -8,19 +8,25 @@ private extension Post {
 
 /// A post's conversation, as the Mac shows it: the post that started it,
 /// then each comment with the replies under it in one flat group, oldest
-/// first, and a bar to reply to the post opened.
+/// first. All responses use the same composer at the bottom.
 struct ThreadView: View {
     let id: String
+    let startReplying: Bool
     @Environment(AppModel.self) private var model
-    @Environment(Navigator.self) private var navigator
     @Environment(\.dismiss) private var dismiss
     @State private var posts: [Post] = []
-    @State private var reply = ""
+    @State private var targetID: String?
+    @State private var sentID: String?
     @State private var scrolled = false
     @FocusState private var replying: Bool
 
     private var root: Post? { posts.first }
     private var focus: Post? { posts.first { $0.id == id } }
+
+    private func respond(to post: Post) {
+        targetID = post.id
+        replying = true
+    }
 
     var body: some View {
         let groups = CommentGroup.make(posts)
@@ -29,7 +35,7 @@ struct ThreadView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if let root, root.isVisibleInThread {
-                        RootPost(post: root)
+                        RootPost(post: root) { respond(to: root) }
                             .id(root.id)
                     }
                     ForEach(groups) { group in
@@ -37,8 +43,10 @@ struct ThreadView: View {
                         VStack(alignment: .leading, spacing: 0) {
                             ForEach(Array(group.posts.enumerated()), id: \.element.id) { index, post in
                                 CommentRow(post: post, showsReference: index == 0 && group.showsReference,
-                                           joined: index < group.posts.count - 1, highlighted: post.id == id)
-                                    .id(post.id)
+                                           joined: index < group.posts.count - 1, highlighted: post.id == targetID) {
+                                    respond(to: post)
+                                }
+                                .id(post.id)
                             }
                         }
                     }
@@ -49,14 +57,16 @@ struct ThreadView: View {
                 .frame(maxWidth: .infinity)
             }
             .contentShape(Rectangle())
-            .simultaneousGesture(TapGesture().onEnded { replying = false })
+            .onTapGesture { replying = false }
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: visibleIDs) { old, new in
+            .onChange(of: visibleIDs) { _, new in
                 if !scrolled, new.contains(id) {
                     scrolled = true
+                    if startReplying { replying = true }
                     if id != root?.id { proxy.scrollTo(id, anchor: .top) }
-                } else if new.count > old.count, let last = new.last, !old.isEmpty {
-                    withAnimation { proxy.scrollTo(last, anchor: .bottom) }
+                } else if let sentID, new.contains(sentID) {
+                    self.sentID = nil
+                    withAnimation { proxy.scrollTo(sentID, anchor: .bottom) }
                 }
             }
         }
@@ -67,7 +77,7 @@ struct ThreadView: View {
             if let focus, !focus.deleted {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
-                        PostActions(post: focus, onDelete: { dismiss() })
+                        PostActions(post: focus, onReply: { respond(to: focus) }, onDelete: { dismiss() })
                     } label: {
                         Label("More", systemImage: "ellipsis")
                     }
@@ -75,8 +85,15 @@ struct ThreadView: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if let focus, !focus.deleted {
-                replyBar(focus)
+            if let root, let targetID {
+                let target = posts.first { $0.id == targetID && !$0.deleted }
+                ReplyBar(target: target, focused: $replying, canReturnToRoot: !root.deleted && targetID != root.id) {
+                    respond(to: root)
+                } onSent: { newID in
+                    sentID = newID
+                    if !root.deleted { self.targetID = root.id }
+                    replying = false
+                }
             }
         }
         .overlay {
@@ -87,60 +104,139 @@ struct ThreadView: View {
         }
         .task(id: model.revision) {
             posts = (try? model.store.thread(id)) ?? []
+            if targetID == nil, let focus, !focus.deleted { targetID = focus.id }
         }
     }
+}
 
-    private func replyBar(_ focus: Post) -> some View {
-        HStack(alignment: .bottom, spacing: 10) {
-            Button {
-                navigator.compose(.reply(focus))
-            } label: {
-                Image(systemName: "plus")
-                    .font(.body.weight(.semibold))
-                    .frame(width: 38, height: 38)
-                    .glass(in: Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Reply with Attachments")
-            HStack(alignment: .bottom) {
-                TextField(focus.isArticle ? "Add a Comment" : "Reply", text: $reply, axis: .vertical)
-                    .lineLimit(1...6)
-                    .focused($replying)
-                    .padding(.vertical, 7)
-                if !reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Button {
-                        send(to: focus)
-                    } label: {
-                        Image(systemName: "arrow.up.circle.fill")
-                            .font(.title)
-                            .symbolRenderingMode(.multicolor)
+/// Changing the target leaves the draft and any pending imports intact.
+private struct ReplyBar: View {
+    let target: Post?
+    @FocusState.Binding var focused: Bool
+    let canReturnToRoot: Bool
+    let returnToRoot: () -> Void
+    let onSent: (String) -> Void
+    @Environment(AppModel.self) private var model
+    @State private var text = ""
+    @State private var attachments = ComposerAttachments()
+
+    private var isComment: Bool { target?.isReply == false }
+    private var count: Int { text.trimmingCharacters(in: .whitespacesAndNewlines).count }
+    private var hasContent: Bool { count > 0 || !attachments.isEmpty }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            AttachmentStrip(draft: attachments)
+            HStack(alignment: .bottom, spacing: 10) {
+                Menu {
+                    AttachmentButtons(draft: attachments) {
+                        text = ListContinuation.addTask(to: text)
+                        focused = true
                     }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.tint)
-                    .padding(.vertical, 2)
-                    .accessibilityLabel("Send")
-                    .transition(.scale.combined(with: .opacity))
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 44, height: 44)
+                        .glass(in: Circle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Add Attachment or Task")
+                VStack(alignment: .leading, spacing: 0) {
+                    if !isComment {
+                        ReplyContext(target: target, canReturnToRoot: canReturnToRoot, returnToRoot: returnToRoot)
+                    }
+                    HStack(alignment: .bottom, spacing: 4) {
+                        TextField(isComment ? "Write a comment" : "Write a reply", text: $text, axis: .vertical)
+                            .lineLimit(1...6)
+                            .focused($focused)
+                            .padding(.vertical, 10)
+                            .padding(.leading, 14)
+                            .padding(.trailing, hasContent ? 0 : 14)
+                            .onChange(of: text) { old, new in
+                                if let continued = ListContinuation.apply(old: old, new: new) { text = continued }
+                            }
+                        if count > Limits.body - 500 {
+                            Text("\(Limits.body - count)")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(count > Limits.body ? .red : .secondary)
+                                .padding(.bottom, 14)
+                        }
+                        if attachments.loading {
+                            ProgressView().frame(width: 44, height: 44)
+                        } else if hasContent {
+                            Button(action: send) {
+                                Image(systemName: "arrow.up.circle.fill")
+                                    .font(.title)
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.tint)
+                            .disabled(target == nil || count > Limits.body)
+                            .accessibilityLabel("Send")
+                        }
+                    }
+                    .frame(minHeight: 44)
+                }
+                .glass(in: RoundedRectangle(cornerRadius: 22))
             }
-            .padding(.leading, 14)
-            .padding(.trailing, 3)
-            .frame(minHeight: 38)
-            .glass(in: RoundedRectangle(cornerRadius: 19))
-            .animation(.snappy, value: reply.isEmpty)
+            .padding(.horizontal)
+            .padding(.vertical, 8)
         }
         .frame(maxWidth: 716)
-        .padding(.horizontal)
-        .padding(.vertical, 8)
         .frame(maxWidth: .infinity)
         .modifier(BarBackground())
     }
 
-    private func send(to focus: Post) {
-        let text = reply
+    private func send() {
+        guard let target, hasContent, count <= Limits.body, !attachments.loading else { return }
         model.perform {
-            try model.store.create(body: text, replyTo: focus.id)
-            reply = ""
+            let newID = try model.store.create(body: text, replyTo: target.id, attachments: attachments.added)
+            text = ""
+            attachments.added = []
+            onSent(newID)
         }
+    }
+}
+
+private struct ReplyContext: View {
+    let target: Post?
+    let canReturnToRoot: Bool
+    let returnToRoot: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let target {
+                Image(systemName: "arrowshape.turn.up.left.fill")
+                    .foregroundStyle(.tint)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(target.author.isEmpty ? "Replying to yourself" : "Replying to @\(target.author)")
+                        .fontWeight(.semibold)
+                    Text(target.snippet)
+                        .foregroundStyle(.secondary)
+                }
+                .lineLimit(1)
+                .padding(.top, 6)
+                .accessibilityElement(children: .combine)
+            } else {
+                Text("This post was deleted").foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            if canReturnToRoot {
+                Button(action: returnToRoot) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Switch to Comment")
+            }
+        }
+        .font(.footnote)
+        .padding(.leading, 14)
     }
 }
 
@@ -193,6 +289,7 @@ struct CommentGroup: Identifiable {
 /// favorite and reply buttons. An article has its own title and byline.
 private struct RootPost: View {
     let post: Post
+    let onReply: () -> Void
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -213,14 +310,14 @@ private struct RootPost: View {
             }
             PostContent(post: post)
             if !post.deleted {
-                PostButtons(post: post)
+                PostButtons(post: post, onReply: onReply)
             }
         }
         .padding(.top, post.isArticle ? 6 : 12)
         .padding(.bottom, post.isArticle ? 20 : 12)
         .contentShape(Rectangle())
         .contextMenu {
-            if !post.deleted { PostActions(post: post) }
+            if !post.deleted { PostActions(post: post, onReply: onReply) }
         }
     }
 
@@ -242,6 +339,7 @@ private struct CommentRow: View {
     /// Whether another reply follows in the same group.
     let joined: Bool
     let highlighted: Bool
+    let onReply: () -> Void
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -266,7 +364,7 @@ private struct CommentRow: View {
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 0)
                     Menu {
-                        PostActions(post: post)
+                        PostActions(post: post, onReply: onReply)
                     } label: {
                         Image(systemName: "ellipsis").frame(width: 32, height: 28)
                     }
@@ -278,7 +376,7 @@ private struct CommentRow: View {
                     ReferenceCard(post: post.ref, replying: true)
                 }
                 PostContent(post: post)
-                PostButtons(post: post)
+                PostButtons(post: post, onReply: onReply)
             }
             .padding(.vertical, 10)
         }
@@ -291,7 +389,7 @@ private struct CommentRow: View {
         }
         .contentShape(Rectangle())
         .contextMenu {
-            PostActions(post: post)
+            PostActions(post: post, onReply: onReply)
         }
     }
 }
@@ -299,8 +397,8 @@ private struct CommentRow: View {
 /// Favorite and reply, under a post in a thread, as on the Mac.
 private struct PostButtons: View {
     let post: Post
+    let onReply: () -> Void
     @Environment(AppModel.self) private var model
-    @Environment(Navigator.self) private var navigator
 
     var body: some View {
         HStack(spacing: 0) {
@@ -309,23 +407,22 @@ private struct PostButtons: View {
             } label: {
                 Image(systemName: post.favorite ? "heart.fill" : "heart")
                     .foregroundStyle(post.favorite ? Color.favorite : Color.primary)
-                    .frame(width: 44, height: 36)
+                    .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
             .accessibilityLabel(post.favorite ? "Remove from Favorites" : "Add to Favorites")
-            Button {
-                navigator.compose(.reply(post))
-            } label: {
+            Button(action: onReply) {
                 HStack(spacing: 4) {
                     Image(systemName: "bubble.right")
                     if !post.isReply && post.replies > 0 {
                         Text(post.replies, format: .number)
                     }
                 }
-                .frame(minWidth: 44, minHeight: 36)
+                .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
             }
-            .accessibilityLabel(!post.isReply && post.replies > 0 ? "Reply, \(post.replies) replies" : "Reply")
+            .accessibilityLabel(post.isReply ? "Reply" : "Comment")
+            .accessibilityValue(!post.isReply && post.replies > 0 ? "\(post.replies)" : "")
         }
         .padding(.leading, -13)
         .font(.subheadline)

@@ -49,14 +49,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 }
 
 enum Route: Hashable {
-    case thread(String)
+    case thread(String, replying: Bool = false)
 }
 
 /// What the composer is for.
 struct Draft: Identifiable {
     enum Mode {
         case new(article: Bool)
-        case reply(Post)
         case edit(Post)
     }
 
@@ -73,7 +72,7 @@ final class Navigator {
     var preview: URL?
     var previewItems: [URL] = []
 
-    func open(_ id: String) { path.append(.thread(id)) }
+    func open(_ id: String, replying: Bool = false) { path.append(.thread(id, replying: replying)) }
 
     func compose(_ mode: Draft.Mode) { draft = Draft(mode: mode) }
 
@@ -105,7 +104,7 @@ struct RootView: View {
                     .id(shown)
                     .navigationDestination(for: Route.self) { route in
                         switch route {
-                        case .thread(let id): ThreadView(id: id)
+                        case .thread(let id, let replying): ThreadView(id: id, startReplying: replying)
                         }
                     }
             }

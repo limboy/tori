@@ -19,11 +19,12 @@ struct Identity {
         }
     }
 
-    /// The feed's label: "@agent", "Reply" for the user's own replies, or
-    /// the user's name, as in the Mac's timeline.
+    /// The feed distinguishes comments on a post from replies to a comment.
     static func headline(_ post: Post, profile: Profile) -> String {
         if !post.author.isEmpty { return "@" + post.author }
-        if post.isReply { return String(localized: "Reply") }
+        if post.isReply {
+            return post.ref?.isReply == false ? String(localized: "Comment") : String(localized: "Reply")
+        }
         return profile.username.isEmpty ? String(localized: "You") : profile.username
     }
 }

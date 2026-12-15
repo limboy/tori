@@ -90,7 +90,7 @@ struct PostRow: View {
                     Text(post.replies, format: .number)
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(post.replies) replies")
+                .accessibilityLabel(post.isReply ? "\(post.replies) replies" : "\(post.replies) comments")
             }
             Text(post.timeLabel)
                 .monospacedDigit()

@@ -3,7 +3,7 @@ import SwiftUI
 import ToriKit
 import UniformTypeIdentifiers
 
-/// Writes a post, an article or a reply, or edits one.
+/// Writes a post or an article, or edits one.
 struct ComposeView: View {
     let draft: Draft
     @Environment(AppModel.self) private var model
@@ -11,11 +11,7 @@ struct ComposeView: View {
     @State private var title: String
     @State private var text: String
     @State private var article: Bool
-    @State private var kept: [Attachment]
-    @State private var added: [NewAttachment] = []
-    @State private var photos: [PhotosPickerItem] = []
-    @State private var importing = false
-    @State private var loading = 0
+    @State private var attachments: ComposerAttachments
     @State private var confirmDiscard = false
     @State private var failure: String?
     @State private var selection: TextSelection?
@@ -30,24 +26,18 @@ struct ComposeView: View {
             _title = State(initialValue: "")
             _text = State(initialValue: "")
             _article = State(initialValue: article)
-            _kept = State(initialValue: [])
-        case .reply:
-            _title = State(initialValue: "")
-            _text = State(initialValue: "")
-            _article = State(initialValue: false)
-            _kept = State(initialValue: [])
+            _attachments = State(initialValue: ComposerAttachments())
         case .edit(let post):
             _title = State(initialValue: post.title)
             _text = State(initialValue: post.body)
             _article = State(initialValue: post.isArticle)
-            _kept = State(initialValue: post.attachments)
+            _attachments = State(initialValue: ComposerAttachments(kept: post.attachments))
         }
     }
 
     private var navigationTitle: LocalizedStringKey {
         switch draft.mode {
         case .new: article ? "New Article" : "New Post"
-        case .reply(let post): post.isArticle ? "Comment" : "Reply"
         case .edit(let post): post.isArticle ? "Edit Article" : "Edit Post"
         }
     }
@@ -61,23 +51,20 @@ struct ComposeView: View {
     private var limit: Int { article ? Limits.articleBody : Limits.body }
 
     private var canPost: Bool {
-        loading == 0 && trimmed.count <= limit &&
-            (article ? !title.trimmingCharacters(in: .whitespaces).isEmpty : !trimmed.isEmpty || !kept.isEmpty || !added.isEmpty)
+        !attachments.loading && trimmed.count <= limit &&
+            (article ? !title.trimmingCharacters(in: .whitespaces).isEmpty : !trimmed.isEmpty || !attachments.isEmpty)
     }
 
     private var dirty: Bool {
         if case .edit(let post) = draft.mode {
-            return text != post.body || title != post.title || kept.count != post.attachments.count || !added.isEmpty
+            return text != post.body || title != post.title || attachments.kept.count != post.attachments.count || !attachments.added.isEmpty
         }
-        return !trimmed.isEmpty || !title.isEmpty || !added.isEmpty
+        return !trimmed.isEmpty || !title.isEmpty || !attachments.added.isEmpty
     }
 
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 0) {
-                if case .reply(let post) = draft.mode {
-                    quote(post)
-                }
                 if article {
                     TextField("Title", text: $title, axis: .vertical)
                         .font(.title.bold())
@@ -102,21 +89,13 @@ struct ComposeView: View {
                 }
                 .font(article ? .body : .title3)
                 .padding(.horizontal, 11)
-                attachmentStrip
+                AttachmentStrip(draft: attachments)
             }
             .navigationTitle(navigationTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
-            .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-                if case .success(let urls) = result { importFiles(urls) }
-            }
             .onChange(of: text) { old, new in
                 if let continued = ListContinuation.apply(old: old, new: new) { insert(continued) }
-            }
-            .onChange(of: photos) { _, items in
-                guard !items.isEmpty else { return }
-                photos = []
-                Task { await importPhotos(items) }
             }
             .confirmationDialog("Discard this \(article ? "article" : "post")?", isPresented: $confirmDiscard, titleVisibility: .visible) {
                 Button("Discard Changes", role: .destructive) { dismiss() }
@@ -133,24 +112,7 @@ struct ComposeView: View {
     }
 
     private var placeholder: LocalizedStringKey {
-        switch draft.mode {
-        case .reply: "Write a reply"
-        default: article ? "Write your article. Markdown works: # headings, **bold**, - [ ] tasks." : "What’s on your mind?"
-        }
-    }
-
-    private func quote(_ post: Post) -> some View {
-        HStack(spacing: 10) {
-            RoundedRectangle(cornerRadius: 1.5)
-                .fill(.tint)
-                .frame(width: 3)
-            Text(post.snippet)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .lineLimit(3)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding([.horizontal, .top])
+        article ? "Write your article. Markdown works: # headings, **bold**, - [ ] tasks." : "What’s on your mind?"
     }
 
     @ToolbarContentBuilder
@@ -161,22 +123,12 @@ struct ComposeView: View {
             }
         }
         ToolbarItem(placement: .confirmationAction) {
-            Button(isNew || isReply ? "Post" : "Save", action: submit)
+            Button(isNew ? "Post" : "Save", action: submit)
                 .disabled(!canPost)
         }
         ToolbarItemGroup(placement: .keyboard) {
-            PhotosPicker(selection: $photos, maxSelectionCount: 10, matching: .any(of: [.images, .videos])) {
-                Label("Photos", systemImage: "photo.on.rectangle")
-            }
-            Button {
-                importing = true
-            } label: {
-                Label("Attach File", systemImage: "paperclip")
-            }
-            Button {
-                insert(text + (text.isEmpty || text.hasSuffix("\n") ? "- [ ] " : "\n- [ ] "))
-            } label: {
-                Label("Add Task", systemImage: "checklist")
+            AttachmentButtons(draft: attachments) {
+                insert(ListContinuation.addTask(to: text))
             }
             if isNew {
                 Button {
@@ -187,7 +139,7 @@ struct ComposeView: View {
                 }
             }
             Spacer()
-            if loading > 0 {
+            if attachments.loading {
                 ProgressView()
             } else if trimmed.count > limit - 500 {
                 Text("\(limit - trimmed.count)")
@@ -203,31 +155,96 @@ struct ComposeView: View {
         selection = TextSelection(insertionPoint: next.endIndex)
     }
 
-    private var isReply: Bool {
-        if case .reply = draft.mode { return true }
-        return false
-    }
-
-    @ViewBuilder
-    private var attachmentStrip: some View {
-        if !kept.isEmpty || !added.isEmpty {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(kept) { a in
-                        chip(name: a.name, url: a.url, video: a.isVideo, image: a.kind == .image) {
-                            kept.removeAll { $0.id == a.id }
-                        }
-                    }
-                    ForEach(added) { a in
-                        chip(name: a.name, data: a.mime.hasPrefix("image/") ? a.data : nil) {
-                            added.removeAll { $0.id == a.id }
-                        }
-                    }
-                }
-                .padding(.horizontal)
-                .padding(.vertical, 10)
+    private func submit() {
+        let store = model.store
+        do {
+            switch draft.mode {
+            case .new:
+                try store.create(title: article ? title : "", body: text, attachments: attachments.added)
+            case .edit(let post):
+                try store.update(post.id, title: title, body: text, keep: attachments.kept.map(\.id), add: attachments.added)
             }
-            .background(.bar)
+            dismiss()
+        } catch {
+            failure = error.localizedDescription
+        }
+    }
+}
+
+/// Shared by the post editor and the inline thread composer.
+@MainActor @Observable
+final class ComposerAttachments {
+    var kept: [Attachment]
+    var added: [NewAttachment] = []
+    var pickingPhotos = false
+    var importing = false
+    var loading = false
+
+    init(kept: [Attachment] = []) { self.kept = kept }
+
+    var isEmpty: Bool { kept.isEmpty && added.isEmpty }
+}
+
+struct AttachmentButtons: View {
+    let draft: ComposerAttachments
+    let addTask: () -> Void
+
+    var body: some View {
+        Button { draft.pickingPhotos = true } label: {
+            Label("Photos", systemImage: "photo.on.rectangle")
+        }
+        .disabled(draft.loading)
+        Button { draft.importing = true } label: {
+            Label("Attach File", systemImage: "paperclip")
+        }
+        Button(action: addTask) {
+            Label("Add Task", systemImage: "checklist")
+        }
+    }
+}
+
+struct AttachmentStrip: View {
+    @Bindable var draft: ComposerAttachments
+    @State private var photos: [PhotosPickerItem] = []
+    @State private var failure: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if !draft.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(draft.kept) { a in
+                            chip(name: a.name, url: a.url, video: a.isVideo, image: a.kind == .image) {
+                                draft.kept.removeAll { $0.id == a.id }
+                            }
+                        }
+                        ForEach(draft.added) { a in
+                            chip(name: a.name, data: a.mime.hasPrefix("image/") ? a.data : nil) {
+                                draft.added.removeAll { $0.id == a.id }
+                            }
+                        }
+                    }
+                    .padding(.horizontal)
+                    .padding(.vertical, 10)
+                }
+                .background(.bar)
+            }
+        }
+        .photosPicker(isPresented: $draft.pickingPhotos, selection: $photos, maxSelectionCount: 10,
+                      matching: .any(of: [.images, .videos]))
+        .fileImporter(isPresented: $draft.importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            do { importFiles(try result.get()) } catch { failure = error.localizedDescription }
+        }
+        .onChange(of: photos) { _, items in
+            guard !items.isEmpty else { return }
+            photos = []
+            draft.loading = true
+            Task { await importPhotos(items) }
+        }
+        .alert("Couldn’t Attach", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(failure ?? "")
         }
     }
 
@@ -275,8 +292,7 @@ struct ComposeView: View {
     }
 
     private func importPhotos(_ items: [PhotosPickerItem]) async {
-        loading += 1
-        defer { loading -= 1 }
+        defer { draft.loading = false }
         for item in items {
             do {
                 if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }),
@@ -306,24 +322,7 @@ struct ComposeView: View {
 
     private func add(_ a: NewAttachment) throws {
         guard a.data.count <= Limits.upload else { throw ToriError("“\(a.name)” is larger than \(Limits.upload >> 20) MB.") }
-        withAnimation(.snappy) { added.append(a) }
-    }
-
-    private func submit() {
-        let store = model.store
-        do {
-            switch draft.mode {
-            case .new:
-                try store.create(title: article ? title : "", body: text, attachments: added)
-            case .reply(let post):
-                try store.create(body: text, replyTo: post.id, attachments: added)
-            case .edit(let post):
-                try store.update(post.id, title: title, body: text, keep: kept.map(\.id), add: added)
-            }
-            dismiss()
-        } catch {
-            failure = error.localizedDescription
-        }
+        withAnimation(.snappy) { draft.added.append(a) }
     }
 }
 
@@ -331,6 +330,10 @@ struct ComposeView: View {
 /// an empty item it ends the list.
 enum ListContinuation {
     private static let item = try! NSRegularExpression(pattern: #"^(\s*)(?:([-*•])(\s+\[[ xX]\])?|(\d+)([.)]))\s+"#)
+
+    static func addTask(to text: String) -> String {
+        text + (text.isEmpty || text.hasSuffix("\n") ? "- [ ] " : "\n- [ ] ")
+    }
 
     static func apply(old: String, new: String) -> String? {
         guard new.count == old.count + 1, new.hasPrefix(old), new.hasSuffix("\n") else { return nil }

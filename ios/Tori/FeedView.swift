@@ -134,9 +134,9 @@ struct FeedView: View {
                     }
                     if !post.deleted {
                         Button {
-                            navigator.compose(.reply(post))
+                            navigator.open(post.id, replying: true)
                         } label: {
-                            Label("Reply", systemImage: "arrowshape.turn.up.left")
+                            Label(post.isReply ? "Reply" : "Comment", systemImage: "arrowshape.turn.up.left")
                         }
                         .tint(.accentColor)
                     }
@@ -151,7 +151,7 @@ struct FeedView: View {
                         Label("Delete Forever", systemImage: "trash")
                     }
                 } else {
-                    PostActions(post: post)
+                    PostActions(post: post) { navigator.open(post.id, replying: true) }
                 }
             }
     }
@@ -178,14 +178,15 @@ struct FeedView: View {
 /// The actions on a post, for its context menu and its thread's menu.
 struct PostActions: View {
     let post: Post
+    let onReply: () -> Void
     var onDelete: () -> Void = {}
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
 
     var body: some View {
         let store = model.store
-        Button { navigator.compose(.reply(post)) } label: {
-            Label("Reply", systemImage: "arrowshape.turn.up.left")
+        Button(action: onReply) {
+            Label(post.isReply ? "Reply" : "Comment", systemImage: "arrowshape.turn.up.left")
         }
         Button { model.perform { try store.setFavorite(post.id, !post.favorite) } } label: {
             Label(post.favorite ? "Remove from Favorites" : "Add to Favorites", systemImage: post.favorite ? "heart.slash" : "heart")
