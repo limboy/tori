@@ -473,7 +473,7 @@ html.settings-page body { overflow: visible; background: var(--set-bg); -webkit-
 .folder, .cli-icon { flex: none; display: grid; }
 .library-path { display: flex; align-items: center; gap: 8px; font-weight: 500; overflow-wrap: anywhere; }
 .badge { flex: none; padding: 0 6px; border-radius: 5px; background: light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.1)); font-size: 11px; font-weight: 600; color: var(--muted); }
-.badge.ok { background: color-mix(in srgb, var(--heat) 16%, transparent); color: light-dark(#247542, #63cf87); }
+.badge.ok { background: color-mix(in srgb, light-dark(#3f9b5c, #4fb873) 16%, transparent); color: light-dark(#247542, #63cf87); }
 .badge.warn { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
 .code-inline { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.94em; }
 
@@ -518,7 +518,7 @@ html.settings-page body { overflow: visible; background: var(--set-bg); -webkit-
 @keyframes dots { from { width: 0; } to { width: 1.2em; } }
 
 /* The sidebar's activity heatmap */
-:root { --heat: light-dark(#3f9b5c, #4fb873); }
+:root { --heat: light-dark(#2563c9, #7aa7ff); }
 .list-clear { height: 22px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; font-size: 12px; font-weight: 500; color: var(--link); }
 .list-clear:hover { background: var(--hover); }
 .units { display: flex; padding: 2px; border-radius: 7px; background: var(--hover); }
