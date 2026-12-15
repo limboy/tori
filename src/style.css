@@ -111,8 +111,8 @@ input, textarea { font: inherit; color: inherit; }
 .preview-heart { color: light-dark(#d22e51, #ff6f8d); }
 .preview-body { display: flex; align-items: flex-start; gap: 10px; }
 .preview-image { width: 48px; height: 48px; border-radius: 6px; object-fit: cover; }
-.preview-copy { flex: 1; min-width: 0; font-size: 14px; line-height: 1.4; color: var(--ink-2); overflow-wrap: anywhere; }
-.preview-copy .md { font-size: 14px; line-height: 1.5; gap: 8px; }
+.preview-copy { flex: 1; min-width: 0; font-size: calc(var(--post-size) - 1px); line-height: 1.4; color: var(--ink-2); overflow-wrap: anywhere; }
+.preview-copy .md { font-size: calc(var(--post-size) - 1px); line-height: 1.5; gap: 8px; }
 .preview-copy .md pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .main { flex: 1 0 380px; min-width: 0; display: flex; flex-direction: column; }
@@ -138,7 +138,7 @@ input, textarea { font: inherit; color: inherit; }
 .empty strong { display: block; font-size: 18px; font-weight: 600; color: var(--ink); margin-bottom: 6px; }
 
 .post { position: relative; margin: 0 -14px; padding: 12px 14px; border-radius: 14px; display: flex; flex-direction: column; gap: 10px; }
-.post:hover, .post:focus-within, .post.menu-open { background: var(--post-hover); }
+.post:focus-within, .post.menu-open { background: var(--post-hover); }
 .post.editing { background: none; padding-top: 6px; }
 .post.fresh { animation: fresh 0.9s ease-out; }
 @keyframes fresh { from { background: light-dark(#fff6d6, #3a3320); } }
