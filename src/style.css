@@ -161,6 +161,7 @@ input, textarea { font: inherit; color: inherit; }
 .post .heart[aria-pressed="true"], .post .heart[aria-pressed="true"]:hover { color: light-dark(#d22e51, #ff6f8d); }
 .act { height: 24px; min-width: 24px; padding: 0 6px; border: 0; border-radius: 7px; background: transparent; display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
 .act:hover { background: var(--hover); color: var(--ink); }
+.act[aria-expanded="true"], .act[aria-expanded="true"]:hover { background: transparent; }
 .act.danger:hover { color: var(--danger); }
 
 /* All replies to a comment share its avatar column and a single vertical line. */
