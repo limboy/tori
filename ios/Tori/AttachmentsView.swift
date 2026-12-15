@@ -3,70 +3,63 @@ import ImageIO
 import SwiftUI
 import ToriKit
 
-/// A post's pictures, videos, files and pasted texts, but those `hidden`
-/// (placed in an article's text).
+/// Loose pictures share a horizontal strip in the feed and thread.
 struct AttachmentsView: View {
     let post: Post
     let hidden: Set<String>
+    let preview: Bool
     @Environment(Navigator.self) private var navigator
 
     var body: some View {
         let shown = post.attachments.filter { !hidden.contains($0.id) }
-        let media = shown.filter { $0.kind == .image || $0.isVideo }
-        let others = shown.filter { $0.kind != .image && !$0.isVideo }
-        if !media.isEmpty {
-            MediaGrid(attachments: media, all: post.attachments)
+        let images = shown.filter { $0.kind == .image && $0.url != nil }
+        if images.count == 1, let image = images.first {
+            MediaTile(attachment: image, all: post.attachments, natural: true)
+                .frame(maxWidth: 460, maxHeight: 340, alignment: .leading)
+        } else if !images.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 8) {
+                    ForEach(images) { image in
+                        MediaTile(attachment: image, all: post.attachments)
+                            .frame(width: 240, height: 170)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .frame(height: 170)
+            .scrollTargetBehavior(.viewAligned)
         }
-        ForEach(others) { a in
-            if a.kind == .text {
-                PastedText(attachment: a)
-            } else {
-                FileChip(attachment: a) { navigator.show(a, in: post.attachments) }
+        if !preview || post.deleted {
+            ForEach(shown.filter { $0.kind != .image }) { attachment in
+                if attachment.isVideo {
+                    MediaTile(attachment: attachment, all: post.attachments, natural: true)
+                        .frame(maxWidth: 460, maxHeight: 340, alignment: .leading)
+                } else if attachment.kind == .text {
+                    PastedText(attachment: attachment)
+                } else {
+                    FileChip(attachment: attachment) { navigator.show(attachment, in: post.attachments) }
+                }
             }
         }
     }
 }
 
-/// One picture at its shape, or a grid of square ones.
-struct MediaGrid: View {
-    let attachments: [Attachment]
+private struct MediaTile: View {
+    let attachment: Attachment
     let all: [Attachment]
+    var natural = false
+    var radius: CGFloat = 12
     var caption = ""
     @Environment(Navigator.self) private var navigator
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if attachments.count == 1, let a = attachments.first {
-                tile(a, single: true)
-            } else {
-                let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: attachments.count == 2 || attachments.count == 4 ? 2 : 3)
-                LazyVGrid(columns: columns, spacing: 4) {
-                    ForEach(attachments) { a in
-                        Color.clear
-                            .aspectRatio(1, contentMode: .fit)
-                            .overlay { tile(a, single: false) }
-                            .clipShape(.rect(cornerRadius: 6))
-                    }
-                }
-                .clipShape(.rect(cornerRadius: 12))
-            }
-            if !caption.isEmpty {
-                Text(caption)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func tile(_ a: Attachment, single: Bool) -> some View {
-        Button {
-            navigator.show(a, in: all)
-        } label: {
-            if let url = a.url {
-                Thumbnail(url: url, video: a.isVideo, natural: single)
+        if let url = attachment.url {
+            Button {
+                navigator.show(attachment, in: all)
+            } label: {
+                Thumbnail(url: url, video: attachment.isVideo, natural: natural)
                     .overlay {
-                        if a.isVideo {
+                        if attachment.isVideo {
                             Image(systemName: "play.fill")
                                 .font(.title2)
                                 .foregroundStyle(.white)
@@ -74,10 +67,25 @@ struct MediaGrid: View {
                                 .background(.ultraThinMaterial, in: .circle)
                         }
                     }
+                    .overlay(alignment: .bottom) {
+                        if !caption.isEmpty {
+                            Text(caption)
+                                .font(.caption)
+                                .lineLimit(2)
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(10)
+                                .padding(.top, 12)
+                                .background(LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .top, endPoint: .bottom))
+                        }
+                    }
+                    .clipShape(.rect(cornerRadius: radius))
+                    .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(Color.cardLine, lineWidth: 0.5))
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel(caption.isEmpty ? attachment.name : caption)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(a.name)
     }
 }
 
@@ -95,12 +103,10 @@ struct Thumbnail: View {
                     Image(uiImage: image)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
-                        .frame(maxHeight: 420, alignment: .leading)
-                        .clipShape(.rect(cornerRadius: 12))
                 } else {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
+                    Color.clear.overlay {
+                        Image(uiImage: image).resizable().scaledToFill()
+                    }
                 }
             } else {
                 Rectangle()
@@ -212,17 +218,118 @@ struct PastedText: View {
     }
 }
 
-/// Pictures and videos an article's text places, with their caption.
+/// The article's inline media. Galleries scroll across and collage rows
+/// divide the column in proportion to each picture's aspect ratio.
 struct PlacedMedia: View {
     let post: Post
-    let ids: [String]
-    let caption: String
+    let refs: [ArticleText.MediaRef]
+    let rows: [Int]
+    @Environment(Navigator.self) private var navigator
+
+    @State private var measured: [URL: CGFloat] = [:]
+
+    private struct Picture {
+        let file: Attachment
+        let caption: String
+        let ratio: CGFloat
+    }
 
     var body: some View {
-        let found = ids.compactMap { id in post.attachments.first { $0.id == id } }
-        if !found.isEmpty {
-            MediaGrid(attachments: found, all: post.attachments, caption: caption)
-                .padding(.vertical, 4)
+        let pictures = refs.compactMap { ref -> Picture? in
+            guard let a = post.attachments.first(where: { $0.id == ref.id && $0.kind == .image }), let url = a.url else { return nil }
+            let ratio = a.width > 0 && a.height > 0 ? CGFloat(a.width) / CGFloat(a.height) : measured[url] ?? 1.5
+            return Picture(file: a, caption: ref.caption, ratio: ratio)
         }
+        VStack(spacing: 8) {
+            if pictures.count > 1 {
+                if rows.isEmpty {
+                    gallery(pictures)
+                } else {
+                    collage(pictures)
+                }
+            }
+            ForEach(refs.indices, id: \.self) { i in
+                let ref = refs[i]
+                if let a = post.attachments.first(where: { $0.id == ref.id }), a.url != nil {
+                    if a.kind != .image && !a.isVideo {
+                        FileChip(attachment: a) { navigator.show(a, in: post.attachments) }
+                    } else if pictures.count < 2 || a.isVideo {
+                        MediaTile(attachment: a, all: post.attachments, natural: true, radius: 10)
+                            .frame(maxHeight: 560)
+                        if !ref.caption.isEmpty {
+                            Text(ref.caption)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                        }
+                    }
+                } else {
+                    Text("A file that is no longer here")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(14)
+                        .frame(maxWidth: .infinity)
+                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.cardLine, style: StrokeStyle(dash: [5])))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 6)
+        .task(id: pictures.map(\.file.url)) {
+            // Older attachments can lack dimensions until their first display.
+            guard pictures.count > 1 else { return }
+            for picture in pictures where picture.file.width <= 0 || picture.file.height <= 0 {
+                guard !Task.isCancelled else { return }
+                if let url = picture.file.url, measured[url] == nil,
+                   let image = await Thumbnails.image(url, video: false), image.size.height > 0 {
+                    measured[url] = image.size.width / image.size.height
+                }
+            }
+        }
+    }
+
+    private func gallery(_ pictures: [Picture]) -> some View {
+        let height: CGFloat = pictures[0].ratio < 1 ? 320 : 240
+        return ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(spacing: 8) {
+                ForEach(pictures.indices, id: \.self) { i in
+                    let picture = pictures[i]
+                    MediaTile(attachment: picture.file, all: post.attachments, radius: 10, caption: picture.caption)
+                        .frame(width: height * picture.ratio, height: height)
+                }
+            }
+        }
+        .frame(height: height)
+    }
+
+    private func collage(_ pictures: [Picture]) -> some View {
+        var lines: [[Picture]] = []
+        var start = 0
+        while start < pictures.count {
+            let count = rows[min(lines.count, rows.count - 1)]
+            lines.append(Array(pictures[start...].prefix(count)))
+            start += count
+        }
+        return VStack(spacing: 6) {
+            ForEach(lines.indices, id: \.self) { row in
+                let line = lines[row]
+                let ratio = line.map(\.ratio).reduce(0, +)
+                Color.clear
+                    .aspectRatio(line.count == 1 ? max(1.2, ratio) : ratio, contentMode: .fit)
+                    .overlay {
+                        GeometryReader { proxy in
+                            let width = max(0, proxy.size.width - CGFloat(line.count - 1) * 6)
+                            HStack(spacing: 6) {
+                                ForEach(line.indices, id: \.self) { i in
+                                    let picture = line[i]
+                                    MediaTile(attachment: picture.file, all: post.attachments, radius: 0, caption: picture.caption)
+                                        .frame(width: width * picture.ratio / ratio, height: proxy.size.height)
+                                }
+                            }
+                        }
+                    }
+            }
+        }
+        .clipShape(.rect(cornerRadius: 14))
     }
 }

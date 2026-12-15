@@ -22,7 +22,7 @@ struct ThreadView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if let root {
-                        RootPost(post: root, highlighted: false)
+                        RootPost(post: root)
                             .id(root.id)
                     }
                     ForEach(CommentGroup.make(posts)) { group in
@@ -36,8 +36,10 @@ struct ThreadView: View {
                         }
                     }
                 }
-                .padding(.horizontal)
+                .frame(maxWidth: 716, alignment: .leading)
+                .padding(.horizontal, 20)
                 .padding(.bottom)
+                .frame(maxWidth: .infinity)
             }
             .onChange(of: posts.map(\.id)) { old, new in
                 if !scrolled, new.contains(id) {
@@ -48,6 +50,7 @@ struct ThreadView: View {
                 }
             }
         }
+        .background(Color.paper)
         .navigationTitle(root?.isArticle == true ? "Article" : posts.count > 1 ? "Thread" : "Post")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -115,8 +118,10 @@ struct ThreadView: View {
             .glass(in: RoundedRectangle(cornerRadius: 19))
             .animation(.snappy, value: reply.isEmpty)
         }
+        .frame(maxWidth: 716)
         .padding(.horizontal)
         .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
         .modifier(BarBackground())
     }
 
@@ -170,39 +175,47 @@ struct CommentGroup: Identifiable {
 }
 
 /// The post that starts a thread: who wrote it and when, the post, and its
-/// favorite and reply buttons. An article reads without the byline.
+/// favorite and reply buttons. An article has its own title and byline.
 private struct RootPost: View {
     let post: Post
-    let highlighted: Bool
     @Environment(AppModel.self) private var model
-    @Environment(Navigator.self) private var navigator
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if !post.isArticle {
                 HStack(spacing: 12) {
-                    Avatar(identity: Identity(post, profile: model.profile), size: 32)
-                    Text(Identity(post, profile: model.profile).name)
-                        .font(.headline)
-                    Text(post.timeLabel)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                    let identity = Identity(post, profile: model.profile)
+                    Avatar(identity: identity)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { byline(identity) }
+                        VStack(alignment: .leading, spacing: 2) { byline(identity) }
+                    }
                     Spacer(minLength: 0)
                 }
             }
             if post.isReply {
                 ReferenceCard(post: post.ref, replying: true)
             }
-            PostContent(post: post, reading: true)
+            PostContent(post: post)
             if !post.deleted {
                 PostButtons(post: post)
             }
         }
-        .padding(.vertical, 12)
+        .padding(.top, post.isArticle ? 6 : 12)
+        .padding(.bottom, post.isArticle ? 20 : 12)
         .contentShape(Rectangle())
         .contextMenu {
             if !post.deleted { PostActions(post: post) }
         }
+    }
+
+    @ViewBuilder
+    private func byline(_ identity: Identity) -> some View {
+        Text(identity.name).font(.callout.weight(.semibold))
+        Text(post.timeLabel)
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .monospacedDigit()
     }
 }
 
@@ -237,6 +250,15 @@ private struct CommentRow: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 0)
+                    if !post.deleted {
+                        Menu {
+                            PostActions(post: post)
+                        } label: {
+                            Image(systemName: "ellipsis").frame(width: 32, height: 28)
+                        }
+                        .foregroundStyle(.primary)
+                        .accessibilityLabel("More actions")
+                    }
                 }
                 .frame(minHeight: 28)
                 if showsReference {
@@ -270,27 +292,31 @@ private struct PostButtons: View {
     @Environment(Navigator.self) private var navigator
 
     var body: some View {
-        HStack(spacing: 20) {
+        HStack(spacing: 0) {
             Button {
                 model.perform { try model.store.setFavorite(post.id, !post.favorite) }
             } label: {
-                Image(systemName: post.favorite ? "star.fill" : "star")
-                    .foregroundStyle(post.favorite ? AnyShapeStyle(.yellow) : AnyShapeStyle(.secondary))
+                Image(systemName: post.favorite ? "heart.fill" : "heart")
+                    .foregroundStyle(post.favorite ? Color.favorite : Color.primary)
+                    .frame(width: 44, height: 36)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel(post.favorite ? "Remove from Favorites" : "Add to Favorites")
             Button {
                 navigator.compose(.reply(post))
             } label: {
                 HStack(spacing: 4) {
-                    Image(systemName: "bubble.left")
-                    if post.replies > 0 {
+                    Image(systemName: "bubble.right")
+                    if !post.isReply && post.replies > 0 {
                         Text(post.replies, format: .number)
                     }
                 }
-                .foregroundStyle(.secondary)
+                .frame(minWidth: 44, minHeight: 36)
+                .contentShape(Rectangle())
             }
-            .accessibilityLabel(post.replies > 0 ? "Reply, \(post.replies) replies" : "Reply")
+            .accessibilityLabel(!post.isReply && post.replies > 0 ? "Reply, \(post.replies) replies" : "Reply")
         }
+        .padding(.leading, -13)
         .font(.subheadline)
         .buttonStyle(.plain)
     }

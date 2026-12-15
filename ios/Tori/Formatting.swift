@@ -36,28 +36,36 @@ extension Library {
 }
 
 extension Post {
-    /// "Today 9:41", "Yesterday 9:41", "Monday 9:41" within a week, then
-    /// the date and time.
-    var timeLabel: String {
+    var dayLabel: String {
         let calendar = Calendar.current
-        let time = date.formatted(date: .omitted, time: .shortened)
-        if calendar.isDateInToday(date) { return String(localized: "Today \(time)") }
-        if calendar.isDateInYesterday(date) { return String(localized: "Yesterday \(time)") }
-        if let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: .now)).day, days < 7 {
-            return date.formatted(.dateTime.weekday(.wide)) + " " + time
-        }
-        if calendar.isDate(date, equalTo: .now, toGranularity: .year) {
-            return date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
-        }
-        return date.formatted(.dateTime.year().month(.abbreviated).day().hour().minute())
+        if calendar.isDateInToday(date) { return String(localized: "Today") }
+        if calendar.isDateInYesterday(date) { return String(localized: "Yesterday") }
+        let style = Date.FormatStyle.dateTime.weekday(.wide).month(.abbreviated).day()
+        return date.formatted(calendar.isDate(date, equalTo: .now, toGranularity: .year) ? style : style.year())
+    }
+
+    var timeLabel: String {
+        let time = date.formatted(.verbatim("\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)", timeZone: .current, calendar: .current))
+        return dayLabel + " · " + time
     }
 
     /// A line of plain text to stand for the post.
     var snippet: String {
         if isArticle { return title }
-        let text = body.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+        let text = Markdown.blocks(body, article: false, cards: Set(Tasks.postLinks(body))).map { block in
+            switch block {
+            case .code: return "code"
+            case .task(_, let done, let text, _): return (done ? "☑ " : "☐ ") + String(Markdown.inline(text).characters)
+            case .paragraph(let text), .quote(let text), .item(_, let text, _): return String(Markdown.inline(text).characters)
+            default: return ""
+            }
+        }.joined(separator: "\n")
         if !text.isEmpty { return text }
-        return attachments.first.map(\.name) ?? ""
+        let count = attachments.count
+        if count == 0 { return body.contains("tori://post/") ? String(localized: "A link to another post") : "" }
+        if attachments.allSatisfy({ $0.kind == .image }) { return count == 1 ? "Photo" : "\(count) photos" }
+        if attachments.allSatisfy(\.isVideo) { return count == 1 ? "Video" : "\(count) videos" }
+        return count == 1 ? attachments[0].name : "\(count) attachments"
     }
 }
 

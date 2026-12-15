@@ -1,8 +1,29 @@
 import SwiftUI
 import ToriKit
 
-/// A post in the feed or the Trash, as the Mac's timeline shows it: who
-/// wrote it and when, what it replies to, then the post itself.
+extension Color {
+    private static func adaptive(_ light: Int, _ dark: Int) -> Color {
+        Color(uiColor: UIColor { traits in
+            UIColor(Color(hex: traits.userInterfaceStyle == .dark ? dark : light))
+        })
+    }
+
+    static let paper = adaptive(0xffffff, 0x1c1c1e)
+    static let favorite = adaptive(0xd22e51, 0xff6f8d)
+    static let previewInk = adaptive(0x46464b, 0xc7c7cc)
+    static let cardLine = adaptive(0xe3e2dd, 0x38383c)
+    static let cardFill = adaptive(0xffffff, 0x2a2a2d)
+}
+
+private extension View {
+    func timelineCard() -> some View {
+        frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.cardFill, in: .rect(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.cardLine))
+    }
+}
+
+/// The Mac timeline's compact byline, followed by the reply target and content.
 struct PostRow: View {
     enum Style { case feed, trash }
 
@@ -11,41 +32,61 @@ struct PostRow: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            header
+        VStack(alignment: .leading, spacing: 5) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    author
+                    Spacer(minLength: 4)
+                    metadata
+                }
+                VStack(alignment: .leading, spacing: 5) {
+                    author
+                    metadata
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
             if post.isReply {
                 ReferenceCard(post: post.ref, replying: true)
+                    .padding(.top, 3)
             }
-            PostContent(post: post, interactive: style != .trash, reading: false)
+            PostContent(post: post, preview: true)
         }
-        .padding(.vertical, 6)
-        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+        .frame(maxWidth: 716, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.top, 11)
+        .padding(.bottom, 13)
+        .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
         .background {
             if style == .feed {
-                // Opens the thread, but leaves the row's own buttons theirs.
+                // Leave the reference cards and pictures independently tappable.
                 NavigationLink(value: Route.thread(post.id)) { EmptyView() }
                     .opacity(0)
             }
         }
     }
 
-    private var header: some View {
+    private var author: some View {
         HStack(spacing: 6) {
-            Avatar(identity: Identity(post, profile: model.profile), size: 20)
+            Avatar(identity: Identity(post, profile: model.profile), size: 18)
             Text(Identity.headline(post, profile: model.profile))
-                .font(.subheadline.weight(.semibold))
+                .font(.footnote.weight(.semibold))
                 .foregroundStyle(Color.primary)
                 .lineLimit(1)
-            Spacer(minLength: 4)
+        }
+    }
+
+    private var metadata: some View {
+        HStack(spacing: 6) {
             if post.favorite {
-                Image(systemName: "star.fill")
-                    .foregroundStyle(.yellow)
+                Image(systemName: "heart.fill")
+                    .foregroundStyle(Color.favorite)
                     .accessibilityLabel("Favorite")
             }
             if post.replies > 0 {
-                HStack(spacing: 3) {
-                    Image(systemName: "bubble.left")
+                HStack(spacing: 4) {
+                    Image(systemName: "bubble.right")
                     Text(post.replies, format: .number)
                 }
                 .accessibilityElement(children: .ignore)
@@ -53,80 +94,110 @@ struct PostRow: View {
             }
             Text(post.timeLabel)
                 .monospacedDigit()
+                .padding(.leading, 3)
         }
-        .font(.caption)
-        .foregroundStyle(.secondary)
     }
 }
 
-/// A post's own content: its text and attachments, or an article, and the
-/// posts it links to.
 struct PostContent: View {
     let post: Post
-    var interactive = true
-    /// An article opened to read, rather than listed.
-    var reading = false
-    var font: Font = .body
+    var preview = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if post.deleted && interactive {
+        let cards = Tasks.postLinks(post.body).filter { $0 != post.id }
+        VStack(alignment: .leading, spacing: preview ? 5 : post.isArticle ? 14 : 10) {
+            if post.deleted && !preview {
                 Text("This post was deleted.")
                     .italic()
                     .foregroundStyle(.secondary)
-            } else if post.isArticle {
-                article
+            } else if post.isArticle && preview {
+                ArticleCard(post: post)
             } else {
-                if !post.body.isEmpty {
-                    BodyText(post: post, interactive: interactive, font: font)
+                let blocks = Markdown.blocks(post.body, article: post.isArticle, cards: Set(cards))
+                if post.isArticle { ArticleHeader(post: post) }
+                if !blocks.isEmpty {
+                    BodyText(post: post, blocks: blocks, preview: preview)
+                } else if preview && post.body.isEmpty {
+                    Text(post.snippet)
+                        .font(BodyText.postFont(preview: true))
+                        .foregroundStyle(BodyText.postColor(preview: true))
                 }
-                AttachmentsView(post: post, hidden: [])
+                AttachmentsView(post: post, hidden: Set(blocks.flatMap(\.mediaIDs)), preview: preview)
             }
-            if !post.deleted, !post.links.isEmpty {
-                ForEach(post.links) { link in
-                    LinkCard(post: link)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var article: some View {
-        if reading {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(post.title)
-                    .font(.largeTitle.bold())
-                    .fontDesign(.serif)
-                BodyText(post: post, interactive: true, font: .body, article: true)
-                AttachmentsView(post: post, hidden: Set(Article.placed(post.body)))
-            }
-        } else {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(post.title)
-                        .font(.headline)
-                        .fontDesign(.serif)
-                    Text(Article.excerpt(post.body))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(3)
-                }
-                Spacer(minLength: 0)
-                if let cover = post.attachments.first(where: { $0.kind == .image }), let url = cover.url {
-                    Thumbnail(url: url, video: false)
-                        .frame(width: 64, height: 64)
-                        .clipShape(.rect(cornerRadius: 8))
+            if !post.deleted || preview {
+                ForEach(cards, id: \.self) { id in
+                    ReferenceCard(post: post.links.first { $0.id == id })
+                        .padding(.top, preview ? 3 : 0)
                 }
             }
         }
     }
 }
 
-/// The post a reply answers, as the Mac's reference card: "Replying to",
-/// who and when, and the start of it. Tapping it opens that post.
+private struct ArticleCard: View {
+    let post: Post
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @ScaledMetric(relativeTo: .title3) private var titleSize = 19.0
+
+    var body: some View {
+        let article = ArticleText(post)
+        let side: CGFloat = sizeClass == .compact ? 72 : 92
+        HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Image(systemName: "doc.text").accessibilityHidden(true)
+                    Text("Article · \(article.minutes) min read")
+                }
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                Text(post.title)
+                    .font(.system(size: titleSize, weight: .bold))
+                    .accessibilityAddTraits(.isHeader)
+                if !article.excerpt.isEmpty {
+                    Text(article.excerpt)
+                        .font(.subheadline)
+                        .foregroundStyle(Color.previewInk)
+                        .lineSpacing(3)
+                        .lineLimit(3)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let url = article.cover, !typeSize.isAccessibilitySize {
+                Thumbnail(url: url, video: false)
+                    .frame(width: side, height: side)
+                    .clipShape(.rect(cornerRadius: 9))
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .timelineCard()
+    }
+}
+
+private struct ArticleHeader: View {
+    let post: Post
+    @Environment(AppModel.self) private var model
+    @ScaledMetric(relativeTo: .title) private var titleSize = 30.0
+
+    var body: some View {
+        let name = Identity(post, profile: model.profile).name
+        VStack(alignment: .leading, spacing: 6) {
+            Text(post.title)
+                .font(.system(size: titleSize, weight: .bold))
+                .accessibilityAddTraits(.isHeader)
+            Text("\(Text(name).fontWeight(.medium).foregroundStyle(.primary)) · \(post.dayLabel) · \(ArticleText(post).minutes) min read")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// Reply targets and linked posts share the same card in both views.
 struct ReferenceCard: View {
     let post: Post?
-    var replying = true
+    var replying = false
     @Environment(Navigator.self) private var navigator
 
     var body: some View {
@@ -138,35 +209,33 @@ struct ReferenceCard: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(meta(post))
                             .font(.caption)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.secondary)
                         Text(post.snippet)
                             .font(.subheadline.weight(post.isArticle ? .semibold : .regular))
-                            .foregroundStyle(post.isArticle ? .primary : .secondary)
+                            .foregroundStyle(post.isArticle ? Color.primary : Color.previewInk)
+                            .lineSpacing(3)
                             .lineLimit(3)
-                            .multilineTextAlignment(.leading)
                     }
-                    Spacer(minLength: 0)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     if let image = post.attachments.first(where: { $0.kind == .image }), let url = image.url {
                         Thumbnail(url: url, video: false)
-                            .frame(width: 44, height: 44)
-                            .clipShape(.rect(cornerRadius: 6))
+                            .frame(width: 52, height: 52)
+                            .clipShape(.rect(cornerRadius: 8))
                     }
                 }
+                .multilineTextAlignment(.leading)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 9)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator))
+                .timelineCard()
             }
             .buttonStyle(.plain)
         } else {
             Text(replying ? "The post this replies to was deleted" : "The linked post is gone")
-                .font(.subheadline)
-                .italic()
+                .font(.footnote)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 9)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator))
+                .timelineCard()
         }
     }
 
@@ -174,42 +243,8 @@ struct ReferenceCard: View {
         var parts: [String] = []
         if replying { parts.append(String(localized: "Replying to")) }
         if !post.author.isEmpty { parts.append("@" + post.author) }
-        if post.isArticle { parts.append(String(localized: "Article")) }
+        if post.isArticle { parts.append(String(localized: "Article · \(ArticleText(post).minutes) min read")) }
         parts.append(post.timeLabel)
         return parts.joined(separator: " · ")
-    }
-}
-
-/// A post another one links to with tori://post/<id>.
-struct LinkCard: View {
-    let post: Post
-    @Environment(Navigator.self) private var navigator
-
-    var body: some View {
-        Button {
-            navigator.open(post.id)
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: post.isArticle ? "doc.richtext" : "text.bubble")
-                    .foregroundStyle(.tint)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(post.snippet)
-                        .font(.subheadline.weight(post.isArticle ? .semibold : .regular))
-                        .foregroundStyle(.primary)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                    Text(post.timeLabel)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.forward")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
-            .padding(10)
-            .background(.fill.quaternary, in: .rect(cornerRadius: 12))
-        }
-        .buttonStyle(.plain)
     }
 }

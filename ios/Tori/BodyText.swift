@@ -6,18 +6,34 @@ import ToriKit
 /// code and links. Articles also have headings, rules and placed media.
 struct BodyText: View {
     let post: Post
-    var interactive = true
-    var font: Font = .body
-    var article = false
+    let blocks: [Markdown.Block]
+    let preview: Bool
     @Environment(AppModel.self) private var model
 
+    private static func compactPreview(_ preview: Bool) -> Bool {
+        preview && UIDevice.current.userInterfaceIdiom == .pad
+    }
+
+    static func postColor(preview: Bool) -> Color {
+        compactPreview(preview) ? .previewInk : .primary
+    }
+
+    static func postFont(preview: Bool, code: Bool = false) -> Font {
+        let compact = compactPreview(preview)
+        if code { return .system(compact ? .footnote : .callout, design: .monospaced) }
+        return compact ? .subheadline : .callout
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: article ? 12 : 6) {
-            ForEach(Array(Markdown.blocks(post.body, article: article).enumerated()), id: \.offset) { _, block in
+        VStack(alignment: .leading, spacing: post.isArticle ? 14 : preview ? 8 : 10) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                 view(block)
             }
         }
-        .font(font)
+        .font(post.isArticle ? .body : Self.postFont(preview: preview))
+        .lineSpacing(post.isArticle ? 8 : preview ? 3 : 5)
+        .foregroundStyle(Self.postColor(preview: preview))
+        .tint(Self.compactPreview(preview) ? Color.previewInk : .blue)
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -26,19 +42,16 @@ struct BodyText: View {
         switch block {
         case .paragraph(let text):
             Text(Markdown.inline(text))
-                .lineSpacing(article ? 4 : 1)
         case .heading(let level, let text):
             Text(Markdown.inline(text))
                 .font(level == 1 ? .title2.bold() : level == 2 ? .title3.bold() : .headline)
+                .accessibilityAddTraits(.isHeader)
                 .padding(.top, 6)
         case .quote(let text):
-            HStack(spacing: 10) {
-                RoundedRectangle(cornerRadius: 1.5)
-                    .fill(.tertiary)
-                    .frame(width: 3)
-                Text(Markdown.inline(text))
-                    .foregroundStyle(.secondary)
-            }
+            Text(Markdown.inline(text))
+                .foregroundStyle(Color.previewInk)
+                .padding(.leading, 17)
+                .overlay(alignment: .leading) { Rectangle().fill(Color.cardLine).frame(width: 3) }
         case .item(let marker, let text, let indent):
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(marker)
@@ -52,31 +65,36 @@ struct BodyText: View {
                 Button {
                     model.perform { try model.store.setTask(post.id, line: line, done: !done) }
                 } label: {
-                    Image(systemName: done ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(done ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                        .imageScale(.large)
+                    Image(systemName: done ? "checkmark.square.fill" : "square")
+                        .imageScale(preview ? .medium : .large)
                         .contentTransition(.symbolEffect(.replace))
                 }
                 .buttonStyle(.plain)
-                .disabled(!interactive || post.deleted)
+                .disabled(post.deleted)
                 .accessibilityLabel(done ? "Done" : "Not done")
                 Text(Markdown.inline(text))
-                    .foregroundStyle(done ? .secondary : .primary)
+                    .foregroundStyle(done ? Color.secondary : Self.postColor(preview: preview))
                     .strikethrough(done, color: .secondary)
             }
             .padding(.leading, CGFloat(indent) * 16)
             .sensoryFeedback(.selection, trigger: done)
         case .code(let text):
-            ScrollView(.horizontal, showsIndicators: false) {
-                Text(text)
-                    .font(.system(.callout, design: .monospaced))
-                    .padding(10)
+            let code = Text(text).font(Self.postFont(preview: preview, code: true))
+            Group {
+                if preview {
+                    code.frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    ScrollView(.horizontal, showsIndicators: false) { code }
+                }
             }
-            .background(.fill.quaternary, in: .rect(cornerRadius: 8))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .background(.fill.quaternary, in: .rect(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.cardLine))
         case .rule:
-            Divider().padding(.vertical, 6)
-        case .media(let ids, let caption):
-            PlacedMedia(post: post, ids: ids, caption: caption)
+            Divider().padding(.vertical, 8)
+        case .media(let refs, let rows):
+            PlacedMedia(post: post, refs: refs, rows: rows)
         }
     }
 }
@@ -90,7 +108,12 @@ enum Markdown {
         case task(line: Int, done: Bool, text: String, indent: Int)
         case code(String)
         case rule
-        case media([String], caption: String)
+        case media([ArticleText.MediaRef], rows: [Int])
+
+        var mediaIDs: [String] {
+            if case .media(let refs, _) = self { return refs.map(\.id) }
+            return []
+        }
     }
 
     private static func regex(_ p: String) -> NSRegularExpression { try! NSRegularExpression(pattern: p) }
@@ -98,9 +121,7 @@ enum Markdown {
     private static let bullet = regex(#"^(\s*)[-*•]\s+(.*)$"#)
     private static let numbered = regex(#"^(\s*)(\d+)[.)]\s+(.*)$"#)
     private static let heading = regex(#"^(#{1,3})\s+(.*)$"#)
-    private static let mediaLine = regex(#"^!\[([^\]\n]*)\]\(tori://file/(a_[0-9a-zA-Z][0-9a-zA-Z_-]{0,60}[0-9a-zA-Z])\)$"#)
-    private static let bareMedia = regex(#"^tori://file/(a_[0-9a-zA-Z][0-9a-zA-Z_-]{0,60}[0-9a-zA-Z])$"#)
-    private static let setOpen = regex(#"^:::\s*(gallery|collage)(?:\s+layout="[^"\n]*")?\s*$"#)
+    private static let rule = regex(#"^([-*_])(\s*\1){2,}$"#)
 
     private static func match(_ re: NSRegularExpression, _ s: String) -> [String]? {
         let ns = s as NSString
@@ -108,16 +129,7 @@ enum Markdown {
         return (0..<m.numberOfRanges).map { m.range(at: $0).location == NSNotFound ? "" : ns.substring(with: m.range(at: $0)) }
     }
 
-    /// The attachment a line places in an article, and its caption.
-    static func mediaRef(_ line: String, inSet: Bool) -> (id: String, caption: String)? {
-        var t = line.trimmingCharacters(in: .whitespaces)
-        if t.hasPrefix("- ") || t.hasPrefix("* ") { t = String(t.dropFirst(2)).trimmingCharacters(in: .whitespaces) }
-        if let m = match(mediaLine, t) { return (m[2], m[1].trimmingCharacters(in: .whitespaces)) }
-        if inSet, let m = match(bareMedia, t) { return (m[1], "") }
-        return nil
-    }
-
-    static func blocks(_ body: String, article: Bool) -> [Block] {
+    static func blocks(_ body: String, article: Bool, cards: Set<String>) -> [Block] {
         var out: [Block] = []
         var paragraph: [String] = []
         func flush() {
@@ -143,21 +155,26 @@ enum Markdown {
             }
             defer { i += 1 }
             if trimmed.isEmpty { flush(); continue }
+            // Keep source line numbers for task edits when a card replaces a link.
+            if trimmed.hasPrefix("tori://post/"), cards.contains(String(trimmed.dropFirst("tori://post/".count))) {
+                flush()
+                continue
+            }
             if article {
-                if match(setOpen, trimmed) != nil {
+                if let rows = ArticleText.setOpen(trimmed) {
                     flush()
-                    var ids: [String] = []
+                    var refs: [ArticleText.MediaRef] = []
                     i += 1
                     while i < lines.count && lines[i].trimmingCharacters(in: .whitespaces).range(of: #"^:::\s*$"#, options: .regularExpression) == nil {
-                        if let ref = mediaRef(lines[i], inSet: true) { ids.append(ref.id) }
+                        if let ref = ArticleText.mediaRef(lines[i], inSet: true) { refs.append(ref) }
                         i += 1
                     }
-                    if !ids.isEmpty { out.append(.media(ids, caption: "")) }
+                    if !refs.isEmpty { out.append(.media(refs, rows: rows)) }
                     continue
                 }
-                if let ref = mediaRef(trimmed, inSet: false) {
+                if let ref = ArticleText.mediaRef(trimmed, inSet: false) {
                     flush()
-                    out.append(.media([ref.id], caption: ref.caption))
+                    out.append(.media([ref], rows: []))
                     continue
                 }
                 if let m = match(heading, trimmed) {
@@ -165,7 +182,7 @@ enum Markdown {
                     out.append(.heading(m[1].count, m[2]))
                     continue
                 }
-                if ["---", "***", "___"].contains(trimmed) {
+                if match(rule, trimmed) != nil {
                     flush()
                     out.append(.rule)
                     continue
@@ -208,7 +225,7 @@ enum Markdown {
             guard let range = Range(m.range, in: plain) else { continue }
             let start = out.index(out.startIndex, offsetByCharacters: plain.distance(from: plain.startIndex, to: range.lowerBound))
             let end = out.index(start, offsetByCharacters: plain.distance(from: range.lowerBound, to: range.upperBound))
-            guard out[start..<end].link == nil, let url = URL(string: String(plain[range])) else { continue }
+            guard out[start..<end].link == nil, out[start..<end].inlinePresentationIntent?.contains(.code) != true, let url = URL(string: String(plain[range])) else { continue }
             if url.scheme == "tori" {
                 var label = AttributedString(String(localized: "Post"))
                 label.link = url
@@ -218,28 +235,5 @@ enum Markdown {
             }
         }
         return out
-    }
-}
-
-enum Article {
-    /// The attachments an article's text places inline.
-    static func placed(_ body: String) -> [String] {
-        Markdown.blocks(body, article: true).flatMap { block -> [String] in
-            if case .media(let ids, _) = block { return ids }
-            return []
-        }
-    }
-
-    /// The start of an article's text, as plain words.
-    static func excerpt(_ body: String) -> String {
-        Markdown.blocks(body, article: true).compactMap { block -> String? in
-            switch block {
-            case .paragraph(let t), .quote(let t), .heading(_, let t): String(Markdown.inline(t).characters)
-            case .item(_, let t, _), .task(_, _, let t, _): String(Markdown.inline(t).characters)
-            default: nil
-            }
-        }
-        .joined(separator: " ")
-        .replacingOccurrences(of: "\n", with: " ")
     }
 }

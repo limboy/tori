@@ -1,7 +1,7 @@
 import SwiftUI
 import ToriKit
 
-/// A library's posts, newest first, by day.
+/// A library's posts, newest first.
 struct FeedView: View {
     let library: Library
     @Environment(AppModel.self) private var model
@@ -17,7 +17,12 @@ struct FeedView: View {
         List {
             ForEach(posts) { post in
                 row(post)
-                    .listRowSeparator(post.id == posts.first?.id ? .hidden : .automatic, edges: .top)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.paper)
+                    .listRowSeparator(.hidden)
+                    .overlay(alignment: .top) {
+                        if post.id != posts.first?.id { Divider() }
+                    }
             }
             if hasMore {
                 ProgressView()
@@ -27,6 +32,8 @@ struct FeedView: View {
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(Color.paper)
         .overlay {
             if loaded && posts.isEmpty {
                 if search.isEmpty {
@@ -107,9 +114,9 @@ struct FeedView: View {
                     Button {
                         model.perform { try store.setFavorite(post.id, !post.favorite) }
                     } label: {
-                        Label(post.favorite ? "Unfavorite" : "Favorite", systemImage: post.favorite ? "star.slash" : "star.fill")
+                        Label(post.favorite ? "Unfavorite" : "Favorite", systemImage: post.favorite ? "heart.slash" : "heart.fill")
                     }
-                    .tint(.yellow)
+                    .tint(Color.favorite)
                 }
             }
             .swipeActions(edge: .trailing) {
@@ -181,7 +188,7 @@ struct PostActions: View {
             Label("Reply", systemImage: "arrowshape.turn.up.left")
         }
         Button { model.perform { try store.setFavorite(post.id, !post.favorite) } } label: {
-            Label(post.favorite ? "Remove from Favorites" : "Add to Favorites", systemImage: post.favorite ? "star.slash" : "star")
+            Label(post.favorite ? "Remove from Favorites" : "Add to Favorites", systemImage: post.favorite ? "heart.slash" : "heart")
         }
         if post.author.isEmpty {
             Button { navigator.compose(.edit(post)) } label: {
