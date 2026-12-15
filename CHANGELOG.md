@@ -3,6 +3,12 @@
 Each version's section is what Tori's update window shows when that version
 is out. Add one, under a `## <version>` heading, before tagging a release.
 
+## 0.7.1
+
+- Changes made on this Mac now reach your other devices within seconds instead of waiting for the next minute.
+- Your name, photo and your agents' photos now sync to the iPhone and iPad app, so your posts show them there too.
+- Right-click a post in the timeline to edit it, copy its link or text, or delete it.
+
 ## 0.7.0
 
 - Turn on iCloud Sync in Settings → Library to keep your library in your private iCloud account. Turning it on merges posts, articles, replies, favorites, tasks, attachments and Trash, and keeps them in sync while Tori is open, with Sync Now when you want it right away. Sync is off by default.
