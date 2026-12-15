@@ -1,7 +1,7 @@
 import type { JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { isCallError } from "mygo-runtime";
-import { Settings, events, type Appearance, type CLIStatus, type Font, type Profile, type SettingsInfo } from "./mygo";
+import { CloudSync, type CloudStatus, Settings, events, type Appearance, type CLIStatus, type Font, type Profile, type SettingsInfo } from "./mygo";
 import { sizeLabel } from "./composer";
 import { DEFAULT_SIZE, FONTS, FONT_STACKS, MAX_SIZE, MIN_SIZE, applyLook } from "./look";
 import { AvatarPicker } from "./avatar";
@@ -393,10 +393,7 @@ export function SettingsPage() {
             </div>
           </div>
           {error ? <p class="settings-error">{error}</p> : null}
-          <p class="set-foot">
-            To use a library on more than one Mac, move it into a synced folder such as iCloud Drive, then choose
-            that folder on the other Mac.
-          </p>
+          <CloudSettings key={info?.library} busy={busy} />
         </div>
       ) : tab === "agents" ? (
         <AgentsPane />
@@ -550,5 +547,86 @@ function Mini(props: { theme: "light" | "dark"; half?: boolean }) {
         <b />
       </span>
     </span>
+  );
+}
+
+function CloudSettings({ busy }: { busy: boolean }) {
+  const [status, setStatus] = useState<CloudStatus>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (pending) return;
+    let disposed = false;
+    let timer: number | undefined;
+    const refresh = async () => {
+      try {
+        const current = await CloudSync.status();
+        if (disposed) return;
+        setStatus(current);
+        if (current.running || current.enabled) {
+          timer = window.setTimeout(refresh, current.running ? 750 : 5000);
+        }
+      } catch (e) {
+        if (!disposed) setError(message(e));
+      }
+    };
+    refresh();
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+    };
+  }, [pending]);
+
+  const act = async (action: () => Promise<void>) => {
+    setPending(true);
+    setError("");
+    try {
+      await action();
+      setStatus(await CloudSync.status());
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const description = !status ? "Checking availability…"
+    : !status.available ? "This build doesn’t include iCloud access."
+    : status.running ? "Syncing…"
+    : !status.enabled ? "Off"
+    : status.error ? "Sync paused"
+    : status.lastSync ? `Last synced ${new Date(status.lastSync).toLocaleString()}`
+    : "On";
+  return (
+    <>
+      <div class="group">
+        <div class="set-row">
+          <span class="set-text">
+            <span class="set-label">iCloud Sync</span>
+            <span class="set-desc" aria-live="polite">{description}</span>
+          </span>
+          {status?.enabled && status.available && (
+            <button class="push" disabled={busy || pending || status.running} onClick={() => act(CloudSync.now)}>
+              Sync Now
+            </button>
+          )}
+          {(status?.available || status?.enabled) && (
+            <button class="push" disabled={busy || pending || (status.running && !status.enabled)}
+              onClick={() => act(() => CloudSync.setEnabled(!status.enabled))}>
+              {status.enabled ? "Turn Off" : "Turn On"}
+            </button>
+          )}
+        </div>
+      </div>
+      {(error || status?.error) && <p class="settings-error" role="alert">{error || status?.error}</p>}
+      <p class="set-foot">
+        {status?.enabled
+          ? "Tori syncs while open. Turning sync off keeps existing data on this Mac and in iCloud."
+          : status?.available
+            ? "Turning this on merges this library with your private Tori library in iCloud, including attachments and Trash."
+            : "Your library stays on this Mac."}
+      </p>
+    </>
   );
 }

@@ -1,0 +1,7 @@
+DEFINE SCHEMA
+    RECORD TYPE ToriPost (
+        payload BYTES,
+        files LIST<ASSET>,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud"
+    );

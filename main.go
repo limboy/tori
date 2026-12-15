@@ -51,6 +51,8 @@ func main() {
 	mygo.Bind(&Files{store})
 	mygo.Bind(&Settings{s: store, cfg: cfg, appDir: appDir})
 	mygo.Bind(&Links{})
+	cloud := &CloudSync{s: store, cfg: cfg}
+	mygo.Bind(cloud)
 	// Posts that mention an agent, @name, have pi reply as it.
 	mygo.Bind(NewAgents(store, cfg))
 
@@ -77,6 +79,7 @@ func main() {
 			log.Printf("cleanup: %v", err)
 		}
 		startLibraryWatch(store)
+		cloud.start()
 
 		settings := &mygo.MenuItem{Label: "Settings…", Accelerator: "CmdOrCtrl+,", Click: func(*mygo.MenuItem, *mygo.Window) { openSettings() }}
 		installCLI := &mygo.MenuItem{Label: "Install Command Line Tool…", Click: func(_ *mygo.MenuItem, w *mygo.Window) { go installCLIDialog(w) }}
@@ -115,6 +118,7 @@ func main() {
 		)))
 		mainsReady()
 	})
+	app.OnQuit(cloud.stop)
 	app.OnWindowAllClosed(func() {})
 	app.OnActivate(func(hasVisibleWindows bool) {
 		if !hasVisibleWindows {

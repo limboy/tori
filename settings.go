@@ -62,10 +62,12 @@ type config struct {
 }
 
 type configData struct {
-	Profile    Profile    `json:"profile,omitzero"`
-	Appearance Appearance `json:"appearance,omitempty"`
-	Font       Font       `json:"font,omitempty"`
-	FontSize   int        `json:"fontSize,omitempty"`
+	// Sync consent belongs to this installation and the selected library.
+	CloudLibrary string     `json:"cloudLibrary,omitempty"`
+	Profile      Profile    `json:"profile,omitzero"`
+	Appearance   Appearance `json:"appearance,omitempty"`
+	Font         Font       `json:"font,omitempty"`
+	FontSize     int        `json:"fontSize,omitempty"`
 	// Library is where the library is, when it is not in the user data
 	// directory.
 	Library string `json:"library,omitempty"`

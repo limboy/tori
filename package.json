@@ -4,7 +4,7 @@
   "version": "0.6.4",
   "type": "module",
   "scripts": {
-    "dev": "mygo dev",
+    "dev": "mygo dev -sign \"$TORI_DEV_SIGN\"",
     "dev:ios": "mygo dev -platform ios",
     "dev:android": "mygo dev -platform android",
     "build": "mygo build",

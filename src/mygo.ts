@@ -115,6 +115,14 @@ export interface Change {
   what: string;
 }
 
+export interface CloudStatus {
+  available: boolean;
+  enabled: boolean;
+  running: boolean;
+  lastSync: number;
+  error: string;
+}
+
 /** Counts are the numbers beside the built-in views. */
 export interface Counts {
   /**
@@ -419,6 +427,13 @@ export const Links = {
    * then on the window gets post links as OpenPost events.
    */
   take: bind<[], string>("Links.Take", () => []),
+} as const;
+
+/** CloudSync owns the single sync worker. CLI processes only write SQLite. */
+export const CloudSync = {
+  now: bind<[], void>("CloudSync.Now", () => []),
+  setEnabled: bind<[boolean], void>("CloudSync.SetEnabled", (enabled: boolean) => [enabled]),
+  status: bind<[], CloudStatus>("CloudSync.Status", () => []),
 } as const;
 
 /** Agents runs the agents posts mention, and keeps their settings. */

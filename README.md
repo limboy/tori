@@ -1,6 +1,6 @@
 # tori
 
-A personal timeline for your Mac, inspired by [flomo](https://flomoapp.com). Write a thought, press Enter to save it, and find it later with search. Tori keeps your library on your Mac. No account required.
+A personal timeline for your Mac, inspired by [flomo](https://flomoapp.com). Write a thought, press Enter to save it, and find it later with search. Tori keeps your library on your Mac by default. No account is required for local use.
 
 [Download Tori for Apple silicon Macs](https://github.com/limboy/tori/releases/latest) · [Changelog](CHANGELOG.md)
 
@@ -28,6 +28,8 @@ The built-in `@pi` uses your default model with tools off. In **Settings → Age
 ## Your data
 
 Tori stores `tori.db` (SQLite) and `attachments/` in `~/Library/Application Support/Tori/` by default. Open **Settings** (⌘,) to move your library or open an existing one.
+
+In builds with iCloud support, **Settings → Library → iCloud Sync** lets you merge posts, replies, articles, attachments and Trash with your private iCloud library. Sync is off by default. Turning it off keeps both copies. [CloudKit setup and the iPhone sync format](docs/cloudkit.md).
 
 Use **File → Export** (⌘E) to save a JSON file and a folder of attachments. You can restore deleted posts from **Trash** for 30 days unless you empty it sooner.
 

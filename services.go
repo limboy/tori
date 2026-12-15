@@ -1007,6 +1007,10 @@ func (f *Files) SetSize(id string, width, height int) error {
 		if err != nil {
 			return err
 		}
+		// The post and its attachment list share a CloudKit revision.
+		if _, err := tx.Exec(`UPDATE posts SET hlc = ?, sync_state = 1 WHERE id = ?`, hlc, postID.String); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(`UPDATE attachments SET width = ?, height = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ? AND deleted_at IS NULL`,
 			width, height, now, hlc, id); err != nil {
 			return err

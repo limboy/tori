@@ -1,7 +1,7 @@
 import { defineConfig } from "mygo-cli";
 import pkg from "./package.json" with { type: "json" };
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   name: "Tori",
   identifier: "me.limboy.tori",
   // The version lives in package.json, so the release workflow can check
@@ -19,6 +19,15 @@ export default defineConfig({
   urlSchemes: ["tori"],
   out: "build",
   macos: {
+    // MyGo uses a separate .dev App ID. Never sign a release with its profile.
+    ...(command === "dev" && process.env.TORI_CLOUDKIT_DEV_PROFILE && {
+      provisioningProfile: process.env.TORI_CLOUDKIT_DEV_PROFILE,
+      entitlements: process.env.TORI_CLOUDKIT_DEV_ENTITLEMENTS || "signing/cloudkit-dev.entitlements",
+    }),
+    ...(command === "build" && process.env.TORI_CLOUDKIT_PROFILE && {
+      provisioningProfile: process.env.TORI_CLOUDKIT_PROFILE,
+      entitlements: process.env.TORI_CLOUDKIT_ENTITLEMENTS || "resources/cloudkit.entitlements",
+    }),
     signingIdentity: "Developer ID Application: LI ZHONG (5P9ZHW7578)",
     // CI stores the notary credentials in a keychain of its own and names
     // it in NOTARY_KEYCHAIN. Local builds are signed but not notarized.
@@ -33,4 +42,4 @@ export default defineConfig({
     publicKey: "ArHF+Sa3ZVWl9vJ3OD0WvcRkUfHY2RbRkbe0xuyT6AM=",
     github: "limboy/tori",
   },
-});
+}));
