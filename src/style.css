@@ -379,7 +379,7 @@ button.file:hover { border-color: var(--faint); }
 .writer-empty { margin: 0; color: var(--faint); }
 .feed.writer.dragging .writer-inner { outline: 2px dashed var(--line); outline-offset: -6px; border-radius: 14px; }
 
-@media (max-width: 940px) {
+@media (max-width: 720px) {
   .side { position: absolute; left: 0; top: 0; bottom: 0; z-index: 25; box-shadow: var(--pop-shadow); }
   .side.closed { width: var(--side-w); border-right-width: 1px; transform: translateX(-100%); box-shadow: none; }
   .side-scrim { position: absolute; inset: 0; z-index: 24; border: 0; background: rgba(20, 20, 22, 0.3); transition: opacity var(--side-ease), visibility 0s; }

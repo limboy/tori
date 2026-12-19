@@ -26,7 +26,7 @@ const VIEW_NAMES = {
 } as const;
 const message = (e: unknown) => (isCallError(e) || e instanceof Error ? e.message : String(e));
 
-const SIDEBAR_OVERLAY = "(max-width: 940px)";
+const SIDEBAR_OVERLAY = "(max-width: 720px)";
 type View = keyof typeof VIEW_NAMES;
 
 /** The article being written: a new one, maybe brought back after it was closed, or one being edited. */
