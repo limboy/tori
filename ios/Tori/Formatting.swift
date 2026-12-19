@@ -37,17 +37,23 @@ extension Library {
 
 extension Post {
     var dayLabel: String {
-        let calendar = Calendar.current
-        if calendar.isDateInToday(date) { return String(localized: "Today") }
-        if calendar.isDateInYesterday(date) { return String(localized: "Yesterday") }
-        let style = Date.FormatStyle.dateTime.weekday(.wide).month(.abbreviated).day()
-        return date.formatted(calendar.isDate(date, equalTo: .now, toGranularity: .year) ? style : style.year())
+        let parts = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d/%02d/%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
     }
 
+    /// A compact age for posts and comments: minutes and hours under a
+    /// day, 1d through 7d for the week, then the date itself.
     var timeLabel: String {
-        let time = date.formatted(.verbatim("\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)", timeZone: .current, calendar: .current))
-        return dayLabel + " · " + time
+        let seconds = max(0, Int(Date().timeIntervalSince(date)))
+        if seconds < 60 { return String(localized: "now") }
+        if seconds < 3600 { return "\(seconds / 60)m" }
+        if seconds < 86400 { return "\(seconds / 3600)h" }
+        let days = seconds / 86400
+        if seconds <= 7 * 86400 { return "\(days)d" }
+        return dayLabel
     }
+
+    var shortTimeLabel: String { timeLabel }
 
     /// A line of plain text to stand for the post.
     var snippet: String {

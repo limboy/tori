@@ -363,8 +363,8 @@ private struct CommentRow: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(identity.name)
                         .font(.subheadline.weight(.semibold))
-                    Text(post.date, format: .relative(presentation: .named, unitsStyle: .abbreviated))
-                        .font(.footnote)
+                    Text(post.shortTimeLabel)
+                        .font(.footnote.monospacedDigit())
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 0)
                     Menu {
@@ -384,7 +384,8 @@ private struct CommentRow: View {
                 PostButtons(post: post, onReply: onReply)
                     .padding(.top, -8)
             }
-            .padding(.vertical, 8)
+            .padding(.top, 7)
+            .padding(.bottom, 8)
         }
         .background {
             if highlighted {

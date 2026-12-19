@@ -187,7 +187,7 @@ private struct ArticleHeader: View {
             Text(post.title)
                 .font(model.postFont(scale: 2, weight: .bold))
                 .accessibilityAddTraits(.isHeader)
-            Text("\(Text(name).fontWeight(.medium).foregroundStyle(.primary)) · \(post.dayLabel) · \(ArticleText(post).minutes) min read")
+            Text("\(Text(name).fontWeight(.medium).foregroundStyle(.primary)) · \(post.timeLabel) · \(ArticleText(post).minutes) min read")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
