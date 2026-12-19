@@ -148,6 +148,7 @@ private struct ReplyBar: View {
                     }
                     HStack(alignment: .bottom, spacing: 4) {
                         TextField(isComment ? "Write a comment" : "Write a reply", text: $text, axis: .vertical)
+                            .font(model.postFont())
                             .lineLimit(1...6)
                             .focused($focused)
                             .padding(.vertical, 10)

@@ -102,6 +102,7 @@ struct PostRow: View {
 struct PostContent: View {
     let post: Post
     var preview = false
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         let cards = Tasks.postLinks(post.body).filter { $0 != post.id }
@@ -119,7 +120,7 @@ struct PostContent: View {
                     BodyText(post: post, blocks: blocks, preview: preview)
                 } else if preview && post.body.isEmpty {
                     Text(post.snippet)
-                        .font(BodyText.postFont())
+                        .font(model.postFont())
                         .foregroundStyle(BodyText.postColor(preview: true))
                 }
                 AttachmentsView(post: post, hidden: Set(blocks.flatMap(\.mediaIDs)), preview: preview)
@@ -136,9 +137,9 @@ struct PostContent: View {
 
 private struct ArticleCard: View {
     let post: Post
+    @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @ScaledMetric(relativeTo: .title3) private var titleSize = 19.0
 
     var body: some View {
         let article = ArticleText(post)
@@ -152,13 +153,13 @@ private struct ArticleCard: View {
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.secondary)
                 Text(post.title)
-                    .font(.system(size: titleSize, weight: .bold))
+                    .font(model.postFont(offset: 4, weight: .bold))
                     .accessibilityAddTraits(.isHeader)
                 if !article.excerpt.isEmpty {
                     Text(article.excerpt)
-                        .font(.subheadline)
+                        .font(model.postFont())
                         .foregroundStyle(Color.previewInk)
-                        .lineSpacing(3)
+                        .lineSpacing(model.scaledSpacing(3))
                         .lineLimit(3)
                 }
             }
@@ -179,13 +180,12 @@ private struct ArticleCard: View {
 private struct ArticleHeader: View {
     let post: Post
     @Environment(AppModel.self) private var model
-    @ScaledMetric(relativeTo: .title) private var titleSize = 30.0
 
     var body: some View {
         let name = Identity(post, profile: model.profile).name
         VStack(alignment: .leading, spacing: 6) {
             Text(post.title)
-                .font(.system(size: titleSize, weight: .bold))
+                .font(model.postFont(scale: 2, weight: .bold))
                 .accessibilityAddTraits(.isHeader)
             Text("\(Text(name).fontWeight(.medium).foregroundStyle(.primary)) · \(post.dayLabel) · \(ArticleText(post).minutes) min read")
                 .font(.footnote)
@@ -198,6 +198,7 @@ private struct ArticleHeader: View {
 struct ReferenceCard: View {
     let post: Post?
     var replying = false
+    @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
 
     var body: some View {
@@ -211,9 +212,9 @@ struct ReferenceCard: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Text(post.snippet)
-                            .font(.subheadline.weight(post.isArticle ? .semibold : .regular))
+                            .font(model.postFont(weight: post.isArticle ? .semibold : .regular))
                             .foregroundStyle(post.isArticle ? Color.primary : Color.previewInk)
-                            .lineSpacing(3)
+                            .lineSpacing(model.scaledSpacing(3))
                             .lineLimit(3)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)

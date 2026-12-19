@@ -1,14 +1,49 @@
 import CloudKit
 import SwiftUI
 import ToriKit
+import UIKit
+
+/// The font choices, matching the Mac's Settings › Text.
+enum PostFontChoice: String, CaseIterable, Identifiable {
+    case system, serif, rounded, mono
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .system: "System"
+        case .serif: "Serif"
+        case .rounded: "Rounded"
+        case .mono: "Mono"
+        }
+    }
+
+    var design: Font.Design {
+        switch self {
+        case .system: .default
+        case .serif: .serif
+        case .rounded: .rounded
+        case .mono: .monospaced
+        }
+    }
+}
 
 /// The library, its counts and iCloud sync, shared by every screen.
 @MainActor @Observable
 final class AppModel {
+    nonisolated static let minFontSize = 12.0
+    nonisolated static let maxFontSize = 24.0
+    nonisolated static let defaultFontSize = 15.0
+    private static let fontKey = "postFont"
+    private static let fontSizeKey = "postFontSize"
+
     let store: Store
     private(set) var counts = Counts()
     /// The Mac's name and avatars, for showing who wrote what.
     private(set) var profile = Profile()
+    /// The font and text size of posts and the composer, set in Settings.
+    private(set) var font: PostFontChoice
+    private(set) var fontSize: Double
     /// Bumped on every change, so open lists reload.
     private(set) var revision = 0
     var failure: String?
@@ -16,6 +51,10 @@ final class AppModel {
     let sync: SyncModel
 
     init() {
+        let defaults = UserDefaults.standard
+        font = PostFontChoice(rawValue: defaults.string(forKey: Self.fontKey) ?? "") ?? .system
+        let savedSize = defaults.double(forKey: Self.fontSizeKey)
+        fontSize = (Self.minFontSize...Self.maxFontSize).contains(savedSize) ? savedSize : Self.defaultFontSize
         do {
             store = try Store.standard()
         } catch {
@@ -38,6 +77,33 @@ final class AppModel {
         let fetched = store.profile()
         if fetched != profile { profile = fetched }
         revision += 1
+    }
+
+    func setFont(_ choice: PostFontChoice) {
+        guard choice != font else { return }
+        font = choice
+        UserDefaults.standard.set(choice.rawValue, forKey: Self.fontKey)
+    }
+
+    func setFontSize(_ size: Double) {
+        let next = min(max(size.rounded(), Self.minFontSize), Self.maxFontSize)
+        guard next != fontSize else { return }
+        fontSize = next
+        UserDefaults.standard.set(next, forKey: Self.fontSizeKey)
+    }
+
+    /// A post or composer font, scaled with the text size setting and
+    /// Dynamic Type. `offset` and `scale` mirror the Mac's CSS sizes.
+    func postFont(offset: CGFloat = 0, scale: CGFloat = 1, weight: Font.Weight = .regular, code: Bool = false) -> Font {
+        let base = max(1, (CGFloat(fontSize) + offset) * scale)
+        let size = UIFontMetrics(forTextStyle: .body).scaledValue(for: base)
+        return .system(size: size, weight: weight, design: code ? .monospaced : font.design)
+    }
+
+    /// Extra line spacing proportional to the chosen text size.
+    func scaledSpacing(_ value: CGFloat) -> CGFloat {
+        let ratio = CGFloat(fontSize) / Self.defaultFontSize
+        return UIFontMetrics(forTextStyle: .body).scaledValue(for: value * ratio)
     }
 
     /// Runs a change and shows what went wrong, if anything.

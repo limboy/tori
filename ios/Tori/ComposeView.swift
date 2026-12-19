@@ -67,8 +67,7 @@ struct ComposeView: View {
             VStack(alignment: .leading, spacing: 0) {
                 if article {
                     TextField("Title", text: $title, axis: .vertical)
-                        .font(.title.bold())
-                        .fontDesign(.serif)
+                        .font(model.postFont(scale: 2, weight: .bold))
                         .focused($field, equals: .title)
                         .submitLabel(.next)
                         .onSubmit { field = .text }
@@ -87,7 +86,7 @@ struct ComposeView: View {
                         .focused($field, equals: .text)
                         .scrollContentBackground(.hidden)
                 }
-                .font(article ? .body : .title3)
+                .font(article ? model.postFont(offset: 2) : model.postFont())
                 .padding(.horizontal, 11)
                 AttachmentStrip(draft: attachments)
             }

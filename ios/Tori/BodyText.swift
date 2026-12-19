@@ -14,18 +14,14 @@ struct BodyText: View {
         preview ? .previewInk : .primary
     }
 
-    static func postFont(code: Bool = false) -> Font {
-        code ? .system(.callout, design: .monospaced) : .callout
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: post.isArticle ? 14 : preview ? 8 : 10) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                 view(block)
             }
         }
-        .font(post.isArticle ? .body : Self.postFont())
-        .lineSpacing(post.isArticle ? 8 : preview ? 3 : 5)
+        .font(post.isArticle ? model.postFont(offset: 2) : model.postFont())
+        .lineSpacing(model.scaledSpacing(post.isArticle ? 8 : preview ? 3 : 5))
         .foregroundStyle(Self.postColor(preview: preview))
         .tint(.blue)
         .fixedSize(horizontal: false, vertical: true)
@@ -38,7 +34,9 @@ struct BodyText: View {
             Text(Markdown.inline(text))
         case .heading(let level, let text):
             Text(Markdown.inline(text))
-                .font(level == 1 ? .title2.bold() : level == 2 ? .title3.bold() : .headline)
+                .font(model.postFont(offset: post.isArticle ? 2 : 0,
+                                     scale: level == 1 ? 1.35 : level == 2 ? 1.15 : 1,
+                                     weight: .bold))
                 .accessibilityAddTraits(.isHeader)
                 .padding(.top, 6)
         case .quote(let text):
@@ -73,7 +71,7 @@ struct BodyText: View {
             .padding(.leading, CGFloat(indent) * 16)
             .sensoryFeedback(.selection, trigger: done)
         case .code(let text):
-            let code = Text(text).font(Self.postFont(code: true))
+            let code = Text(text).font(model.postFont(offset: post.isArticle ? 2 : 0, scale: 0.85, code: true))
             Group {
                 if preview {
                     code.frame(maxWidth: .infinity, alignment: .leading)
