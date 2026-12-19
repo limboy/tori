@@ -312,7 +312,7 @@ private struct RootPost: View {
             PostContent(post: post)
             if !post.deleted {
                 PostButtons(post: post, onReply: onReply)
-                    .padding(.top, -16)
+                    .padding(.top, -12)
             }
         }
         .padding(.top, post.isArticle ? 6 : 12)
