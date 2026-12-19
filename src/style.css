@@ -166,21 +166,21 @@ input, textarea { font: inherit; color: inherit; }
 .act.danger:hover { color: var(--danger); }
 
 /* All replies to a comment share its avatar column and a single vertical line. */
-.thread-group { border-top: 1px solid var(--line); padding: 6px 0 2px; }
+.thread-group { border-top: 1px solid var(--line); padding: 4px 0 2px; }
 .thread-group > .comment {
   --portrait: 28px;
-  margin: 0; padding: 10px 0 10px calc(var(--portrait) + 12px);
-  gap: 6px; border-radius: 0; background: none;
+  margin: 0; padding: 8px 0 8px calc(var(--portrait) + 12px);
+  gap: 4px; border-radius: 0; background: none;
 }
-.comment > .avatar { position: absolute; top: 10px; left: 0; }
+.comment > .avatar { position: absolute; top: 8px; left: 0; }
 .thread-group > .comment:not(:last-child)::before {
   content: ""; position: absolute; left: calc(var(--portrait) / 2 - 1px);
-  top: calc(16px + var(--portrait)); bottom: -4px; width: 2px; background: var(--line);
+  top: calc(14px + var(--portrait)); bottom: -2px; width: 2px; background: var(--line);
 }
 .comment-head { display: flex; align-items: baseline; gap: 8px; padding-right: 34px; min-height: 28px; }
 .comment-head .time { flex: none; font-size: 13px; }
-.comment .acts { position: absolute; top: 12px; right: 0; opacity: 1; }
-.thread-group .post.comment > .meta { margin-top: 2px; gap: 10px; }
+.comment .acts { position: absolute; top: 10px; right: 0; opacity: 1; }
+.thread-group .post.comment > .meta { margin-top: 0; gap: 6px; }
 .comment .reply { padding: 0; justify-content: center; color: var(--ink); }
 
 /* Replies: the post they answer. */
