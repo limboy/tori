@@ -10,18 +10,12 @@ struct BodyText: View {
     let preview: Bool
     @Environment(AppModel.self) private var model
 
-    private static func compactPreview(_ preview: Bool) -> Bool {
-        preview && UIDevice.current.userInterfaceIdiom == .pad
-    }
-
     static func postColor(preview: Bool) -> Color {
-        compactPreview(preview) ? .previewInk : .primary
+        preview ? .previewInk : .primary
     }
 
-    static func postFont(preview: Bool, code: Bool = false) -> Font {
-        let compact = compactPreview(preview)
-        if code { return .system(compact ? .footnote : .callout, design: .monospaced) }
-        return compact ? .subheadline : .callout
+    static func postFont(code: Bool = false) -> Font {
+        code ? .system(.callout, design: .monospaced) : .callout
     }
 
     var body: some View {
@@ -30,10 +24,10 @@ struct BodyText: View {
                 view(block)
             }
         }
-        .font(post.isArticle ? .body : Self.postFont(preview: preview))
+        .font(post.isArticle ? .body : Self.postFont())
         .lineSpacing(post.isArticle ? 8 : preview ? 3 : 5)
         .foregroundStyle(Self.postColor(preview: preview))
-        .tint(Self.compactPreview(preview) ? Color.previewInk : .blue)
+        .tint(.blue)
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -79,7 +73,7 @@ struct BodyText: View {
             .padding(.leading, CGFloat(indent) * 16)
             .sensoryFeedback(.selection, trigger: done)
         case .code(let text):
-            let code = Text(text).font(Self.postFont(preview: preview, code: true))
+            let code = Text(text).font(Self.postFont(code: true))
             Group {
                 if preview {
                     code.frame(maxWidth: .infinity, alignment: .leading)

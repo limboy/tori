@@ -39,8 +39,9 @@ struct ThreadView: View {
                             .id(root.id)
                     }
                     ForEach(groups) { group in
-                        Divider()
-                        VStack(alignment: .leading, spacing: 0) {
+                        // Lift the rule so the space above and below it reads evenly.
+                        Divider().offset(y: -7)
+                        VStack(alignment: .leading, spacing: -16) {
                             ForEach(Array(group.posts.enumerated()), id: \.element.id) { index, post in
                                 CommentRow(post: post, showsReference: index == 0 && group.showsReference,
                                            joined: index < group.posts.count - 1, highlighted: post.id == targetID) {
@@ -311,10 +312,11 @@ private struct RootPost: View {
             PostContent(post: post)
             if !post.deleted {
                 PostButtons(post: post, onReply: onReply)
+                    .padding(.top, -16)
             }
         }
         .padding(.top, post.isArticle ? 6 : 12)
-        .padding(.bottom, post.isArticle ? 20 : 12)
+        .padding(.bottom, post.deleted ? (post.isArticle ? 20 : 12) : 8)
         .contentShape(Rectangle())
         .contextMenu {
             if !post.deleted { PostActions(post: post, onReply: onReply) }
@@ -352,10 +354,11 @@ private struct CommentRow: View {
                         .fill(.separator)
                         .frame(width: 2)
                         .frame(maxHeight: .infinity)
+                        .padding(.bottom, 14)
                 }
             }
-            .padding(.top, 10)
-            VStack(alignment: .leading, spacing: 6) {
+            .padding(.top, 8)
+            VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(identity.name)
                         .font(.subheadline.weight(.semibold))
@@ -372,13 +375,15 @@ private struct CommentRow: View {
                     .accessibilityLabel("More actions")
                 }
                 .frame(minHeight: 28)
+                .padding(.bottom, -2)
                 if showsReference {
                     ReferenceCard(post: post.ref, replying: true)
                 }
                 PostContent(post: post)
                 PostButtons(post: post, onReply: onReply)
+                    .padding(.top, -8)
             }
-            .padding(.vertical, 10)
+            .padding(.vertical, 8)
         }
         .background {
             if highlighted {
@@ -401,7 +406,7 @@ private struct PostButtons: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: -10) {
             Button {
                 model.perform { try model.store.setFavorite(post.id, !post.favorite) }
             } label: {

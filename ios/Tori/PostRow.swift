@@ -119,7 +119,7 @@ struct PostContent: View {
                     BodyText(post: post, blocks: blocks, preview: preview)
                 } else if preview && post.body.isEmpty {
                     Text(post.snippet)
-                        .font(BodyText.postFont(preview: true))
+                        .font(BodyText.postFont())
                         .foregroundStyle(BodyText.postColor(preview: true))
                 }
                 AttachmentsView(post: post, hidden: Set(blocks.flatMap(\.mediaIDs)), preview: preview)
