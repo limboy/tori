@@ -27,7 +27,6 @@ const VIEW_NAMES = {
 const message = (e: unknown) => (isCallError(e) || e instanceof Error ? e.message : String(e));
 
 const SIDEBAR_OVERLAY = "(max-width: 940px)";
-const SINGLE_PANE = "(max-width: 680px)";
 type View = keyof typeof VIEW_NAMES;
 
 /** The article being written: a new one, maybe brought back after it was closed, or one being edited. */
@@ -93,7 +92,6 @@ export function App() {
   const [shownView, setShownView] = useState<View>();
   const loaded = shownView === view;
   const [narrow, setNarrow] = useState(() => matchMedia(SIDEBAR_OVERLAY).matches);
-  const [single, setSingle] = useState(() => matchMedia(SINGLE_PANE).matches);
   const [side, setSide] = useState(!narrow);
   // One menu, opened at the pointer in the feed or under ··· in the thread.
   const [postMenu, setPostMenu] = useState<{ id: string; at: HTMLElement | { x: number; y: number } } | null>(null);
@@ -121,6 +119,9 @@ export function App() {
   const [replyTo, setReplyTo] = useState<string>();
 
   const feed = useRef<HTMLDivElement>(null);
+  // Where the list was scrolled to, to come back to it from a thread.
+  const listScroll = useRef(0);
+  const lastOpened = useRef("");
   const detail = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
@@ -182,11 +183,10 @@ export function App() {
         const done = [...kept.current.values()].filter((k) => !ids.has(k.id) && (!page.hasMore || !oldest || byNewest(k, oldest) < 0));
         if (done.length) list = [...list, ...done].sort(byNewest);
       }
-      const previous = postsRef.current;
       setPosts(list);
       setHasMore(page.hasMore);
       setShownView(view);
-      setSelected((id) => selectionAfterLoad(id, previous, list, matchMedia(SINGLE_PANE).matches));
+      setSelected((id) => selectionAfterLoad(id, list));
     },
     [view, query, from, to],
   );
@@ -223,7 +223,7 @@ export function App() {
         setLinked("");
         setWriting(null);
         kept.current.clear();
-        feed.current?.scrollTo(0, 0);
+        listToTop();
         loadFeedRef.current();
       } else loadFeedRef.current(postsRef.current.length);
     });
@@ -246,7 +246,7 @@ export function App() {
   }, [view]);
 
   useEffect(() => {
-    feed.current?.scrollTo(0, 0);
+    listToTop();
     kept.current.clear();
     loadFeed();
   }, [loadFeed]);
@@ -264,21 +264,12 @@ export function App() {
 
   useEffect(() => {
     const overlay = matchMedia(SIDEBAR_OVERLAY);
-    const compact = matchMedia(SINGLE_PANE);
     const sidebarChanged = () => {
       setNarrow(overlay.matches);
       setSide(!overlay.matches);
     };
-    const layoutChanged = () => {
-      setSingle(compact.matches);
-      if (!compact.matches) setSelected((id) => id || postsRef.current[0]?.id || "");
-    };
     overlay.addEventListener("change", sidebarChanged);
-    compact.addEventListener("change", layoutChanged);
-    return () => {
-      overlay.removeEventListener("change", sidebarChanged);
-      compact.removeEventListener("change", layoutChanged);
-    };
+    return () => overlay.removeEventListener("change", sidebarChanged);
   }, []);
 
   // Shortcuts: ⌘F search, ⌘\ sidebar, ⌘0 Activities, ⌘L the composer.
@@ -294,7 +285,7 @@ export function App() {
         setSide((s) => !s);
       } else if (e.key === "l") {
         e.preventDefault();
-        ((single && active) || articles ? replyRef : draftRef).current?.focus();
+        (active || articles ? replyRef : draftRef).current?.focus();
       } else if (e.key === "0") {
         e.preventDefault();
         go("activities");
@@ -302,7 +293,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [view, active, single, writing, narrow]);
+  }, [view, active, writing, narrow]);
 
   // A new article closed before it was published can be brought back once.
   const closeWriting = () => {
@@ -328,13 +319,19 @@ export function App() {
     if (writing) closeWriting();
     setLinked("");
     setSelected(id);
+    if (id) lastOpened.current = id;
     if (narrow) setSide(false);
   };
 
-  const go = (v: View) => {
-    select(v === view && !single ? postsRef.current[0]?.id ?? "" : "");
-    setView(v);
+  const listToTop = () => {
+    listScroll.current = 0;
     feed.current?.scrollTo(0, 0);
+  };
+
+  const go = (v: View) => {
+    select("");
+    setView(v);
+    listToTop();
   };
 
   const followLink = (id: string) => {
@@ -350,7 +347,7 @@ export function App() {
     if (dated && !inRange(range, p.createdAt)) setRange(ANY_TIME);
     if (!p.title && view !== "activities" && view !== "posts" && !(tasks && openTasks(p.body) > 0)) setView("activities");
     select(p.id);
-    feed.current?.scrollTo(0, 0);
+    listToTop();
   };
 
   // Keep the handler stable so selecting a row doesn't re-render every post's Markdown.
@@ -637,7 +634,18 @@ export function App() {
     else setEditing(post.id);
   };
 
-  const listOnly = single && !active && !writing;
+  // The list and a thread take turns: picking a row opens it in the list's place.
+  const listOnly = !active && !writing;
+  const headInset = !side || narrow;
+
+  // Back on the list: where it was scrolled to, with the row just read in focus.
+  useLayoutEffect(() => {
+    const el = feed.current;
+    if (!listOnly || !el) return;
+    el.scrollTop = listScroll.current;
+    const id = lastOpened.current;
+    if (id) el.querySelector<HTMLElement>(`.preview-head[aria-describedby="preview-${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+  }, [listOnly]);
   const notice = toast ? (
     <div class={"toast" + (toast.undo ? "" : " plain")} role="status">
       {toast.text}
@@ -686,8 +694,8 @@ export function App() {
       </aside>
       {narrow ? <button class={"side-scrim" + (side ? "" : " closed")} aria-label="Close sidebar" tabIndex={side ? 0 : -1} onClick={() => setSide(false)} /> : null}
 
-      <section class="timeline" aria-label={VIEW_NAMES[view]} hidden={single && !!(active || writing)}>
-        <header class={"head" + (side && !narrow ? "" : " inset")}>
+      <section class="timeline" aria-label={VIEW_NAMES[view]} hidden={!listOnly}>
+        <header class={"head" + (headInset ? " inset" : "")}>
           <button class="icon-btn reveal" aria-label="Show sidebar" title="Show sidebar (⌘\)" onClick={() => setSide(true)}>
             <SidebarIcon />
           </button>
@@ -715,6 +723,7 @@ export function App() {
           ref={feed}
           onScroll={(e) => {
             const el = e.currentTarget;
+            if (listOnly) listScroll.current = el.scrollTop;
             if (el.scrollHeight - el.scrollTop - el.clientHeight < 300 && loaded && hasMore) loadOlder();
           }}
         >
@@ -790,7 +799,7 @@ export function App() {
             key={writing.post?.id ?? "new"}
             post={writing.post}
             seed={writing.seed}
-            headClass={single ? "head inset" : "head"}
+            headClass={headInset ? "head inset" : "head"}
             revealSidebar={() => setSide(true)}
             onOpenImage={openImage}
             onChange={(t) => {
@@ -805,8 +814,11 @@ export function App() {
             onClose={closeWriting}
           />
         ) : null}
-        <header class={single ? "head compact" : "head"} hidden={!!writing}>
-          {single || linked ? (
+        <header class={"head" + (headInset ? " inset" : "")} hidden={!!writing}>
+          <button class="icon-btn reveal" aria-label="Show sidebar" title="Show sidebar (⌘\)" onClick={() => setSide(true)}>
+            <SidebarIcon />
+          </button>
+          {active ? (
             <button class="icon-btn" aria-label="Back" title="Back" onClick={() => linked ? setLinked("") : select("")}>
               <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round" />
@@ -825,9 +837,7 @@ export function App() {
           }}
         >
           <div class="feed-inner">
-            {!active ? (
-              <div class="empty">No item selected</div>
-            ) : thread?.error ? (
+            {thread?.error ? (
               <div class="empty"><strong>Couldn’t load this thread</strong>{thread.error}</div>
             ) : thread?.page && !visible.length ? (
               <div class="empty"><strong>This thread is gone</strong>Its posts were deleted.</div>

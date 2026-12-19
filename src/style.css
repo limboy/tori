@@ -76,7 +76,7 @@ input, textarea { font: inherit; color: inherit; }
 .icon-btn:hover { background: var(--hover); color: var(--ink); }
 
 /* ---- List and reading pane ---- */
-.timeline { display: flex; flex-direction: column; width: clamp(336px, 37.333vw, 512px); min-width: 0; flex: 0 1 auto; border-right: 1px solid var(--line); }
+.timeline { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
 .timeline > .head { container-type: inline-size; }
 .timeline .head .write-btn { padding: 0 10px; }
 @container (max-width: 242px) {
@@ -88,6 +88,7 @@ input, textarea { font: inherit; color: inherit; }
 .timeline .head > button { flex-shrink: 0; white-space: nowrap; }
 .timeline .pop { max-width: 100%; }
 .previews { padding: 0 0 10px; }
+.previews > * { max-width: var(--column); margin-inline: auto; }
 .previews .empty { padding: 12vh 16px 0; font-size: 13px; }
 .previews .empty strong { font-size: 15px; }
 .preview { --inset: 12px; cursor: default; position: relative; display: flex; flex-direction: column; gap: 5px; width: 100%; padding: 11px var(--inset) 13px; background: transparent; border: 0; border-radius: 0; text-align: left; }
@@ -116,7 +117,7 @@ input, textarea { font: inherit; color: inherit; }
 
 .main { flex: 1 0 380px; min-width: 0; display: flex; flex-direction: column; }
 .head { --app-region: drag; flex: none; height: var(--titlebar); display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--line); transition: padding-left var(--side-ease); }
-.head.inset, .head.compact { padding-left: calc(var(--inset-left) + 8px); }
+.head.inset { padding-left: calc(var(--inset-left) + 8px); }
 /* The Show sidebar button grows in as the sidebar closes, so the title
    glides along with it instead of jumping. */
 .head .reveal { flex: none; width: 0; padding: 0; margin-right: -10px; opacity: 0; overflow: hidden; visibility: hidden; transition: width var(--side-ease), margin-right var(--side-ease), opacity 0.2s, visibility 0s linear 0.28s; }
@@ -385,7 +386,6 @@ button.file:hover { border-color: var(--faint); }
   .side-scrim.closed { opacity: 0; visibility: hidden; transition: opacity var(--side-ease), visibility 0s linear 0.28s; }
 }
 @media (max-width: 680px) {
-  .timeline { width: 100%; border-right: 0; }
   .feed-inner { padding: 8px calc(var(--gutter) + 10px) 24px; }
   .post { margin: 0 -10px; padding: 12px 10px; }
   .preview { --inset: 10px; }

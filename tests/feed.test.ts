@@ -4,20 +4,12 @@ import type { Post, Query } from "../src/mygo";
 
 const rows = (...ids: string[]) => ids.map((id) => ({ id }));
 
-test("desktop opens the newest row and preserves the selection as posts arrive", () => {
-  const list = rows("b", "a");
-  expect(selectionAfterLoad("", [], list, false)).toBe("b");
-  expect(selectionAfterLoad("a", list, rows("c", "b", "a"), false)).toBe("a");
-  expect(selectionAfterLoad("b", list, [], false)).toBe("");
-});
-
-test("removing an item selects the adjacent row, or returns to the list in one pane", () => {
+test("keeps the open row through refreshes and returns to the list when it goes", () => {
   const list = rows("c", "b", "a");
-  expect(selectionAfterLoad("b", list, rows("c", "a"), false)).toBe("a");
-  expect(selectionAfterLoad("a", list, rows("c", "b"), false)).toBe("b");
-  expect(selectionAfterLoad("", [], list, true)).toBe("");
-  expect(selectionAfterLoad("b", list, list, true)).toBe("b");
-  expect(selectionAfterLoad("b", list, rows("c", "a"), true)).toBe("");
+  expect(selectionAfterLoad("", list)).toBe("");
+  expect(selectionAfterLoad("a", rows("d", "c", "b", "a"))).toBe("a");
+  expect(selectionAfterLoad("b", rows("c", "a"))).toBe("");
+  expect(selectionAfterLoad("b", [])).toBe("");
 });
 
 const filters = { view: "posts", search: "notes", from: 12, to: 42 };

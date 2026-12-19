@@ -1,18 +1,9 @@
 import { useEffect, useState } from "preact/hooks";
 import { Posts, events, type FeedPage, type Post, type Query } from "./mygo";
 
-// Keep the same row through refreshes. If it disappeared, select its
-// neighbor on desktop or return to the list in a single pane.
-export function selectionAfterLoad(
-  id: string,
-  previous: Pick<Post, "id">[],
-  next: Pick<Post, "id">[],
-  single: boolean,
-) {
-  if (id && next.some((post) => post.id === id)) return id;
-  if (single || !next.length) return "";
-  const index = previous.findIndex((post) => post.id === id);
-  return next[index]?.id ?? (index < 0 ? next[0]!.id : next.at(-1)!.id);
+// Keep the same row through refreshes. If it disappeared, return to the list.
+export function selectionAfterLoad(id: string, next: Pick<Post, "id">[]) {
+  return id && next.some((post) => post.id === id) ? id : "";
 }
 
 // The service caps each page at 200. Refresh all the rows already loaded,
@@ -37,7 +28,7 @@ export async function loadPages(
 }
 
 // A selection has its own request lifetime. Search and date limits only
-// apply to the middle column, never to the ancestors or replies we read.
+// apply to the list, never to the ancestors or replies we read.
 export function useThread(id: string) {
   const [result, setResult] = useState<{ id: string; page?: FeedPage; error?: string }>();
   useEffect(() => {

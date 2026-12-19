@@ -156,8 +156,9 @@ export function Timeline({ posts, ...props }: TimelineProps) {
       e.preventDefault();
       const rows = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(".preview-head"));
       const next = rows[rows.indexOf(row) + step];
+      // Arrows move between rows; Enter or a click opens one.
       next?.closest(".preview")?.scrollIntoView({ block: "nearest" });
-      next?.click();
+      next?.focus({ preventScroll: true });
     }}>
       {posts.map((post) => (
         <Preview key={post.id} post={post} {...props} tabbable={(props.selected || posts[0]?.id) === post.id} />

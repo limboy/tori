@@ -137,7 +137,7 @@ func openWindow(post string) {
 		Title:          "Tori",
 		Width:          1120,
 		Height:         760,
-		MinWidth:       960,
+		MinWidth:       480,
 		MinHeight:      600,
 		TitleBarStyle:  mygo.TitleBarHidden,
 		TitleBarHeight: 52,
