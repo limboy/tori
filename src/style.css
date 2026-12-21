@@ -382,8 +382,10 @@ button.file:hover { border-color: var(--faint); }
 
 /* ---- Articles ---- */
 .main[hidden], .timeline[hidden], .head[hidden], .feed[hidden] { display: none; }
-.write-btn { --app-region: no-drag; margin-left: auto; min-height: 28px; padding: 0 13px; border: 0; border-radius: 999px; background: var(--send); color: var(--send-ink); display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; white-space: nowrap; }
-.write-btn:disabled { background: var(--send-off); }
+.write-btn { --app-region: no-drag; margin-left: auto; min-height: 28px; padding: 0 13px; border: 0; border-radius: 999px; background: transparent; color: var(--ink); display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.write-btn:not(:disabled):hover { background: var(--hover); }
+.write-btn path { stroke-width: 1; }
+.write-btn:disabled { background: transparent; color: var(--faint); }
 /* An article in a timeline: its title and opening, a click from the whole of it. */
 .article-card { display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); text-align: left; }
 .preview:hover .article-card { border-color: var(--faint); }

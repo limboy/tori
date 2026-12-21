@@ -824,7 +824,7 @@ export function App() {
           ) : null}
           {view === "activities" || articles ? (
             <button class="write-btn icon" aria-label="Write article" title="Write article" disabled={!!writing} onClick={startArticle}>
-              <Glyph d={EDIT_ICON} />
+              <Glyph d={EDIT_ICON} size={18} />
             </button>
           ) : null}
         </header>
