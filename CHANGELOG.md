@@ -3,6 +3,10 @@
 Each version's section is what Tori's update window shows when that version
 is out. Add one, under a `## <version>` heading, before tagging a release.
 
+## 0.8.3
+
+- Move several posts or articles to Trash at once. Right-click a feed item and choose Select, or ⌘-click it. Click more items or Shift-click to select a range, then click Delete or press ⌘⌫. Press Esc to cancel.
+
 ## 0.8.2
 
 - Articles now publish as you type, and clearing both the title and text deletes the article.
