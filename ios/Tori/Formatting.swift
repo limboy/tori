@@ -29,7 +29,7 @@ extension Library {
     var empty: (title: LocalizedStringKey, message: LocalizedStringKey) {
         switch self {
         case .activities, .posts: ("No Posts Yet", "Tap \(Image(systemName: "square.and.pencil")) to write your first post.")
-        case .articles: ("No Articles", "Write long-form text with a title as an article.")
+        case .articles: ("No Articles", "Articles written on your Mac appear here.")
         case .favorites: ("No Favorites", "Swipe right on a post to add it to Favorites.")
         case .tasks: ("No Open Tasks", "Start a line with “- [ ]” to add a task to a post.")
         case .untagged: ("No Untagged Posts", "Every post has at least one tag.")

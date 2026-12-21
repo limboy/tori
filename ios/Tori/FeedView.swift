@@ -105,18 +105,14 @@ struct FeedView: View {
             }
             ToolbarItem(placement: .status) { SyncStatus() }
                 .sharedBackgroundVisibility(.hidden)
-            ToolbarItemGroup(placement: .bottomBar) {
-                Spacer()
-                Menu {
+            if library != .articles {
+                ToolbarItemGroup(placement: .bottomBar) {
+                    Spacer()
                     Button {
-                        navigator.compose(.new(article: true, tagID: activeTag?.id))
+                        navigator.compose(.new(tagID: activeTag?.id))
                     } label: {
-                        Label("New Article", systemImage: "doc.richtext")
+                        Label("New Post", systemImage: "square.and.pencil")
                     }
-                } label: {
-                    Label("New Post", systemImage: "square.and.pencil")
-                } primaryAction: {
-                    navigator.compose(.new(article: library == .articles, tagID: activeTag?.id))
                 }
             }
         }

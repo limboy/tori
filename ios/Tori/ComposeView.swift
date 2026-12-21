@@ -25,12 +25,12 @@ struct ComposeView: View {
     init(draft: Draft) {
         self.draft = draft
         switch draft.mode {
-        case .new(let article, let tagID):
+        case .new(let tagID):
             let tags = tagID.map { [$0] } ?? []
             initialTags = tags
             _title = State(initialValue: "")
             _text = State(initialValue: "")
-            _article = State(initialValue: article)
+            _article = State(initialValue: false)
             _selectedTags = State(initialValue: tags)
             _attachments = State(initialValue: ComposerAttachments())
         case .edit(let post):
@@ -45,7 +45,7 @@ struct ComposeView: View {
 
     private var navigationTitle: LocalizedStringKey {
         switch draft.mode {
-        case .new: article ? "New Article" : "New Post"
+        case .new: "New Post"
         case .edit(let post): post.isArticle ? "Edit Article" : "Edit Post"
         }
     }
@@ -165,12 +165,6 @@ struct ComposeView: View {
                     insert(ListContinuation.addTask(to: text))
                 }
                 toolbarButton("Tag", "number") { pickingTags = true }
-                if isNew {
-                    toolbarButton(article ? "Make a Post" : "Make an Article", article ? "doc.richtext.fill" : "doc.richtext") {
-                        withAnimation(.snappy) { article.toggle() }
-                        field = article ? .title : .text
-                    }
-                }
             }
             Spacer(minLength: 8)
             if attachments.loading {

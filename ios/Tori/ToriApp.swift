@@ -56,7 +56,7 @@ enum Route: Hashable {
 /// What the composer is for.
 struct Draft: Identifiable {
     enum Mode {
-        case new(article: Bool, tagID: String? = nil)
+        case new(tagID: String? = nil)
         case edit(Post)
     }
 
