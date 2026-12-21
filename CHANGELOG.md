@@ -3,6 +3,10 @@
 Each version's section is what Tori's update window shows when that version
 is out. Add one, under a `## <version>` heading, before tagging a release.
 
+## 0.8.5
+
+- Nested lists in posts and articles now show with their indentation, and nested tasks count and tick correctly.
+
 ## 0.8.4
 
 - When writing a long article, the space below the last line no longer jumps away as you type, and it's a little smaller.
