@@ -3,6 +3,10 @@
 Each version's section is what Tori's update window shows when that version
 is out. Add one, under a `## <version>` heading, before tagging a release.
 
+## 0.8.1
+
+- In the article editor, the caret now stays the height of the text, including on a new empty line and while composing with an input method.
+
 ## 0.8.0
 
 - Tags are back, and they nest: type `#` in the composer or choose Add tag to file a post or article, and click a tag to see its posts, articles and replies, including those in tags nested under it. Type `#work/ideas` to nest ideas under work; drag tags to reorder siblings, right-click to edit, add a nested tag or delete, and collapse a tag to hide its children.
