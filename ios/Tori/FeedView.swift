@@ -117,6 +117,14 @@ struct FeedView: View {
                         Label(post.favorite ? "Unfavorite" : "Favorite", systemImage: post.favorite ? "heart.slash" : "heart.fill")
                     }
                     .tint(Color.favorite)
+                    if !post.isReply {
+                        Button {
+                            model.perform { try store.setPinned(post.id, !post.pinned) }
+                        } label: {
+                            Label(post.pinned ? "Unpin" : "Pin", systemImage: post.pinned ? "pin.slash.fill" : "pin.fill")
+                        }
+                        .tint(Color.pin)
+                    }
                 }
             }
             .swipeActions(edge: .trailing) {
@@ -190,6 +198,11 @@ struct PostActions: View {
         }
         Button { model.perform { try store.setFavorite(post.id, !post.favorite) } } label: {
             Label(post.favorite ? "Remove from Favorites" : "Add to Favorites", systemImage: post.favorite ? "heart.slash" : "heart")
+        }
+        if !post.isReply {
+            Button { model.perform { try store.setPinned(post.id, !post.pinned) } } label: {
+                Label(post.pinned ? "Unpin" : "Pin", systemImage: post.pinned ? "pin.slash" : "pin")
+            }
         }
         if post.author.isEmpty {
             Button { navigator.compose(.edit(post)) } label: {

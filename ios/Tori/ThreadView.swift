@@ -327,6 +327,12 @@ private struct RootPost: View {
     @ViewBuilder
     private func byline(_ identity: Identity) -> some View {
         Text(identity.name).font(.callout.weight(.semibold))
+        if post.pinned {
+            Image(systemName: "pin.fill")
+                .font(.footnote)
+                .foregroundStyle(Color.pin)
+                .accessibilityLabel("Pinned")
+        }
         Text(post.timeLabel)
             .font(.footnote)
             .foregroundStyle(.secondary)

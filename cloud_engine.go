@@ -184,8 +184,9 @@ func (r *cloudRun) apply(ctx context.Context, remote cloudPost, system []byte) e
 		return tx.Commit()
 	}
 
-	// Purges are terminal. Otherwise merge favorite and trash separately
-	// from content, using the last acknowledged snapshot as the common base.
+	// Purges are terminal. Otherwise merge favorite, pinned and trash
+	// separately from content, using the last acknowledged snapshot as the
+	// common base.
 	keepLocal := local.Purged != nil
 	if local.dirty && local.Purged == nil {
 		content := local.base(nil).Content
@@ -200,12 +201,15 @@ func (r *cloudRun) apply(ctx context.Context, remote cloudPost, system []byte) e
 			if local.Favorite != base.Favorite {
 				remote.Favorite = local.Favorite
 			}
+			if local.Pinned != base.Pinned {
+				remote.Pinned = local.Pinned
+			}
 			if (local.Deleted != nil) != base.Trashed {
 				remote.Deleted = local.Deleted
 			}
 		}
 	}
-	if keepLocal || remote.Favorite != incoming.Favorite || (remote.Deleted != nil) != incoming.Trashed {
+	if keepLocal || remote.Favorite != incoming.Favorite || remote.Pinned != incoming.Pinned || (remote.Deleted != nil) != incoming.Trashed {
 		remote.HLC, err = nextHLC(tx, s.deviceID, nowMs())
 		if err != nil {
 			return err
@@ -215,9 +219,10 @@ func (r *cloudRun) apply(ctx context.Context, remote cloudPost, system []byte) e
 	if keepLocal {
 		if local.Purged != nil {
 			remote.Favorite = false
+			remote.Pinned = false
 			remote.Deleted = local.Deleted
 		}
-		_, err = tx.Exec("UPDATE posts SET hlc=?,favorite=?,deleted_at=?,sync_state=1 WHERE id=?", remote.HLC, remote.Favorite, remote.Deleted, local.ID)
+		_, err = tx.Exec("UPDATE posts SET hlc=?,favorite=?,pinned=?,deleted_at=?,sync_state=1 WHERE id=?", remote.HLC, remote.Favorite, remote.Pinned, remote.Deleted, local.ID)
 	} else {
 		for _, a := range local.Files {
 			if a.path != "" {

@@ -574,6 +574,79 @@ func TestCLIFavorites(t *testing.T) {
 	}
 }
 
+func TestCLIPins(t *testing.T) {
+	lib := newTestLib(t)
+	p1 := mustCLIJSON[cliPost](t, lib, "", "post", "create", "first")
+	p2 := mustCLIJSON[cliPost](t, lib, "", "post", "create", "second")
+	p3 := mustCLIJSON[cliPost](t, lib, "", "post", "create", "third")
+	art := mustCLIJSON[cliPost](t, lib, "", "post", "create", "--title", "Pinned article", "--body", "essay")
+	reply := mustCLIJSON[cliPost](t, lib, "", "post", "create", "reply", "--reply-to", p1.ID)
+
+	for _, id := range []string{p1.URL, p2.ID, art.ID} {
+		result := mustCLIJSON[map[string]any](t, lib, "", "post", "pin", id)
+		wantID := id
+		if id == p1.URL {
+			wantID = p1.ID
+		}
+		if result["id"] != wantID || result["pinned"] != true {
+			t.Fatalf("pin %q = %+v", id, result)
+		}
+	}
+	page := mustCLIJSON[cliFeedPage](t, lib, "", "post", "list", "--view", "posts")
+	if len(page.Posts) != 3 || page.Posts[0].ID != p2.ID || !page.Posts[0].Pinned || page.Posts[1].ID != p1.ID || page.Posts[2].ID != p3.ID {
+		t.Fatalf("pinned posts = %+v", page.Posts)
+	}
+	articles := mustCLIJSON[cliFeedPage](t, lib, "", "post", "list", "--view", "articles")
+	if len(articles.Posts) != 1 || articles.Posts[0].ID != art.ID || !articles.Posts[0].Pinned {
+		t.Fatalf("pinned articles = %+v", articles.Posts)
+	}
+
+	// Paging crosses from pinned to unpinned posts with its cursor.
+	page1 := mustCLIJSON[cliFeedPage](t, lib, "", "post", "list", "--view", "posts", "--limit", "1")
+	page2 := mustCLIJSON[cliFeedPage](t, lib, "", "post", "list", "--view", "posts", "--limit", "1", "--cursor", page1.NextCursor)
+	page3 := mustCLIJSON[cliFeedPage](t, lib, "", "post", "list", "--view", "posts", "--limit", "1", "--cursor", page2.NextCursor)
+	if len(page1.Posts) != 1 || page1.Posts[0].ID != p2.ID || page2.Posts[0].ID != p1.ID || page3.Posts[0].ID != p3.ID || page3.HasMore {
+		t.Fatalf("pinned paging = %+v / %+v / %+v", page1, page2, page3)
+	}
+
+	for _, id := range []string{p2.ID, p2.URL} {
+		result := mustCLIJSON[map[string]any](t, lib, "", "post", "unpin", id)
+		if result["id"] != p2.ID || result["pinned"] != false {
+			t.Fatalf("unpin %q = %+v", id, result)
+		}
+	}
+
+	code, out, errOut := runCLIWith(t, lib, "", "--text", "post", "get", p1.ID)
+	if code != exitOK || errOut != "" || !strings.Contains(out, "· pinned") {
+		t.Fatalf("pinned text output (exit %d, stderr %s):\n%s", code, errOut, out)
+	}
+
+	code, _, errOut = runCLIWith(t, lib, "", "post", "pin", "p_missing")
+	if code != exitNotFound || !strings.Contains(errOut, `"not_found"`) {
+		t.Fatalf("pin missing post exit=%d stderr=%s", code, errOut)
+	}
+	code, _, errOut = runCLIWith(t, lib, "", "post", "pin", reply.ID)
+	if code != exitUsage || !strings.Contains(errOut, "only posts and articles") {
+		t.Fatalf("pin reply exit=%d stderr=%s", code, errOut)
+	}
+	mustCLIJSON[map[string]any](t, lib, "", "post", "delete", p1.ID)
+	code, _, errOut = runCLIWith(t, lib, "", "post", "unpin", p1.URL)
+	if code != exitNotFound || !strings.Contains(errOut, `"not_found"`) {
+		t.Fatalf("unpin trashed post exit=%d stderr=%s", code, errOut)
+	}
+
+	exp := mustCLIJSON[cliExportStdout](t, lib, "", "export", "--stdout")
+	var exportedArt *cliPost
+	for i := range exp.Posts {
+		if exp.Posts[i].ID == art.ID {
+			exportedArt = &exp.Posts[i]
+		}
+	}
+	if exportedArt == nil || !exportedArt.Pinned {
+		t.Fatalf("export pinned = %+v", exportedArt)
+	}
+}
+
 func TestCLIDaysAndExport(t *testing.T) {
 	lib := newTestLib(t)
 	attFile := filepath.Join(t.TempDir(), "doc.txt")

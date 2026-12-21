@@ -25,6 +25,7 @@ type cloudPost struct {
 	Deleted  *int64      `json:"deletedAt,omitempty"`
 	Purged   *int64      `json:"purgedAt,omitempty"`
 	Favorite bool        `json:"favorite"`
+	Pinned   bool        `json:"pinned,omitempty"`
 	Reply    string      `json:"replyTo,omitempty"`
 	Author   string      `json:"author,omitempty"`
 	Title    string      `json:"title,omitempty"`
@@ -49,9 +50,9 @@ type cloudFile struct {
 // Keep the server version for conditional writes and a digest for three-way
 // merges. No second copy of post contents survives a purge in sync_meta.
 type cloudBase struct {
-	System            []byte
-	HLC, Content      string
-	Favorite, Trashed bool
+	System                    []byte
+	HLC, Content              string
+	Favorite, Pinned, Trashed bool
 }
 
 func digest(data []byte) string {
@@ -60,8 +61,8 @@ func digest(data []byte) string {
 }
 
 func (p cloudPost) base(system []byte) cloudBase {
-	b := cloudBase{System: system, HLC: p.HLC, Favorite: p.Favorite, Trashed: p.Deleted != nil}
-	p.HLC, p.Updated, p.Deleted, p.Favorite = "", 0, nil, false
+	b := cloudBase{System: system, HLC: p.HLC, Favorite: p.Favorite, Pinned: p.Pinned, Trashed: p.Deleted != nil}
+	p.HLC, p.Updated, p.Deleted, p.Favorite, p.Pinned = "", 0, nil, false, false
 	// Media dimensions are a cache, not an edit to the content.
 	p.Files = append([]cloudFile(nil), p.Files...)
 	for i := range p.Files {
@@ -95,9 +96,9 @@ func writeCloudMeta(tx *sql.Tx, key string, value any) error {
 
 func readCloudPost(tx *sql.Tx, id string) (cloudPost, error) {
 	p := cloudPost{Version: 1, ID: id}
-	err := tx.QueryRow(`SELECT hlc,created_at,updated_at,deleted_at,purged_at,favorite,
+	err := tx.QueryRow(`SELECT hlc,created_at,updated_at,deleted_at,purged_at,favorite,pinned,
  COALESCE(reply_to,''),author,title,body,sync_state!=0 FROM posts WHERE id=?`, id).
-		Scan(&p.HLC, &p.Created, &p.Updated, &p.Deleted, &p.Purged, &p.Favorite, &p.Reply, &p.Author, &p.Title, &p.Body, &p.dirty)
+		Scan(&p.HLC, &p.Created, &p.Updated, &p.Deleted, &p.Purged, &p.Favorite, &p.Pinned, &p.Reply, &p.Author, &p.Title, &p.Body, &p.dirty)
 	if err != nil {
 		return p, err
 	}
@@ -221,11 +222,11 @@ func decodeCloudPost(r cloudsync.Record) (cloudPost, error) {
 // Insert a complete snapshot. New filenames keep rollback safe even when an
 // existing attachment is being replaced. Only local paths are ever opened.
 func (s *Store) putCloudPost(tx *sql.Tx, p cloudPost, created *[]string) error {
-	_, err := tx.Exec(`INSERT INTO posts(id,hlc,created_at,updated_at,deleted_at,purged_at,favorite,reply_to,author,title,body,sync_state)
- VALUES(?,?,?,?,?,?,?,NULLIF(?,''),?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+	_, err := tx.Exec(`INSERT INTO posts(id,hlc,created_at,updated_at,deleted_at,purged_at,favorite,pinned,reply_to,author,title,body,sync_state)
+ VALUES(?,?,?,?,?,?,?,?,NULLIF(?,''),?,?,?,?) ON CONFLICT(id) DO UPDATE SET
  hlc=excluded.hlc,created_at=excluded.created_at,updated_at=excluded.updated_at,deleted_at=excluded.deleted_at,
- purged_at=excluded.purged_at,favorite=excluded.favorite,reply_to=excluded.reply_to,author=excluded.author,
- title=excluded.title,body=excluded.body,sync_state=excluded.sync_state`, p.ID, p.HLC, p.Created, p.Updated, p.Deleted, p.Purged, p.Favorite, p.Reply, p.Author, p.Title, p.Body, p.dirty)
+ purged_at=excluded.purged_at,favorite=excluded.favorite,pinned=excluded.pinned,reply_to=excluded.reply_to,author=excluded.author,
+ title=excluded.title,body=excluded.body,sync_state=excluded.sync_state`, p.ID, p.HLC, p.Created, p.Updated, p.Deleted, p.Purged, p.Favorite, p.Pinned, p.Reply, p.Author, p.Title, p.Body, p.dirty)
 	if err != nil {
 		return err
 	}

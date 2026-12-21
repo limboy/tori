@@ -31,6 +31,8 @@ public struct Post: Identifiable, Hashable, Sendable {
     public var body: String
     public var createdAt: Int64
     public var favorite: Bool
+    /// Pinned posts and articles stay at the top of a timeline.
+    public var pinned: Bool = false
     /// The post it replies to: empty for none, "deleted" for one purged.
     public var replyTo: String
     public var deleted: Bool
@@ -159,6 +161,7 @@ public final class Store: @unchecked Sendable {
             id TEXT PRIMARY KEY, body TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
             deleted_at INTEGER, purged_at INTEGER, reply_to TEXT,
             favorite INTEGER NOT NULL DEFAULT 0 CHECK (favorite IN (0, 1)),
+            pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1)),
             title TEXT NOT NULL DEFAULT '', author TEXT NOT NULL DEFAULT '',
             hlc TEXT NOT NULL DEFAULT '', sync_state INTEGER NOT NULL DEFAULT 1);
         CREATE INDEX IF NOT EXISTS posts_created ON posts(created_at, id);
@@ -173,6 +176,14 @@ public final class Store: @unchecked Sendable {
             deleted_at INTEGER, hlc TEXT NOT NULL DEFAULT '', sync_state INTEGER NOT NULL DEFAULT 1);
         CREATE INDEX IF NOT EXISTS attachments_post ON attachments(post_id) WHERE deleted_at IS NULL;
         """)
+        // Libraries made by earlier versions may lack newer columns.
+        let columns = try db.query("PRAGMA table_info(posts)") { $0.string(1) }
+        for (name, definition) in [
+            ("author", "TEXT NOT NULL DEFAULT ''"),
+            ("pinned", "INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1))"),
+        ] where !columns.contains(name) {
+            try db.run("ALTER TABLE posts ADD COLUMN \(name) \(definition)")
+        }
         if let id = try db.one("SELECT value FROM sync_meta WHERE key='device_id'", map: { $0.string(0) }) {
             deviceID = id
         } else {
@@ -185,11 +196,11 @@ public final class Store: @unchecked Sendable {
 
     static let inTrash = "p.deleted_at IS NOT NULL AND p.purged_at IS NULL"
     static let mayHaveTasks = "p.body LIKE '%[ ]%'"
-    static let postCols = "p.id, p.title, p.body, p.created_at, COALESCE(p.reply_to, ''), p.favorite, p.author, p.deleted_at IS NOT NULL"
+    static let postCols = "p.id, p.title, p.body, p.created_at, COALESCE(p.reply_to, ''), p.favorite, p.pinned, p.author, p.deleted_at IS NOT NULL"
 
     static func readPost(_ r: Row) -> Post {
-        Post(id: r.string(0), title: r.string(1), author: r.string(6), body: r.string(2), createdAt: r.int64(3),
-             favorite: r.bool(5), replyTo: r.string(4), deleted: r.bool(7))
+        Post(id: r.string(0), title: r.string(1), author: r.string(7), body: r.string(2), createdAt: r.int64(3),
+             favorite: r.bool(5), pinned: r.bool(6), replyTo: r.string(4), deleted: r.bool(8))
     }
 
     public func counts() throws -> Counts {
@@ -208,11 +219,12 @@ public final class Store: @unchecked Sendable {
         }
     }
 
-    /// A page of a library's posts, newest first. `before` is the oldest post
-    /// of the previous page.
+    /// A page of a library's posts, pinned first and then newest first.
+    /// `before` is the last post of the previous page.
     public func list(_ library: Library, search: String = "", before: Post? = nil, limit: Int = 50) throws -> FeedPage {
         try locked {
             let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+            let pinnedFirst = library != .trash
             var conditions: [String]
             var args: [Any?] = []
             switch library {
@@ -236,11 +248,18 @@ public final class Store: @unchecked Sendable {
                 args += Array(repeating: "%" + esc + "%", count: 3)
             }
             if let before {
-                conditions.append("(p.created_at < ? OR (p.created_at = ? AND p.id < ?))")
-                args += [before.createdAt, before.createdAt, before.id]
+                if pinnedFirst {
+                    conditions.append("(p.pinned < ? OR (p.pinned = ? AND (p.created_at < ? OR (p.created_at = ? AND p.id < ?))))")
+                    let pin = before.pinned ? 1 : 0
+                    args += [pin, pin, before.createdAt, before.createdAt, before.id]
+                } else {
+                    conditions.append("(p.created_at < ? OR (p.created_at = ? AND p.id < ?))")
+                    args += [before.createdAt, before.createdAt, before.id]
+                }
             }
             args.append(limit + 1)
-            var posts = try db.query("SELECT \(Store.postCols) FROM posts p WHERE \(conditions.joined(separator: " AND ")) ORDER BY p.created_at DESC, p.id DESC LIMIT ?", args: args, map: Store.readPost)
+            let order = pinnedFirst ? "p.pinned DESC, p.created_at DESC, p.id DESC" : "p.created_at DESC, p.id DESC"
+            var posts = try db.query("SELECT \(Store.postCols) FROM posts p WHERE \(conditions.joined(separator: " AND ")) ORDER BY \(order) LIMIT ?", args: args, map: Store.readPost)
             let hasMore = posts.count > limit
             if hasMore { posts.removeLast() }
             try fill(&posts)
@@ -476,6 +495,20 @@ public final class Store: @unchecked Sendable {
         changed()
     }
 
+    /// Pins a post or article to the top of the timeline, or unpins it.
+    public func setPinned(_ id: String, _ pinned: Bool) throws {
+        try write {
+            if pinned, let replyTo = try db.one("SELECT COALESCE(reply_to, '') FROM posts WHERE id = ? AND deleted_at IS NULL AND purged_at IS NULL", id, map: { $0.string(0) }), !replyTo.isEmpty {
+                throw ToriError("Only posts and articles can be pinned.")
+            }
+            let now = ToriClock.nowMs()
+            let hlc = try ToriClock.next(db, device: deviceID, now: now)
+            try db.run("UPDATE posts SET pinned = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ? AND pinned != ? AND deleted_at IS NULL AND purged_at IS NULL",
+                       pinned, now, hlc, id, pinned)
+        }
+        changed()
+    }
+
     /// Moves a post to the trash. Replies stay and show it was deleted.
     public func delete(_ id: String) throws {
         try write {
@@ -516,7 +549,7 @@ public final class Store: @unchecked Sendable {
             for chunk in stride(from: 0, to: ids.count, by: 500).map({ Array(ids[$0..<min($0 + 500, ids.count)]) }) {
                 let inList = placeholders(chunk.count)
                 files += try db.query("SELECT file FROM attachments WHERE file != '' AND deleted_at IS NULL AND post_id IN (\(inList))", args: chunk) { $0.string(0) }
-                try db.run("UPDATE posts SET body = '', title = '', favorite = 0, purged_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id IN (\(inList))", args: [now, now, hlc] + chunk)
+                try db.run("UPDATE posts SET body = '', title = '', favorite = 0, pinned = 0, purged_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id IN (\(inList))", args: [now, now, hlc] + chunk)
                 try db.run("UPDATE attachments SET post_id = NULL, file = '', text = '', blob_state = '', deleted_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE deleted_at IS NULL AND post_id IN (\(inList))", args: [now, now, hlc] + chunk)
                 try db.run("UPDATE posts SET reply_to = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE purged_at IS NULL AND reply_to IN (\(inList))", args: [Store.deletedRef, now, hlc] + chunk)
             }

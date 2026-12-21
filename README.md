@@ -11,7 +11,7 @@ A personal timeline for your Mac, inspired by [flomo](https://flomoapp.com). Wri
 - **Write a post.** Press Shift+Enter for a new line. Use Markdown, drop in files or images, or type `- [ ]` to add a task. Open **Tasks** to see unfinished items.
 - **Publish an article.** Choose **Articles → Write article** to combine text, images, videos, and galleries. Preview it, then press ⌘↩ to publish. Tori doesn’t save drafts.
 - **Follow a thread.** Select a post to read or reply. Paste a post’s link into another post to show it as a card.
-- **Find something.** Press ⌘F to search posts, articles, replies, and attachment names. Pick a day on the heatmap to filter the timeline, or click the heart on a post to save it to **Favorites**.
+- **Find something.** Press ⌘F to search posts, articles, replies, and attachment names. Pick a day on the heatmap to filter the timeline, click the heart on a post to save it to **Favorites**, or pin a post or article from its menu to keep it at the top of the timeline.
 
 ## Optional AI agents
 
@@ -29,7 +29,7 @@ The built-in `@pi` uses your default model with tools off. In **Settings → Age
 
 Tori stores `tori.db` (SQLite) and `attachments/` in `~/Library/Application Support/Tori/` by default. Open **Settings** (⌘,) to move your library or open an existing one.
 
-In builds with iCloud support, **Settings → Library → iCloud Sync** lets you merge posts, replies, articles, attachments and Trash with your private iCloud library. Sync is off by default. Turning it off keeps both copies. The native iPhone and iPad app in [ios/](ios) syncs with the Mac this way. [CloudKit setup and the iPhone app](docs/cloudkit.md).
+In builds with iCloud support, **Settings → Library → iCloud Sync** lets you merge posts, replies, articles, favorites, pinned posts, attachments and Trash with your private iCloud library. Sync is off by default. Turning it off keeps both copies. The native iPhone and iPad app in [ios/](ios) syncs with the Mac this way. [CloudKit setup and the iPhone app](docs/cloudkit.md).
 
 Use **File → Export** (⌘E) to save a JSON file and a folder of attachments. You can restore deleted posts from **Trash** for 30 days unless you empty it sooner.
 

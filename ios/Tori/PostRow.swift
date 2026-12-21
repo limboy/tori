@@ -10,6 +10,7 @@ extension Color {
 
     static let paper = adaptive(0xffffff, 0x1c1c1e)
     static let favorite = adaptive(0xd22e51, 0xff6f8d)
+    static let pin = adaptive(0xb06a10, 0xe8a33d)
     static let previewInk = adaptive(0x46464b, 0xc7c7cc)
     static let cardLine = adaptive(0xe3e2dd, 0x38383c)
     static let cardFill = adaptive(0xffffff, 0x2a2a2d)
@@ -79,6 +80,11 @@ struct PostRow: View {
 
     private var metadata: some View {
         HStack(spacing: 6) {
+            if post.pinned {
+                Image(systemName: "pin.fill")
+                    .foregroundStyle(Color.pin)
+                    .accessibilityLabel("Pinned")
+            }
             if post.favorite {
                 Image(systemName: "heart.fill")
                     .foregroundStyle(Color.favorite)
@@ -187,9 +193,16 @@ private struct ArticleHeader: View {
             Text(post.title)
                 .font(model.postFont(scale: 2, weight: .bold))
                 .accessibilityAddTraits(.isHeader)
-            Text("\(Text(name).fontWeight(.medium).foregroundStyle(.primary)) · \(post.timeLabel) · \(ArticleText(post).minutes) min read")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                Text("\(Text(name).fontWeight(.medium).foregroundStyle(.primary)) · \(post.timeLabel) · \(ArticleText(post).minutes) min read")
+                if post.pinned {
+                    Image(systemName: "pin.fill")
+                        .foregroundStyle(Color.pin)
+                        .accessibilityLabel("Pinned")
+                }
+            }
+            .font(.footnote)
+            .foregroundStyle(.secondary)
         }
     }
 }

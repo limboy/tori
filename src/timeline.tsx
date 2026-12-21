@@ -3,7 +3,7 @@ import { useMemo } from "preact/hooks";
 import { ArticleCard, readTime } from "./article";
 import { Avatar } from "./avatar";
 import { snippet } from "./composer";
-import { LikeIcon, ReplyIcon } from "./icons";
+import { LikeIcon, PinIcon, ReplyIcon } from "./icons";
 import { Markdown, postLinks } from "./markdown";
 import type { Agent, Attachment, Post, Profile } from "./mygo";
 
@@ -92,7 +92,7 @@ type TimelineProps = {
 
 function Preview(props: Omit<TimelineProps, "posts"> & { post: Post; tabbable: boolean }) {
   const { post, selected, profile, agents, menuId, onContextMenu, onSelect, onOpen, onOpenImage, tabbable } = props;
-  const { title, author, replyTo, createdAt, favorite, replies } = post;
+  const { title, author, replyTo, createdAt, favorite, pinned, replies } = post;
   const who = author || profile.username || "You";
   const avatar = author ? agents.get(author)?.avatar : profile.avatar;
   const images = !title ? post.attachments.filter((a) => a.kind === "image" && a.url) : [];
@@ -130,6 +130,7 @@ function Preview(props: Omit<TimelineProps, "posts"> & { post: Post; tabbable: b
       >
         <Avatar agent={!!author} name={who} avatar={avatar} size={18} />
         <strong>{author ? `@${author}` : replyTo ? "Reply" : profile.username || "You"}</strong>
+        {pinned && <span class="preview-pin" aria-label="Pinned" title="Pinned"><PinIcon size={12} /></span>}
         {favorite && <span class="preview-heart" aria-label="Favorite"><LikeIcon filled size={12} /></span>}
         {!!replies && <span class="preview-count"><ReplyIcon size={12} />{replies}</span>}
         <time dateTime={new Date(createdAt).toISOString()} title={new Date(createdAt).toLocaleString()}>

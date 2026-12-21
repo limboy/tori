@@ -16,6 +16,7 @@
   --code: light-dark(#f1f0ec, #2c2c30);
   --link: light-dark(#2563c9, #7aa7ff);
   --danger: light-dark(#b42318, #ff7a6e);
+  --pin: light-dark(#b06a10, #e8a33d);
   --send: light-dark(#1b1b1d, #ececee);
   --send-ink: light-dark(#ffffff, #1c1c1e);
   --send-off: light-dark(#d6d5cf, #3a3a3e);
@@ -108,8 +109,10 @@ input, textarea { font: inherit; color: inherit; }
 .preview-head { border: 0; padding: 0; background: transparent; text-align: left; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .preview-head strong { flex: 1; color: var(--ink); font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .preview-head time { margin-left: 3px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.preview-count, .preview-heart { display: inline-flex; align-items: center; gap: 4px; }
+.preview-count, .preview-heart, .preview-pin { display: inline-flex; align-items: center; gap: 4px; }
 .preview-heart { color: light-dark(#d22e51, #ff6f8d); }
+.preview-pin { color: var(--pin); }
+.pin-note { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; color: var(--pin); font-weight: 500; }
 .preview-body { display: flex; align-items: flex-start; gap: 10px; }
 .preview-copy { flex: 1; min-width: 0; font-size: var(--post-size); line-height: 1.4; color: var(--ink-2); overflow-wrap: anywhere; }
 .preview-copy .md { font-size: var(--post-size); line-height: 1.5; gap: 8px; }

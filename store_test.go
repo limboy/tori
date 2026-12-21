@@ -4,8 +4,10 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -438,7 +440,7 @@ func TestIncompatibleOldSchemaVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`PRAGMA user_version = ` + string(rune('0'+schemaVersion+1))); err != nil {
+	if _, err := db.Exec(`PRAGMA user_version = ` + strconv.Itoa(schemaVersion+1)); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
@@ -530,6 +532,149 @@ func TestFavorites(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkFavorites(0)
+}
+
+func TestPinned(t *testing.T) {
+	posts, _ := openTest(t)
+	p1, _ := posts.Create(NewPost{Body: "first"})
+	p2, _ := posts.Create(NewPost{Body: "second"})
+	p3, _ := posts.Create(NewPost{Body: "third"})
+	p4, _ := posts.Create(NewPost{Body: "fourth"})
+	art, _ := posts.Create(NewPost{Title: "Pinned article", Body: "long form"})
+	reply, _ := posts.Create(NewPost{Body: "a reply", ReplyTo: p1.ID})
+
+	if err := posts.SetPinned(p2.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := posts.SetPinned(p2.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := posts.SetPinned(p4.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := posts.SetPinned(art.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := posts.SetPinned(reply.ID, true); err == nil || !strings.Contains(err.Error(), "only posts and articles") {
+		t.Fatalf("pinning a reply should be refused, got %v", err)
+	}
+	if err := posts.SetPinned("p_missing", true); !errors.Is(err, errNotFound) {
+		t.Fatalf("pinning a missing post = %v, want not found", err)
+	}
+
+	ids := func(q Query) []string {
+		t.Helper()
+		page, err := posts.List(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, p := range page.Posts {
+			out = append(out, p.ID)
+		}
+		return out
+	}
+	if got := ids(Query{View: "posts"}); strings.Join(got, ",") != strings.Join([]string{p4.ID, p2.ID, p3.ID, p1.ID}, ",") {
+		t.Fatalf("pinned posts order = %v", got)
+	}
+	if got := ids(Query{View: "articles"}); len(got) != 1 || got[0] != art.ID {
+		t.Fatalf("articles view = %v", got)
+	}
+
+	// Paging crosses the pinned group without duplicates or gaps.
+	var seen []string
+	var beforeTime int64
+	var beforeID string
+	var beforePinned bool
+	for {
+		page, err := posts.List(Query{View: "posts", Limit: 1, BeforeTime: beforeTime, BeforeID: beforeID, BeforePinned: beforePinned})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page.Posts) == 0 {
+			break
+		}
+		p := page.Posts[0]
+		seen = append(seen, p.ID)
+		beforeTime, beforeID, beforePinned = p.CreatedAt, p.ID, p.Pinned
+		if !page.HasMore {
+			break
+		}
+	}
+	if strings.Join(seen, ",") != strings.Join([]string{p4.ID, p2.ID, p3.ID, p1.ID}, ",") {
+		t.Fatalf("paged pinned posts = %v", seen)
+	}
+
+	// Content edits keep the pin.
+	if edited, err := posts.Update(p2.ID, NewPost{Body: "second, edited"}); err != nil || !edited.Pinned {
+		t.Fatalf("pin after editing = %+v, %v", edited, err)
+	}
+	if err := posts.SetPinned(p1.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := posts.Delete(p1.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(Query{View: "posts"}); strings.Contains(strings.Join(got, ","), p1.ID) {
+		t.Fatalf("trashed pinned post still listed: %v", got)
+	}
+	if err := posts.Restore(p1.ID); err != nil {
+		t.Fatal(err)
+	}
+	page, err := posts.List(Query{View: "posts", Search: "first"})
+	if err != nil || len(page.Posts) != 1 || !page.Posts[0].Pinned {
+		t.Fatalf("restored pin = %+v, %v", page.Posts, err)
+	}
+
+	if err := posts.SetPinned(p4.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(Query{View: "posts"}); len(got) != 4 || got[0] != p2.ID {
+		t.Fatalf("after unpinning = %v", got)
+	}
+
+	if err := posts.Delete(p2.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := posts.purge(p2.ID); err != nil {
+		t.Fatal(err)
+	}
+	var pinned bool
+	if err := posts.s.db.QueryRow(`SELECT pinned FROM posts WHERE id = ?`, p2.ID).Scan(&pinned); err != nil || pinned {
+		t.Fatalf("purged post pinned = %v, %v", pinned, err)
+	}
+}
+
+func TestPinMigrationFromV8(t *testing.T) {
+	posts, _ := openTest(t)
+	post, err := posts.Create(NewPost{Body: "pre-pin post"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := posts.s.db.Exec(`ALTER TABLE posts DROP COLUMN pinned; PRAGMA user_version = 8`); err != nil {
+		t.Fatal(err)
+	}
+	dir := posts.s.dir
+	if err := posts.s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	upgraded, err := OpenStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upgraded.Close()
+	posts = &Posts{upgraded}
+	page, err := posts.List(Query{View: "all"})
+	if err != nil || len(page.Posts) != 1 || page.Posts[0].ID != post.ID || page.Posts[0].Pinned {
+		t.Fatalf("post after upgrade = %+v, %v", page.Posts, err)
+	}
+	if err := posts.SetPinned(post.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	page, err = posts.List(Query{View: "all"})
+	if err != nil || len(page.Posts) != 1 || !page.Posts[0].Pinned {
+		t.Fatalf("pin after upgrade = %+v, %v", page.Posts, err)
+	}
 }
 
 func TestSetTask(t *testing.T) {

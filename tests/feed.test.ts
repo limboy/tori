@@ -14,7 +14,7 @@ test("keeps the open row through refreshes and returns to the list when it goes"
 
 const filters = { view: "posts", search: "notes", from: 12, to: 42 };
 const posts = Array.from({ length: 252 }, (_, n): Post => ({
-  id: String(252 - n), createdAt: 40, body: "notes", favorite: false, attachments: [], replyTo: "", replies: 0,
+  id: String(252 - n), createdAt: 40, body: "notes", favorite: false, pinned: false, attachments: [], replyTo: "", replies: 0,
 }));
 
 test("refresh retains loaded rows past the service limit, keeping filters and the cursor", async () => {
@@ -25,8 +25,8 @@ test("refresh retains loaded rows past the service limit, keeping filters and th
     return { posts: posts.slice(start, start + q.limit), hasMore: true };
   });
   expect(queries).toEqual([
-    { ...filters, beforeID: "", beforeTime: 0, limit: 200 },
-    { ...filters, beforeID: "53", beforeTime: 40, limit: 50 },
+    { ...filters, beforeID: "", beforeTime: 0, beforePinned: false, limit: 200 },
+    { ...filters, beforeID: "53", beforeTime: 40, beforePinned: false, limit: 50 },
   ]);
   expect(page?.posts).toEqual(posts.slice(0, 250));
   expect(page?.hasMore).toBe(true);

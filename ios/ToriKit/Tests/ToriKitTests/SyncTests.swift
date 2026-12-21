@@ -89,8 +89,9 @@ final class SyncTests: XCTestCase {
         try await sync(phone, cloud)
         XCTAssertEqual(cloud.saves, saves)
 
-        // Favorite on one device, trash on the other: both apply.
+        // Favorite, pin and trash changes from either device all apply.
         try mac.setFavorite(first, true)
+        try phone.setPinned(first, true)
         try await sync(mac, cloud)
         try phone.delete(first)
         try await sync(phone, cloud)
@@ -98,6 +99,7 @@ final class SyncTests: XCTestCase {
         for store in [phone, mac] {
             let post = try XCTUnwrap(try store.post(first))
             XCTAssertTrue(post.favorite)
+            XCTAssertTrue(post.pinned)
             XCTAssertTrue(post.deleted)
         }
     }
@@ -159,13 +161,14 @@ final class SyncTests: XCTestCase {
 
     /// A payload as the Mac's json.Marshal writes it.
     func testDecodesMacPayload() throws {
-        let json = #"{"version":1,"id":"p_01jabcdefghjkmnpqrstvwxyz0","hlc":"001700000000000-0003-0011223344556677","createdAt":1700000000000,"updatedAt":1700000000001,"favorite":true,"replyTo":"deleted","author":"pi","body":"<b> hi","attachments":[{"id":"a_01jabcdefghjkmnpqrstvwxyz0","kind":"text","name":"Pasted text","mime":"text/plain","size":2,"sha256":"8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4","createdAt":1700000000000}]}"#
+        let json = #"{"version":1,"id":"p_01jabcdefghjkmnpqrstvwxyz0","hlc":"001700000000000-0003-0011223344556677","createdAt":1700000000000,"updatedAt":1700000000001,"favorite":true,"pinned":true,"replyTo":"deleted","author":"pi","body":"<b> hi","attachments":[{"id":"a_01jabcdefghjkmnpqrstvwxyz0","kind":"text","name":"Pasted text","mime":"text/plain","size":2,"sha256":"8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4","createdAt":1700000000000}]}"#
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let asset = dir.appendingPathComponent("asset")
         try Data("hi".utf8).write(to: asset)
         let post = try CloudPost.decode(CloudRecord(name: "p_01jabcdefghjkmnpqrstvwxyz0", payload: Data(json.utf8), assets: [asset], system: Data([1])))
         XCTAssertEqual(post.body, "<b> hi")
+        XCTAssertTrue(post.pinned)
         XCTAssertEqual(post.author, "pi")
         XCTAssertEqual(post.replyTo, "deleted")
         XCTAssertEqual(post.attachments.first?.text, "hi")
@@ -177,6 +180,7 @@ final class SyncTests: XCTestCase {
         let store = try temporaryStore()
         let id = try store.create(body: "swift ✓ <ok> & tori://post/p_x", attachments: [NewAttachment(name: "a.png", mime: "image/png", data: Data([9, 9])), .text("t")])
         try store.setFavorite(id, true)
+        try store.setPinned(id, true)
         let p = try XCTUnwrap(try store.locked { try store.readCloudPost(id) })
         let out = URL(fileURLWithPath: path)
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)

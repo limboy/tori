@@ -11,6 +11,7 @@ struct CloudPost: Codable, Equatable {
     var deletedAt: Int64?
     var purgedAt: Int64?
     var favorite = false
+    var pinned = false
     var replyTo = ""
     var author = ""
     var title = ""
@@ -20,7 +21,7 @@ struct CloudPost: Codable, Equatable {
     var dirty = false
 
     enum CodingKeys: String, CodingKey {
-        case version, id, hlc, createdAt, updatedAt, deletedAt, purgedAt, favorite, replyTo, author, title, body, attachments
+        case version, id, hlc, createdAt, updatedAt, deletedAt, purgedAt, favorite, pinned, replyTo, author, title, body, attachments
     }
 
     init(id: String) { self.id = id }
@@ -35,6 +36,7 @@ struct CloudPost: Codable, Equatable {
         deletedAt = try c.decodeIfPresent(Int64.self, forKey: .deletedAt)
         purgedAt = try c.decodeIfPresent(Int64.self, forKey: .purgedAt)
         favorite = try c.decodeIfPresent(Bool.self, forKey: .favorite) ?? false
+        pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
         replyTo = try c.decodeIfPresent(String.self, forKey: .replyTo) ?? ""
         author = try c.decodeIfPresent(String.self, forKey: .author) ?? ""
         title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
@@ -53,6 +55,7 @@ struct CloudPost: Codable, Equatable {
         try c.encodeIfPresent(deletedAt, forKey: .deletedAt)
         try c.encodeIfPresent(purgedAt, forKey: .purgedAt)
         try c.encode(favorite, forKey: .favorite)
+        if pinned { try c.encode(pinned, forKey: .pinned) }
         if !replyTo.isEmpty { try c.encode(replyTo, forKey: .replyTo) }
         if !author.isEmpty { try c.encode(author, forKey: .author) }
         if !title.isEmpty { try c.encode(title, forKey: .title) }
@@ -131,6 +134,7 @@ struct CloudBase: Codable, Equatable {
     var HLC = ""
     var Content = ""
     var Favorite = false
+    var Pinned = false
     var Trashed = false
 }
 
@@ -158,11 +162,12 @@ extension CloudPost {
 
     func base(_ system: Data) -> CloudBase {
         var p = self
-        let b = CloudBase(System: system, HLC: hlc, Content: "", Favorite: favorite, Trashed: deletedAt != nil)
+        let b = CloudBase(System: system, HLC: hlc, Content: "", Favorite: favorite, Pinned: pinned, Trashed: deletedAt != nil)
         p.hlc = ""
         p.updatedAt = 0
         p.deletedAt = nil
         p.favorite = false
+        p.pinned = false
         // Media dimensions are a cache, not an edit to the content.
         for i in p.attachments.indices {
             p.attachments[i].width = 0
@@ -247,7 +252,7 @@ extension Store {
 
     func readCloudPost(_ id: String) throws -> CloudPost? {
         guard var p = try db.one("""
-        SELECT hlc,created_at,updated_at,deleted_at,purged_at,favorite,COALESCE(reply_to,''),author,title,body,sync_state!=0
+        SELECT hlc,created_at,updated_at,deleted_at,purged_at,favorite,pinned,COALESCE(reply_to,''),author,title,body,sync_state!=0
         FROM posts WHERE id=?
         """, id, map: { r -> CloudPost in
             var p = CloudPost(id: id)
@@ -257,11 +262,12 @@ extension Store {
             p.deletedAt = r.optionalInt64(3)
             p.purgedAt = r.optionalInt64(4)
             p.favorite = r.bool(5)
-            p.replyTo = r.string(6)
-            p.author = r.string(7)
-            p.title = r.string(8)
-            p.body = r.string(9)
-            p.dirty = r.bool(10)
+            p.pinned = r.bool(6)
+            p.replyTo = r.string(7)
+            p.author = r.string(8)
+            p.title = r.string(9)
+            p.body = r.string(10)
+            p.dirty = r.bool(11)
             return p
         }) else { return nil }
         p.attachments = try db.query("""
@@ -285,12 +291,12 @@ extension Store {
     /// when an attachment is being replaced.
     func putCloudPost(_ p: CloudPost, created: inout [String]) throws {
         try db.run("""
-        INSERT INTO posts(id,hlc,created_at,updated_at,deleted_at,purged_at,favorite,reply_to,author,title,body,sync_state)
-        VALUES(?,?,?,?,?,?,?,NULLIF(?,''),?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+        INSERT INTO posts(id,hlc,created_at,updated_at,deleted_at,purged_at,favorite,pinned,reply_to,author,title,body,sync_state)
+        VALUES(?,?,?,?,?,?,?,?,NULLIF(?,''),?,?,?,?) ON CONFLICT(id) DO UPDATE SET
         hlc=excluded.hlc,created_at=excluded.created_at,updated_at=excluded.updated_at,deleted_at=excluded.deleted_at,
-        purged_at=excluded.purged_at,favorite=excluded.favorite,reply_to=excluded.reply_to,author=excluded.author,
+        purged_at=excluded.purged_at,favorite=excluded.favorite,pinned=excluded.pinned,reply_to=excluded.reply_to,author=excluded.author,
         title=excluded.title,body=excluded.body,sync_state=excluded.sync_state
-        """, p.id, p.hlc, p.createdAt, p.updatedAt, p.deletedAt, p.purgedAt, p.favorite, p.replyTo, p.author, p.title, p.body, p.dirty)
+        """, p.id, p.hlc, p.createdAt, p.updatedAt, p.deletedAt, p.purgedAt, p.favorite, p.pinned, p.replyTo, p.author, p.title, p.body, p.dirty)
         try db.run("DELETE FROM attachments WHERE post_id=?", p.id)
         for (i, a) in p.attachments.enumerated() {
             var file = ""

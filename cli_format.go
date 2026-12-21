@@ -134,6 +134,9 @@ func renderTextPost(w io.Writer, p cliPost) {
 	if p.Favorite {
 		header += " ★"
 	}
+	if p.Pinned {
+		header += " · pinned"
+	}
 	if p.Deleted {
 		header += " [TRASH]"
 	}

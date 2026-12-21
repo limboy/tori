@@ -50,6 +50,7 @@ type cliPost struct {
 	DeletedAt   string          `json:"deletedAt,omitempty"`
 	Deleted     bool            `json:"deleted,omitempty"`
 	Favorite    bool            `json:"favorite,omitempty"`
+	Pinned      bool            `json:"pinned,omitempty"`
 	Attachments []cliAttachment `json:"attachments"`
 	Tasks       []cliTask       `json:"tasks,omitempty"`
 	ReplyTo     string          `json:"replyTo,omitempty"`
@@ -312,6 +313,26 @@ func cliRegistry() []*cliCmdDef {
 			},
 		},
 		{
+			Path:     []string{"post", "pin"},
+			Summary:  "Pin a post or article to the top of the timeline",
+			Args:     []cliArgDef{{Name: "id", Required: true, Description: "Post ID or tori://post/<id>"}},
+			Mutates:  true,
+			Examples: []string{"tori post pin p_01j..."},
+			Run: func(ctx *cliCtx, p *parsedArgs) (any, error) {
+				return runSetPinnedCmd(ctx, p, true)
+			},
+		},
+		{
+			Path:     []string{"post", "unpin"},
+			Summary:  "Unpin a post or article",
+			Args:     []cliArgDef{{Name: "id", Required: true, Description: "Post ID or tori://post/<id>"}},
+			Mutates:  true,
+			Examples: []string{"tori post unpin tori://post/p_01j..."},
+			Run: func(ctx *cliCtx, p *parsedArgs) (any, error) {
+				return runSetPinnedCmd(ctx, p, false)
+			},
+		},
+		{
 			Path:     []string{"post", "delete"},
 			Aliases:  []string{"rm"},
 			Summary:  "Move a post to the trash",
@@ -541,20 +562,33 @@ func parsePostID(raw string) (string, error) {
 	return "", usageErr("invalid post id %q (expected post id like p_... or tori://post/<id>)", raw)
 }
 
-func parseCursor(raw string) (int64, string, error) {
-	a, b, ok := strings.Cut(strings.TrimSpace(raw), ":")
-	if !ok || a == "" || b == "" {
-		return 0, "", usageErr("invalid cursor %q (expected <ms>:<id>)", raw)
+func parseCursor(raw string) (int64, string, bool, error) {
+	s := strings.TrimSpace(raw)
+	a, rest, ok := strings.Cut(s, ":")
+	if !ok || a == "" || rest == "" {
+		return 0, "", false, usageErr("invalid cursor %q (expected <ms>:<id>)", raw)
+	}
+	b, flag, hasFlag := strings.Cut(rest, ":")
+	pinned := false
+	if hasFlag {
+		if flag != "1" || b == "" {
+			return 0, "", false, usageErr("invalid cursor %q (expected <ms>:<id>)", raw)
+		}
+		pinned = true
 	}
 	ms, err1 := strconv.ParseInt(a, 10, 64)
 	if err1 != nil || ms <= 0 || !validPostID(b) {
-		return 0, "", usageErr("invalid cursor %q (expected <ms>:<id>)", raw)
+		return 0, "", false, usageErr("invalid cursor %q (expected <ms>:<id>)", raw)
 	}
-	return ms, b, nil
+	return ms, b, pinned, nil
 }
 
-func formatCursor(ms int64, id string) string {
-	return strconv.FormatInt(ms, 10) + ":" + id
+func formatCursor(ms int64, id string, pinned bool) string {
+	cursor := strconv.FormatInt(ms, 10) + ":" + id
+	if pinned {
+		cursor += ":1"
+	}
+	return cursor
 }
 
 func parseTimeBound(raw string, endOfDay bool, now time.Time) (int64, error) {
@@ -828,6 +862,7 @@ func toCLIPost(p Post, metas map[string]postMeta, filesDir string) cliPost {
 		CreatedAt:   time.UnixMilli(p.CreatedAt).Local().Format(time.RFC3339),
 		CreatedAtMs: p.CreatedAt,
 		Favorite:    p.Favorite,
+		Pinned:      p.Pinned,
 		Attachments: make([]cliAttachment, 0, len(p.Attachments)),
 		Tasks:       parseTasks(p.Body),
 		ReplyTo:     p.ReplyTo,
@@ -1088,21 +1123,23 @@ func queryPostList(ctx *cliCtx, p *parsedArgs, forcedView string) (any, error) {
 
 	var beforeTime int64
 	var beforeID string
+	var beforePinned bool
 	if p.has("cursor") {
-		beforeTime, beforeID, err = parseCursor(p.str("cursor"))
+		beforeTime, beforeID, beforePinned, err = parseCursor(p.str("cursor"))
 		if err != nil {
 			return nil, err
 		}
 	}
 
 	page, err := (&Posts{ctx.store}).List(Query{
-		View:       view,
-		Search:     p.str("search"),
-		From:       fromMs,
-		To:         toMs,
-		BeforeTime: beforeTime,
-		BeforeID:   beforeID,
-		Limit:      limit,
+		View:         view,
+		Search:       p.str("search"),
+		From:         fromMs,
+		To:           toMs,
+		BeforeTime:   beforeTime,
+		BeforeID:     beforeID,
+		BeforePinned: beforePinned,
+		Limit:        limit,
 	})
 	if err != nil {
 		return nil, err
@@ -1114,7 +1151,7 @@ func queryPostList(ctx *cliCtx, p *parsedArgs, forcedView string) (any, error) {
 	var nextCursor string
 	if page.HasMore && len(posts) > 0 {
 		last := posts[len(posts)-1]
-		nextCursor = formatCursor(last.CreatedAtMs, last.ID)
+		nextCursor = formatCursor(last.CreatedAtMs, last.ID, last.Pinned)
 	}
 	return cliFeedPage{
 		Posts:      posts,
@@ -1172,7 +1209,7 @@ func runPostThreadCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 	var beforeTime int64
 	var beforeID string
 	if p.has("cursor") {
-		beforeTime, beforeID, err = parseCursor(p.str("cursor"))
+		beforeTime, beforeID, _, err = parseCursor(p.str("cursor"))
 		if err != nil {
 			return nil, err
 		}
@@ -1195,7 +1232,7 @@ func runPostThreadCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 	var nextCursor string
 	if page.HasMore && len(posts) > 0 {
 		oldest := posts[0]
-		nextCursor = formatCursor(oldest.CreatedAtMs, oldest.ID)
+		nextCursor = formatCursor(oldest.CreatedAtMs, oldest.ID, false)
 	}
 	return cliThread{
 		Root:       page.Root,
@@ -1537,6 +1574,26 @@ func runSetFavoriteCmd(ctx *cliCtx, p *parsedArgs, favorite bool) (any, error) {
 		return nil, err
 	}
 	return map[string]any{"id": id, "favorite": favorite}, nil
+}
+
+func runSetPinnedCmd(ctx *cliCtx, p *parsedArgs, pinned bool) (any, error) {
+	if len(p.pos) != 1 {
+		return nil, usageErr("expected exactly 1 argument: <id>")
+	}
+	id, err := parsePostID(p.pos[0])
+	if err != nil {
+		return nil, err
+	}
+	if err := (&Posts{ctx.store}).SetPinned(id, pinned); err != nil {
+		if errors.Is(err, errNotFound) {
+			return nil, notFoundErr("active post %s not found", id)
+		}
+		if strings.Contains(err.Error(), "only posts and articles") {
+			return nil, usageErr("%v", err)
+		}
+		return nil, err
+	}
+	return map[string]any{"id": id, "pinned": pinned}, nil
 }
 
 func runPostDeleteCmd(ctx *cliCtx, p *parsedArgs) (any, error) {

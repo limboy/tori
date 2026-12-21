@@ -9,7 +9,7 @@ import { ARTICLE_ICON, ArticleEditor, readTime, type ArticleText } from "./artic
 import { imagesOf, mediaRefs } from "./media";
 import { Video } from "./video";
 import { CommentActions, Heart, PostList, timeAgo } from "./thread";
-import { ReplyIcon } from "./icons";
+import { PinIcon, ReplyIcon } from "./icons";
 import { loadPages, selectionAfterLoad, useThread } from "./feed";
 import { ImageStrip, Timeline, POSTS_ICON, ReferenceCard, LinkedPosts, cardsOf, clock, dayLabel } from "./timeline";
 import { Menu } from "./menu";
@@ -197,7 +197,7 @@ export function App() {
     loadingOlder.current = true;
     const my = seq.current;
     try {
-      const page = await Posts.list({ view, search: query, from, to, beforeTime: oldest.createdAt, beforeID: oldest.id, limit: PAGE });
+      const page = await Posts.list({ view, search: query, from, to, beforeTime: oldest.createdAt, beforeID: oldest.id, beforePinned: oldest.pinned, limit: PAGE });
       if (my !== seq.current) return;
       setPosts((p) => [...p, ...page.posts]);
       setHasMore(page.hasMore);
@@ -367,6 +367,7 @@ export function App() {
   };
 
   const toggleFavorite = (p: Post) => Posts.setFavorite(p.id, !p.favorite).catch((e) => showToast(message(e)));
+  const togglePin = (p: Post) => Posts.setPinned(p.id, !p.pinned).catch((e) => showToast(message(e)));
 
   const removePost = async (p: Post) => {
     try {
@@ -488,6 +489,7 @@ export function App() {
             <h1 class="reader-title">{p.title}</h1>
             <span class="reader-meta">
               <bdi>{author}</bdi> · {dayLabel(p.createdAt)} · {readTime(p.body)}
+              {p.pinned ? <span class="pin-note" aria-label="Pinned" title="Pinned"><PinIcon size={12} /> Pinned</span> : null}
             </span>
           </header>
         ) : null}
@@ -893,6 +895,7 @@ export function App() {
                     <div class="post-head">
                       {portrait}
                       <strong class="author">{name}</strong>
+                      {p.pinned && <span class="preview-pin" aria-label="Pinned" title="Pinned"><PinIcon size={13} /></span>}
                       <time class="time" dateTime={new Date(p.createdAt).toISOString()} title={new Date(p.createdAt).toLocaleString()}>
                         {dayLabel(p.createdAt)} · {clock(p.createdAt)}
                       </time>
@@ -987,6 +990,12 @@ export function App() {
 
       {menuPost && postMenu ? (
         <Menu label="Post actions" at={postMenu.at} onClose={closePostMenu}>
+          {!menuPost.replyTo && !trash ? (
+            <button class="menu-item" role="menuitem" onClick={menuAct(() => togglePin(menuPost))}>
+              <PinIcon />
+              {menuPost.pinned ? "Unpin" : "Pin"}
+            </button>
+          ) : null}
           <button class="menu-item" role="menuitem" onClick={menuAct(() => editPost(menuPost))}>
             <Glyph d={EDIT_ICON} />
             Edit

@@ -92,6 +92,55 @@ final class StoreTests: XCTestCase {
         XCTAssertThrowsError(try store.create(body: "   "))
     }
 
+    func testPinning() throws {
+        let store = try temporaryStore()
+        let first = try store.create(body: "first")
+        let second = try store.create(body: "second")
+        let third = try store.create(body: "third")
+        let fourth = try store.create(body: "fourth")
+        let article = try store.create(title: "Article", body: "essay")
+        let reply = try store.create(body: "reply", replyTo: first)
+
+        try store.setPinned(second, true)
+        try store.setPinned(second, true)
+        try store.setPinned(fourth, true)
+        try store.setPinned(article, true)
+        XCTAssertThrowsError(try store.setPinned(reply, true))
+        XCTAssertEqual(try store.list(.posts).posts.map(\.id), [fourth, second, third, first])
+        XCTAssertEqual(try store.list(.articles).posts.map(\.id), [article])
+
+        // Paging crosses the pinned group without gaps or duplicates.
+        var seen: [String] = []
+        var before: Post?
+        while true {
+            let page = try store.list(.posts, before: before, limit: 1)
+            guard let post = page.posts.first else { break }
+            seen.append(post.id)
+            before = post
+            if !page.hasMore { break }
+        }
+        XCTAssertEqual(seen, [fourth, second, third, first])
+
+        // Editing keeps the pin.
+        try store.update(second, title: "", body: "second, edited", keep: [])
+        XCTAssertEqual(try store.post(second)?.pinned, true)
+
+        // Trash hides it; restoring brings the pin back.
+        try store.delete(fourth)
+        XCTAssertEqual(try store.list(.posts).posts.map(\.id), [second, third, first])
+        try store.restore(fourth)
+        XCTAssertEqual(try store.post(fourth)?.pinned, true)
+
+        try store.setPinned(fourth, false)
+        XCTAssertEqual(try store.list(.posts).posts.map(\.id), [second, fourth, third, first])
+
+        // A purged post forgets its pin.
+        try store.delete(second)
+        try store.deleteForever(second)
+        let pinned = try store.locked { try store.db.one("SELECT pinned FROM posts WHERE id = ?", second, map: { $0.bool(0) }) }
+        XCTAssertEqual(pinned, false)
+    }
+
     func testAttachments() throws {
         let store = try temporaryStore()
         let image = NewAttachment(name: "Photo.JPG", mime: "image/jpeg", data: Data([1, 2, 3]))

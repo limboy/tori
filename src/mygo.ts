@@ -237,6 +237,7 @@ export interface Post {
   /** CreatedAt is in milliseconds since the Unix epoch. */
   createdAt: number;
   favorite: boolean;
+  pinned: boolean;
   attachments: Attachment[];
   /**
    * ReplyTo is the post this one replies to: "" for none, "deleted" for
@@ -284,11 +285,13 @@ export interface Query {
   from: number;
   to: number;
   /**
-   * BeforeTime and BeforeID, from the oldest post of the previous page,
-   * ask for older posts; zero/empty asks for the newest.
+   * BeforeTime, BeforeID and BeforePinned, from the oldest post of the
+   * previous page, ask for older posts; zero/empty/false asks for the
+   * newest. Pinned posts come first, newest first among themselves.
    */
   beforeTime: number;
   beforeID: string;
+  beforePinned: boolean;
   limit: number;
 }
 
@@ -340,6 +343,8 @@ export const Posts = {
   restore: bind<[string], void>("Posts.Restore", (id: string) => [id]),
   /** SetFavorite adds a post to Favorites or removes it. */
   setFavorite: bind<[string, boolean], void>("Posts.SetFavorite", (id: string, favorite: boolean) => [id, favorite]),
+  /** SetPinned pins a post or article to the top of the timeline, or unpins it. */
+  setPinned: bind<[string, boolean], void>("Posts.SetPinned", (id: string, pinned: boolean) => [id, pinned]),
   /**
    * SetTask ticks or unticks the task on a line of a post's text, counting
    * from 0, as the post shows it.

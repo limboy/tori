@@ -24,6 +24,7 @@ type exportedPost struct {
 	Body        string               `json:"body"`
 	CreatedAt   time.Time            `json:"createdAt"`
 	Favorite    bool                 `json:"favorite,omitempty"`
+	Pinned      bool                 `json:"pinned,omitempty"`
 	Attachments []exportedAttachment `json:"attachments,omitempty"`
 	// ReplyTo is the ID of the post this one replies to; "deleted" for one
 	// that was removed for good.
@@ -70,7 +71,7 @@ func (s *Store) writeExport(path string) error {
 	dirName := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)) + "-attachments"
 	out := exportFile{App: "Tori", ExportedAt: time.Now(), Posts: []exportedPost{}}
 	for _, p := range posts {
-		ep := exportedPost{ID: p.ID, Title: p.Title, Body: p.Body, CreatedAt: time.UnixMilli(p.CreatedAt), Favorite: p.Favorite, ReplyTo: p.ReplyTo, Author: p.Author}
+		ep := exportedPost{ID: p.ID, Title: p.Title, Body: p.Body, CreatedAt: time.UnixMilli(p.CreatedAt), Favorite: p.Favorite, Pinned: p.Pinned, ReplyTo: p.ReplyTo, Author: p.Author}
 		for _, a := range p.Attachments {
 			ea := exportedAttachment{Kind: a.Kind, Name: a.Name, Mime: a.Mime, Text: a.Text}
 			if a.URL != "" {

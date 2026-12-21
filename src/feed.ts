@@ -19,6 +19,7 @@ export async function loadPages(
     const before = posts.at(-1);
     const page = await list({
       ...filters, beforeTime: before?.createdAt ?? 0, beforeID: before?.id ?? "",
+      beforePinned: before?.pinned ?? false,
       limit: Math.min(200, count - posts.length),
     });
     if (!current()) return;

@@ -58,6 +58,7 @@ type Post struct {
 	// CreatedAt is in milliseconds since the Unix epoch.
 	CreatedAt   int64        `json:"createdAt"`
 	Favorite    bool         `json:"favorite"`
+	Pinned      bool         `json:"pinned"`
 	Attachments []Attachment `json:"attachments"`
 	// ReplyTo is the post this one replies to: "" for none, "deleted" for
 	// one that was removed for good.
@@ -94,11 +95,13 @@ type Query struct {
 	// at or after From and before To; zero leaves that end open.
 	From int64 `json:"from"`
 	To   int64 `json:"to"`
-	// BeforeTime and BeforeID, from the oldest post of the previous page,
-	// ask for older posts; zero/empty asks for the newest.
-	BeforeTime int64  `json:"beforeTime"`
-	BeforeID   string `json:"beforeID"`
-	Limit      int    `json:"limit"`
+	// BeforeTime, BeforeID and BeforePinned, from the oldest post of the
+	// previous page, ask for older posts; zero/empty/false asks for the
+	// newest. Pinned posts come first, newest first among themselves.
+	BeforeTime   int64  `json:"beforeTime"`
+	BeforeID     string `json:"beforeID"`
+	BeforePinned bool   `json:"beforePinned"`
+	Limit        int    `json:"limit"`
 }
 
 // FeedPage is a page of the feed, newest first.
@@ -203,13 +206,25 @@ func (p *Posts) List(q Query) (FeedPage, error) {
 		where = append(where, "p.created_at < ?")
 		args = append(args, q.To)
 	}
-	if q.BeforeTime > 0 {
+	order := `p.created_at DESC, p.id DESC`
+	pinnedFirst := view != "trash" && !strings.HasPrefix(view, "thread:")
+	if pinnedFirst {
+		order = `p.pinned DESC, p.created_at DESC, p.id DESC`
+		if q.BeforeTime > 0 {
+			where = append(where, `(p.pinned < ? OR (p.pinned = ? AND (p.created_at < ? OR (p.created_at = ? AND p.id < ?))))`)
+			beforePinned := 0
+			if q.BeforePinned {
+				beforePinned = 1
+			}
+			args = append(args, beforePinned, beforePinned, q.BeforeTime, q.BeforeTime, q.BeforeID)
+		}
+	} else if q.BeforeTime > 0 {
 		where = append(where, "(p.created_at < ? OR (p.created_at = ? AND p.id < ?))")
 		args = append(args, q.BeforeTime, q.BeforeTime, q.BeforeID)
 	}
 	args = append(args, q.Limit+1)
 	list, err := scanPosts(p.s.db.Query(`SELECT `+postCols+` FROM posts p WHERE `+
-		strings.Join(where, " AND ")+` ORDER BY p.created_at DESC, p.id DESC LIMIT ?`, args...))
+		strings.Join(where, " AND ")+` ORDER BY `+order+` LIMIT ?`, args...))
 	if err != nil {
 		return FeedPage{}, err
 	}
@@ -302,7 +317,7 @@ func (p *Posts) Days(view string) ([]DayCount, error) {
 }
 
 // postCols are the columns scanPosts reads, of posts as p.
-const postCols = `p.id, p.title, p.body, p.created_at, COALESCE(p.reply_to, ''), p.favorite, p.author`
+const postCols = `p.id, p.title, p.body, p.created_at, COALESCE(p.reply_to, ''), p.favorite, p.pinned, p.author`
 
 // scanPosts reads the rows of a query for postCols.
 func scanPosts(rows *sql.Rows, err error) ([]Post, error) {
@@ -313,7 +328,7 @@ func scanPosts(rows *sql.Rows, err error) ([]Post, error) {
 	out := []Post{}
 	for rows.Next() {
 		x := Post{Attachments: []Attachment{}}
-		if err := rows.Scan(&x.ID, &x.Title, &x.Body, &x.CreatedAt, &x.ReplyTo, &x.Favorite, &x.Author); err != nil {
+		if err := rows.Scan(&x.ID, &x.Title, &x.Body, &x.CreatedAt, &x.ReplyTo, &x.Favorite, &x.Pinned, &x.Author); err != nil {
 			return nil, err
 		}
 		out = append(out, x)
@@ -595,8 +610,8 @@ func (p *Posts) Update(id string, in NewPost) (Post, error) {
 	}
 	post := Post{ID: id, Title: title, Body: body, Attachments: []Attachment{}}
 	if err := tx.QueryRow(`UPDATE posts SET title = ?, body = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ?
-		RETURNING created_at, COALESCE(reply_to, ''), favorite, author`,
-		title, body, now, hlc, id).Scan(&post.CreatedAt, &post.ReplyTo, &post.Favorite, &post.Author); err != nil {
+		RETURNING created_at, COALESCE(reply_to, ''), favorite, pinned, author`,
+		title, body, now, hlc, id).Scan(&post.CreatedAt, &post.ReplyTo, &post.Favorite, &post.Pinned, &post.Author); err != nil {
 		return Post{}, err
 	}
 
@@ -751,8 +766,8 @@ func (p *Posts) SetTask(id string, line int, done bool) (Post, error) {
 	}
 	post := Post{ID: id, Body: strings.Join(lines, "\n"), Attachments: []Attachment{}}
 	if err := tx.QueryRow(`UPDATE posts SET body = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ?
-		RETURNING title, created_at, COALESCE(reply_to, ''), favorite, author`,
-		post.Body, now, hlc, id).Scan(&post.Title, &post.CreatedAt, &post.ReplyTo, &post.Favorite, &post.Author); err != nil {
+		RETURNING title, created_at, COALESCE(reply_to, ''), favorite, pinned, author`,
+		post.Body, now, hlc, id).Scan(&post.Title, &post.CreatedAt, &post.ReplyTo, &post.Favorite, &post.Pinned, &post.Author); err != nil {
 		return Post{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -768,6 +783,20 @@ func (p *Posts) SetTask(id string, line int, done bool) (Post, error) {
 
 // SetFavorite adds a post to Favorites or removes it.
 func (p *Posts) SetFavorite(id string, favorite bool) error {
+	return p.setFlag(id, "favorite", favorite)
+}
+
+// SetPinned pins a post or article to the top of the timeline, or unpins it.
+func (p *Posts) SetPinned(id string, pinned bool) error {
+	return p.setFlag(id, "pinned", pinned)
+}
+
+// setFlag updates favorite or pinned on an active post, touching only the
+// comment and pin fields, never the content.
+func (p *Posts) setFlag(id, column string, value bool) error {
+	if column != "favorite" && column != "pinned" {
+		return errors.New("unknown post flag")
+	}
 	defer p.s.read()()
 	tx, err := p.s.db.Begin()
 	if err != nil {
@@ -775,14 +804,18 @@ func (p *Posts) SetFavorite(id string, favorite bool) error {
 	}
 	defer tx.Rollback()
 	var current bool
-	err = tx.QueryRow(`SELECT favorite FROM posts WHERE id = ? AND deleted_at IS NULL AND purged_at IS NULL`, id).Scan(&current)
+	var replyTo string
+	err = tx.QueryRow(`SELECT `+column+`, COALESCE(reply_to, '') FROM posts WHERE id = ? AND deleted_at IS NULL AND purged_at IS NULL`, id).Scan(&current, &replyTo)
 	if errors.Is(err, sql.ErrNoRows) {
 		return errNotFound
 	}
 	if err != nil {
 		return err
 	}
-	if current == favorite {
+	if column == "pinned" && value && replyTo != "" {
+		return errors.New("only posts and articles can be pinned")
+	}
+	if current == value {
 		return nil
 	}
 	now := nowMs()
@@ -790,7 +823,7 @@ func (p *Posts) SetFavorite(id string, favorite bool) error {
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`UPDATE posts SET favorite = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ?`, favorite, now, hlc, id); err != nil {
+	if _, err := tx.Exec(`UPDATE posts SET `+column+` = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ?`, value, now, hlc, id); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

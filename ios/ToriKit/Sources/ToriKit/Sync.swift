@@ -173,8 +173,8 @@ public final class SyncRun {
                     try markUploaded(local)
                     return false
                 }
-                // Purges are terminal. Otherwise merge favorite and trash apart
-                // from content, against the last acknowledged snapshot.
+                // Purges are terminal. Otherwise merge favorite, pinned and
+                // trash apart from content, against the last acknowledged snapshot.
                 var keepLocal = local.purgedAt != nil
                 if local.dirty && local.purgedAt == nil {
                     let content = local.base(Data()).Content
@@ -187,19 +187,21 @@ public final class SyncRun {
                     }
                     if remote.purgedAt == nil {
                         if local.favorite != base.Favorite { remote.favorite = local.favorite }
+                        if local.pinned != base.Pinned { remote.pinned = local.pinned }
                         if (local.deletedAt != nil) != base.Trashed { remote.deletedAt = local.deletedAt }
                     }
                 }
-                if keepLocal || remote.favorite != incoming.Favorite || (remote.deletedAt != nil) != incoming.Trashed {
+                if keepLocal || remote.favorite != incoming.Favorite || remote.pinned != incoming.Pinned || (remote.deletedAt != nil) != incoming.Trashed {
                     remote.hlc = try ToriClock.next(s.db, device: s.deviceID)
                     remote.dirty = true
                 }
                 if keepLocal {
                     if local.purgedAt != nil {
                         remote.favorite = false
+                        remote.pinned = false
                         remote.deletedAt = local.deletedAt
                     }
-                    try s.db.run("UPDATE posts SET hlc=?,favorite=?,deleted_at=?,sync_state=1 WHERE id=?", remote.hlc, remote.favorite, remote.deletedAt, local.id)
+                    try s.db.run("UPDATE posts SET hlc=?,favorite=?,pinned=?,deleted_at=?,sync_state=1 WHERE id=?", remote.hlc, remote.favorite, remote.pinned, remote.deletedAt, local.id)
                 } else {
                     obsolete += local.attachments.map(\.file).filter { !$0.isEmpty }
                     // An edit can detach an attachment a concurrent version still

@@ -7,9 +7,9 @@ sync service.
 
 Turning sync on merges the selected library into the signed-in user's **one
 private Tori library** in this container and environment. This includes posts,
-articles, replies (including agent replies), favorites, tasks, attachments and
-Trash. Unpublished attachments, settings, profiles, agents and credentials stay
-local. Incoming posts never start an agent. A second local library that you
+articles, replies (including agent replies), favorites, pinned posts, tasks,
+attachments and Trash. Unpublished attachments, settings, profiles, agents and
+credentials stay local. Incoming posts never start an agent. A second local library that you
 explicitly enable will also merge into that same cloud library.
 
 While enabled, the Mac app syncs at startup, a couple of seconds after each
@@ -184,11 +184,13 @@ own local store, scheduling, revision tracking and conflict policy.
 
 The example asset is the three bytes `abc`. Other attachment kinds are
 `image` and `file`. Optional `width` and `height` are pixels. Post fields
-`title`, `author` and `replyTo` are strings. The special reply target
-`deleted` means the parent was purged. Set `deletedAt` for Trash and clear
-it to restore. For permanent removal retain `deletedAt`, add `purgedAt`,
-clear title, body, favorite and assets, and update affected replies. Never
-hard-delete CloudKit records. A purge is terminal for that ID.
+`title`, `author` and `replyTo` are strings. Optional `pinned` marks a post or
+article shown first in the timeline and is omitted when false; older records
+without it read as false. The special reply target `deleted` means the parent
+was purged. Set `deletedAt` for Trash and clear it to restore. For permanent
+removal retain `deletedAt`, add `purgedAt`, clear title, body, favorite, pinned
+and assets, and update affected replies. Never hard-delete CloudKit records.
+A purge is terminal for that ID.
 
 ### Sync loop
 
@@ -203,10 +205,10 @@ hard-delete CloudKit records. A purge is terminal for that ID.
    fields. Observe remote clocks. Save the returned token only after the
    entire page is durable, then repeat while `more` is true. A nil page means
    restart from an empty token. Replays must be idempotent.
-3. Compare local and remote with the last synced version. Merge favorite and
-   trash changes separately. When both edited the content differently, keep
-   the server version under the original ID and publish a separate local copy
-   with new IDs and rewritten article media references.
+3. Compare local and remote with the last synced version. Merge favorite,
+   pinned and trash changes separately. When both edited the content differently,
+   keep the server version under the original ID and publish a separate local
+   copy with new IDs and rewritten article media references.
 4. Call `save` for dirty posts. Pass empty system data for a new record and
    the last server system fields for an update. Keep the staged files until
    the request finishes. Persist the returned system fields. Clear dirty

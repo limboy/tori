@@ -150,6 +150,9 @@ func TestCloudRoundTrip(t *testing.T) {
 	if err = b.SetFavorite(p.ID, true); err != nil {
 		t.Fatal(err)
 	}
+	if err = b.SetPinned(p.ID, true); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = a.Update(p.ID, NewPost{Body: "edited", Attachments: []string{image.ID, text.ID}}); err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +160,7 @@ func TestCloudRoundTrip(t *testing.T) {
 	runSync(t, b.s, server)
 	runSync(t, a.s, server)
 	page, err = a.List(Query{View: "activities"})
-	if err != nil || len(page.Posts) != 1 || !page.Posts[0].Favorite || page.Posts[0].Body != "edited" {
+	if err != nil || len(page.Posts) != 1 || !page.Posts[0].Favorite || !page.Posts[0].Pinned || page.Posts[0].Body != "edited" {
 		t.Fatalf("merge %+v %v", page, err)
 	}
 	if err = a.Delete(p.ID); err != nil {
@@ -188,7 +191,7 @@ func TestCloudRoundTrip(t *testing.T) {
 		t.Fatalf("purged media %v %v", items, err)
 	}
 	var n int
-	if err = b.s.db.QueryRow("SELECT COUNT(*) FROM posts WHERE purged_at IS NOT NULL AND body=''").Scan(&n); err != nil || n != 1 {
+	if err = b.s.db.QueryRow("SELECT COUNT(*) FROM posts WHERE purged_at IS NOT NULL AND body='' AND favorite=0 AND pinned=0").Scan(&n); err != nil || n != 1 {
 		t.Fatal("purge lost", n, err)
 	}
 }
