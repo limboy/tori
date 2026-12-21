@@ -88,7 +88,8 @@ and [schema deployment](https://sosumi.ai/documentation/cloudkit/deploying-an-ic
 
 ## The iPhone app
 
-[ios/](../ios) is a native SwiftUI app for iPhone and iPad (iOS 18 or later).
+[ios/](../ios) is a native SwiftUI app for iPhone (iOS 26 or later) and
+iPad (iPadOS 26 or later).
 It keeps its own library on the device and syncs it with the Mac through the
 same private zone:
 

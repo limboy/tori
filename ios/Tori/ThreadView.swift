@@ -148,7 +148,7 @@ private struct ReplyBar: View {
                     Image(systemName: "plus")
                         .font(.body.weight(.semibold))
                         .frame(width: 44, height: 44)
-                        .glass(in: Circle())
+                        .glassEffect(.regular.interactive(), in: Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Add Attachment or Task")
@@ -190,14 +190,13 @@ private struct ReplyBar: View {
                     }
                     .frame(minHeight: 44)
                 }
-                .glass(in: RoundedRectangle(cornerRadius: 22))
+                .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 22))
             }
             .padding(.horizontal)
             .padding(.vertical, 8)
         }
         .frame(maxWidth: 716)
         .frame(maxWidth: .infinity)
-        .modifier(BarBackground())
         .sheet(isPresented: $pickingTags) {
             TagPickerSheet(selected: $selectedTags)
         }
@@ -457,30 +456,5 @@ private struct PostButtons: View {
         .padding(.leading, -13)
         .font(.subheadline)
         .buttonStyle(.plain)
-    }
-}
-
-extension View {
-    /// Liquid Glass where the system has it, a bordered field before.
-    @ViewBuilder
-    func glass(in shape: some Shape) -> some View {
-        if #available(iOS 26.0, *) {
-            glassEffect(.regular.interactive(), in: shape)
-        } else {
-            background(shape.fill(.background))
-                .overlay(shape.stroke(.separator))
-        }
-    }
-}
-
-/// The bar behind floating glass controls is the content itself; before
-/// iOS 26, a material bar.
-struct BarBackground: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content
-        } else {
-            content.background(.bar)
-        }
     }
 }

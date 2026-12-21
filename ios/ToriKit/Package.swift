@@ -5,7 +5,7 @@ import PackageDescription
 // the Mac app's native bridge, so both speak the same records.
 let package = Package(
     name: "ToriKit",
-    platforms: [.iOS(.v18), .macOS(.v14)],
+    platforms: [.iOS("26.0"), .macOS(.v14)],
     products: [.library(name: "ToriKit", targets: ["ToriKit"])],
     dependencies: [.package(path: "../../modules/cloudsync/swift")],
     targets: [

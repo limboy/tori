@@ -186,7 +186,7 @@ struct ComposeView: View {
         }
         .padding(.horizontal, 6)
         .frame(height: 48)
-        .glass(in: Capsule())
+        .glassEffect(.regular.interactive(), in: Capsule())
         .padding(.horizontal, 8)
         .padding(.bottom, 8)
     }

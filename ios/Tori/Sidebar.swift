@@ -121,12 +121,8 @@ struct Sidebar: View {
                     Label("Settings", systemImage: "gearshape")
                 }
             }
-            if #available(iOS 26, *) {
-                ToolbarItem(placement: .status) { SyncStatus() }
-                    .sharedBackgroundVisibility(.hidden)
-            } else {
-                ToolbarItem(placement: .status) { SyncStatus() }
-            }
+            ToolbarItem(placement: .status) { SyncStatus() }
+                .sharedBackgroundVisibility(.hidden)
         }
     }
 

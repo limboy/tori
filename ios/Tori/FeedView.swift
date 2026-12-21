@@ -6,10 +6,12 @@ struct FeedView: View {
     let source: FeedSource
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var posts: [Post] = []
     @State private var hasMore = false
     @State private var loaded = false
     @State private var search = ""
+    @State private var searchPresented = false
     @State private var confirmEmpty = false
     @State private var purging: Post?
 
@@ -68,7 +70,8 @@ struct FeedView: View {
             }
         }
         .navigationTitle(activeTag.map { Text($0.name) } ?? Text(library?.title ?? "Activities"))
-        .searchable(text: $search, prompt: library == .activities ? "Posts, Comments and Replies" : "Search")
+        .searchable(text: $search, isPresented: $searchPresented)
+        .searchToolbarBehavior(.minimize)
         .refreshable { await model.sync.refresh() }
         .task(id: "\(model.revision)|\(search)") { load() }
         .toolbar { toolbar }
@@ -100,14 +103,8 @@ struct FeedView: View {
                     }
                 }
             }
-            if #available(iOS 26, *) {
-                // Bare text, as Mail's status; no glass bubble around it
-                // when there's nothing to say.
-                ToolbarItem(placement: .status) { SyncStatus() }
-                    .sharedBackgroundVisibility(.hidden)
-            } else {
-                ToolbarItem(placement: .status) { SyncStatus() }
-            }
+            ToolbarItem(placement: .status) { SyncStatus() }
+                .sharedBackgroundVisibility(.hidden)
             ToolbarItemGroup(placement: .bottomBar) {
                 Spacer()
                 Menu {
@@ -120,6 +117,16 @@ struct FeedView: View {
                     Label("New Post", systemImage: "square.and.pencil")
                 } primaryAction: {
                     navigator.compose(.new(article: library == .articles, tagID: activeTag?.id))
+                }
+            }
+        }
+        DefaultToolbarItem(kind: .search, placement: .topBarTrailing)
+        // Compact search already supplies its own Close button.
+        if sizeClass == .regular && searchPresented {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(role: .close) {
+                    search = ""
+                    searchPresented = false
                 }
             }
         }
