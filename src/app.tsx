@@ -425,7 +425,7 @@ export function App() {
       || (view === "untagged" && !p.tags.length)
       || p.tags.some((id) => id === view || (viewTag && isNestedUnder(byId.get(id)?.name ?? "", viewTag.name)));
     if (!p.title && !matches) setView("activities");
-    select(p.id);
+    if (!viewTag) select(p.id);
     listToTop();
   };
 
