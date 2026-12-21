@@ -412,7 +412,15 @@ button.file:hover { border-color: var(--faint); }
 .writer-inner { max-width: var(--column); margin: 0 auto; padding: 28px calc(var(--gutter) + 14px) 48px; display: flex; flex-direction: column; gap: 14px; }
 .writer-title { width: 100%; padding: 0; border: 0; outline: none; background: transparent; font-family: var(--post-font); font-size: calc(var(--post-size) * 2); line-height: 1.25; font-weight: 700; }
 .writer-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.writer-body { width: 100%; min-height: 50vh; padding: 0; border: 0; outline: none; resize: none; overflow: hidden; background: transparent; font-family: var(--post-font); font-size: calc(var(--post-size) + 2px); line-height: 1.75; }
+/* The caret is drawn at the text's height (caret.ts), since WebKit sizes a
+   textarea's native caret to the line box, which here is 1.75 tall. */
+.writer-body-wrap { position: relative; }
+.writer-body, .writer-mirror { font-family: var(--post-font); font-size: calc(var(--post-size) + 2px); line-height: 1.75; white-space: pre-wrap; overflow-wrap: break-word; }
+.writer-body { display: block; width: 100%; min-height: 50vh; padding: 0; border: 0; outline: none; resize: none; overflow: hidden; background: transparent; caret-color: transparent; }
+.writer-mirror { position: absolute; top: 0; left: 0; width: 100%; visibility: hidden; pointer-events: none; }
+.writer-caret { position: absolute; display: none; width: 2px; border-radius: 1px; background: var(--ink); pointer-events: none; z-index: 1; }
+.writer-caret.blink { animation: writer-caret-blink 1.06s linear infinite; }
+@keyframes writer-caret-blink { 0%, 50% { opacity: 1; } 50.01%, 100% { opacity: 0; } }
 .writer-foot { flex: none; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 8px calc(var(--gutter) + 14px); border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
 
 /* Pictures and videos in an article (media.tsx). One alone is as wide as
@@ -465,6 +473,7 @@ button.file:hover { border-color: var(--faint); }
 }
 @media (prefers-reduced-motion: reduce) {
   .post.fresh { animation: none; }
+  .writer-caret.blink { animation: none; }
   .side, .side.closed, .side-scrim, .side-scrim.closed, .head, .head .reveal, .head.inset .reveal { transition: none; }
   .tag-rows.sorting .branch, .tag-rows .branch.lifted, .tag-rows .branch.lifted.settling, .twisty svg { transition: none; }
 }

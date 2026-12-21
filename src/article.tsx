@@ -7,6 +7,7 @@ import { Files, Posts, type Attachment, type Post, type Tag } from "./mygo";
 import { TagPicker } from "./tags";
 import { composing } from "./keys";
 import { isVideo, toBase64 } from "./composer";
+import { useSmallCaret } from "./caret";
 import { Markdown } from "./markdown";
 import { FILE_REF, coverOf, insertBlock, measure, mediaRefs, prefix, uploadToken, withoutMedia, wrap, wrapSet, type Edit } from "./media";
 
@@ -144,6 +145,8 @@ export function ArticleEditor(props: {
   const [files, setFiles] = useState(() => new Map((post?.attachments ?? []).map((a) => [a.id, a])));
   const titleRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
+  const bodyWrapRef = useRef<HTMLDivElement>(null);
+  const caret = useSmallCaret(bodyRef, bodyWrapRef, !preview);
   const pickRef = useRef<HTMLInputElement>(null);
   const timer = useRef<number | undefined>(undefined);
   // The edit not saved yet, and the save under way.
@@ -181,6 +184,7 @@ export function ArticleEditor(props: {
       el.focus();
       el.setSelectionRange(sel[0], sel[1]);
     }
+    caret.sync();
   }, [body, preview]);
 
   const save = async () => {
@@ -485,21 +489,25 @@ export function ArticleEditor(props: {
               <label for="article-body" class="sr">
                 Article text
               </label>
-              <textarea
-                id="article-body"
-                ref={bodyRef}
-                class="writer-body"
-                placeholder="Write. ## for a heading, > for a quote, - for a list. Drop or paste pictures and videos anywhere."
-                value={body}
-                onKeyDown={onBodyKeyDown}
-                onPaste={(e) => {
-                  const list = filesOf(e.clipboardData);
-                  if (!list.length) return;
-                  e.preventDefault();
-                  addFiles(list);
-                }}
-                onInput={(e) => write(e.currentTarget.value)}
-              />
+              <div class="writer-body-wrap" ref={bodyWrapRef}>
+                <textarea
+                  id="article-body"
+                  ref={bodyRef}
+                  class="writer-body"
+                  placeholder="Write. ## for a heading, > for a quote, - for a list. Drop or paste pictures and videos anywhere."
+                  value={body}
+                  onKeyDown={onBodyKeyDown}
+                  onPaste={(e) => {
+                    const list = filesOf(e.clipboardData);
+                    if (!list.length) return;
+                    e.preventDefault();
+                    addFiles(list);
+                  }}
+                  onInput={(e) => write(e.currentTarget.value)}
+                />
+                <div class="writer-mirror" ref={caret.mirrorRef} aria-hidden="true" />
+                <div class="writer-caret" ref={caret.caretRef} aria-hidden="true" />
+              </div>
             </>
           )}
         </div>
