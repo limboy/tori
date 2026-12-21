@@ -136,6 +136,30 @@ struct CloudBase: Codable, Equatable {
     var Favorite = false
     var Pinned = false
     var Trashed = false
+
+    enum CodingKeys: String, CodingKey {
+        case System, HLC, Content, Favorite, Pinned, Trashed
+    }
+
+    init(System: Data = Data(), HLC: String = "", Content: String = "", Favorite: Bool = false, Pinned: Bool = false, Trashed: Bool = false) {
+        self.System = System
+        self.HLC = HLC
+        self.Content = Content
+        self.Favorite = Favorite
+        self.Pinned = Pinned
+        self.Trashed = Trashed
+    }
+
+    // Metadata saved by earlier versions has no Pinned field.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        System = try c.decodeIfPresent(Data.self, forKey: .System) ?? Data()
+        HLC = try c.decodeIfPresent(String.self, forKey: .HLC) ?? ""
+        Content = try c.decodeIfPresent(String.self, forKey: .Content) ?? ""
+        Favorite = try c.decodeIfPresent(Bool.self, forKey: .Favorite) ?? false
+        Pinned = try c.decodeIfPresent(Bool.self, forKey: .Pinned) ?? false
+        Trashed = try c.decodeIfPresent(Bool.self, forKey: .Trashed) ?? false
+    }
 }
 
 /// A record as the transport carries it.

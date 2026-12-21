@@ -201,7 +201,7 @@ struct PostActions: View {
         }
         if !post.isReply {
             Button { model.perform { try store.setPinned(post.id, !post.pinned) } } label: {
-                Label(post.pinned ? "Unpin" : "Pin", systemImage: post.pinned ? "pin.slash" : "pin")
+                Label(post.pinned ? "Unpin" : "Pin", systemImage: post.pinned ? "pin.slash.fill" : "pin.fill")
             }
         }
         if post.author.isEmpty {

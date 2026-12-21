@@ -174,6 +174,18 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(post.attachments.first?.text, "hi")
     }
 
+    func testDecodesLegacySyncBase() throws {
+        // Sync metadata written before pinned existed has no Pinned key.
+        let json = #"{"System":"AQID","HLC":"001700000000000-0003-0011223344556677","Content":"abc","Favorite":true,"Trashed":false}"#
+        let base = try JSONDecoder().decode(CloudBase.self, from: Data(json.utf8))
+        XCTAssertEqual(base.System, Data([1, 2, 3]))
+        XCTAssertEqual(base.HLC, "001700000000000-0003-0011223344556677")
+        XCTAssertEqual(base.Content, "abc")
+        XCTAssertTrue(base.Favorite)
+        XCTAssertFalse(base.Pinned)
+        XCTAssertFalse(base.Trashed)
+    }
+
     /// Writes a payload from this side for the Go interop check, when asked.
     func testWritesPayloadForGo() throws {
         guard let path = ProcessInfo.processInfo.environment["TORI_INTEROP_OUT"] else { throw XCTSkip("set TORI_INTEROP_OUT") }
