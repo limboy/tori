@@ -135,10 +135,8 @@ export function ArticleEditor(props: {
   const [body, setBody] = useState(post?.body ?? props.seed?.body ?? "");
   const [chosen, setChosen] = useState<string[]>(post?.tags ?? props.seed?.tags ?? []);
   const [menu, setMenu] = useState(false);
-  const [status, setStatus] = useState(post ? "Saved" : "");
   const [error, setError] = useState("");
   const [preview, setPreview] = useState(false);
-  const [adding, setAdding] = useState(0);
   const [dragging, setDragging] = useState(false);
   // The files the text may place: the post's, and those added here.
   const [files, setFiles] = useState(() => new Map((post?.attachments ?? []).map((a) => [a.id, a])));
@@ -162,7 +160,6 @@ export function ArticleEditor(props: {
   const seq = useRef(0);
   const drags = useRef(0);
 
-  const over = body.length > MAX_BODY || title.length > MAX_TITLE;
   const headInset = props.headClass.includes("inset");
   const attachments = (text: string) => [...new Set([...mediaRefs(text), ...loose.current])];
 
@@ -194,18 +191,15 @@ export function ArticleEditor(props: {
     const { title, body, chosen } = latest.current;
     const run = saving.current.then(async () => {
       if (title.length > MAX_TITLE) {
-        setStatus("");
         setError(`Titles are ${MAX_TITLE} characters at most`);
         return;
       }
       if (body.length > MAX_BODY) {
-        setStatus("");
         setError(`Articles are ${MAX_BODY} characters at most`);
         return;
       }
       if (!title.trim() && !body.trim()) {
         const id = postId.current;
-        setStatus("");
         if (!id) {
           setError("");
           return;
@@ -226,20 +220,16 @@ export function ArticleEditor(props: {
         return;
       }
       if (!title.trim()) {
-        setStatus("");
         setError("An article needs a title");
         return;
       }
-      setStatus("Saving…");
       try {
         const payload = { title, body, tags: chosen, attachments: attachments(body), replyTo: "" };
         const saved = postId.current ? await Posts.update(postId.current, payload) : await Posts.create(payload);
         postId.current = saved.id;
-        if (!pending.current) setStatus("Saved");
         setError("");
         props.onSaved(saved);
       } catch (e) {
-        setStatus("");
         setError(message(e));
       }
     });
@@ -254,7 +244,6 @@ export function ArticleEditor(props: {
     const text = { title: next.title ?? now.title, body: next.body ?? now.body, tags: next.tags ?? now.chosen };
     props.onChange?.(text);
     pending.current = true;
-    setStatus("Edited");
     clearTimeout(timer.current);
     timer.current = window.setTimeout(() => { void save(); }, SAVE_AFTER);
   };
@@ -297,7 +286,6 @@ export function ArticleEditor(props: {
       tokens.length > 1 && !inSet ? `:::gallery\n${tokens.join("\n")}\n:::` : tokens.join(inSet ? "\n" : "\n\n"),
     );
     write(e.text, preview ? undefined : [e.start, e.end]);
-    setAdding((n) => n + media.length);
     const swap = (token: string, ref: string) => {
       const now = latest.current.body;
       const next = ref ? now.replace(token, () => ref) : now.split("\n").filter((l) => l.trim() !== token).join("\n");
@@ -322,8 +310,6 @@ export function ArticleEditor(props: {
       } catch (err) {
         swap(token, "");
         setError(message(err));
-      } finally {
-        setAdding((n) => n - 1);
       }
     }
   };
@@ -389,6 +375,32 @@ export function ArticleEditor(props: {
           </button>
         </header>
       ) : null}
+      <div class="writer-head">
+        <div class="writer-head-inner">
+          <label for="article-title" class="sr">
+            Title
+          </label>
+          <input
+            id="article-title"
+            ref={titleRef}
+            class="writer-title"
+            placeholder="Title"
+            value={title}
+            maxLength={MAX_TITLE}
+            onInput={(e) => {
+              setTitle(e.currentTarget.value);
+              latest.current = { ...latest.current, title: e.currentTarget.value };
+              changed({ title: e.currentTarget.value });
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.metaKey && !e.ctrlKey && !composing(e)) {
+                e.preventDefault();
+                if (!preview) bodyRef.current?.focus();
+              }
+            }}
+          />
+        </div>
+      </div>
       <div class="writer-bar" role="toolbar" aria-label="Formatting">
         <span class="writer-tools">
           <Tool icon="heading" label="Heading" disabled={preview} onClick={() => apply((s, a, b) => prefix(s, a, b, "## "))} />
@@ -403,12 +415,15 @@ export function ArticleEditor(props: {
           <Tool icon="gallery" label="Gallery: a strip of pictures" disabled={preview} onClick={() => apply((s, a, b) => wrapSet(s, a, b, "gallery"))} />
           <Tool icon="collage" label="Collage: rows of pictures" disabled={preview} onClick={() => apply((s, a, b) => wrapSet(s, a, b, "collage"))} />
         </span>
-        <span class="seg" role="tablist" aria-label="Write or preview">
-          {([false, true] as const).map((p) => (
-            <button key={String(p)} role="tab" aria-selected={preview === p} class={preview === p ? "on" : undefined} onClick={() => setPreview(p)}>
-              {p ? "Preview" : "Write"}
-            </button>
-          ))}
+        <span class="writer-bar-end">
+          {error ? <span class="err writer-error" title={error}>{error}</span> : null}
+          <span class="seg" role="tablist" aria-label="Write or preview">
+            {([false, true] as const).map((p) => (
+              <button key={String(p)} role="tab" aria-selected={preview === p} class={preview === p ? "on" : undefined} onClick={() => setPreview(p)}>
+                {p ? "Preview" : "Write"}
+              </button>
+            ))}
+          </span>
         </span>
         <input
           ref={pickRef}
@@ -449,38 +464,6 @@ export function ArticleEditor(props: {
         }}
       >
         <div class="writer-inner">
-          <label for="article-title" class="sr">
-            Title
-          </label>
-          <input
-            id="article-title"
-            ref={titleRef}
-            class="writer-title"
-            placeholder="Title"
-            value={title}
-            maxLength={MAX_TITLE}
-            onInput={(e) => {
-              setTitle(e.currentTarget.value);
-              latest.current = { ...latest.current, title: e.currentTarget.value };
-              changed({ title: e.currentTarget.value });
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.metaKey && !e.ctrlKey && !composing(e)) {
-                e.preventDefault();
-                if (!preview) bodyRef.current?.focus();
-              }
-            }}
-          />
-          <div class="writer-tags">
-            <TagPicker
-              tags={tags}
-              selected={chosen}
-              open={menu}
-              onOpen={setMenu}
-              onToggle={toggleTag}
-              onCreate={(name) => props.onCreateTag(name).then((t) => toggleTag(t.id), (e) => setError(message(e)))}
-            />
-          </div>
           {preview ? (
             <div class="writer-preview">
               {body.trim() ? <Markdown text={body} article host={host} /> : <p class="writer-empty">Nothing written yet.</p>}
@@ -513,13 +496,17 @@ export function ArticleEditor(props: {
           )}
         </div>
       </div>
-      <div class="writer-foot">
-        <span class={over ? "err" : undefined}>
-          {words(body)} {words(body) === 1 ? "word" : "words"} · {readTime(body)}
-        </span>
-        <span class={error ? "err" : undefined}>
-          {error || (adding ? `Adding ${adding === 1 ? "a file" : `${adding} files`}…` : status ? `Article · ${status}` : "Changes save as you type")}
-        </span>
+      <div class="writer-tags-bar">
+        <div class="writer-tags">
+          <TagPicker
+            tags={tags}
+            selected={chosen}
+            open={menu}
+            onOpen={setMenu}
+            onToggle={toggleTag}
+            onCreate={(name) => props.onCreateTag(name).then((t) => toggleTag(t.id), (e) => setError(message(e)))}
+          />
+        </div>
       </div>
     </>
   );
