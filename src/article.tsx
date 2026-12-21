@@ -14,6 +14,9 @@ import { FILE_REF, coverOf, insertBlock, measure, mediaRefs, prefix, uploadToken
 const MAX_BODY = 100000;
 const MAX_TITLE = 200;
 const SAVE_AFTER = 700;
+// Room kept below the caret while writing, about the space under the text
+// (.writer-inner's bottom padding); at the end the page just scrolls to it.
+const CARET_ROOM = 40;
 
 const message = (e: unknown) => (isCallError(e) || e instanceof Error ? e.message : String(e));
 
@@ -143,6 +146,7 @@ export function ArticleEditor(props: {
   const titleRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const bodyWrapRef = useRef<HTMLDivElement>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
   const caret = useSmallCaret(bodyRef, bodyWrapRef, !preview);
   const pickRef = useRef<HTMLInputElement>(null);
   const timer = useRef<number | undefined>(undefined);
@@ -174,8 +178,14 @@ export function ArticleEditor(props: {
   useLayoutEffect(() => {
     const el = bodyRef.current;
     if (!el) return;
+    // Measuring collapses the text for a moment. The wrap holds its height
+    // meanwhile, or the page would shrink and lose its scroll, and WebKit
+    // would then scroll back only as far as the caret, hiding the space below.
+    const wrap = bodyWrapRef.current;
+    if (wrap) wrap.style.height = wrap.offsetHeight + "px";
     el.style.height = "auto";
     el.style.height = el.scrollHeight + "px";
+    if (wrap) wrap.style.height = "";
     const sel = selection.current;
     if (sel) {
       selection.current = null;
@@ -183,6 +193,13 @@ export function ArticleEditor(props: {
       el.setSelectionRange(sel[0], sel[1]);
     }
     caret.sync();
+    // Writing at the bottom keeps some room below the caret, as at the end.
+    const page = pageRef.current;
+    const mark = caret.caretRef.current;
+    if (page && mark && document.activeElement === el && mark.style.display === "block") {
+      const below = mark.getBoundingClientRect().bottom + CARET_ROOM - page.getBoundingClientRect().bottom;
+      if (below > 0) page.scrollTop += below;
+    }
   }, [body, preview]);
 
   const save = () => {
@@ -439,6 +456,7 @@ export function ArticleEditor(props: {
         />
       </div>
       <div
+        ref={pageRef}
         class={"feed writer" + (dragging ? " dragging" : "")}
         onKeyDown={onKeyDown}
         onDragEnter={(e) => {

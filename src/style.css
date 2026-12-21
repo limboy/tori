@@ -419,7 +419,7 @@ button.file:hover { border-color: var(--faint); }
 /* The editor: a title, its tags and the text, in the posts' column. */
 .writer-head { --app-region: drag; flex: none; padding: 20px max(calc(var(--gutter) + 14px), calc((100% - var(--column)) / 2 + var(--gutter) + 14px)) 14px; }
 .writer-head-inner { display: flex; flex-direction: column; gap: 14px; }
-.writer-inner { max-width: var(--column); margin: 0 auto; padding: 20px calc(var(--gutter) + 14px) 48px; display: flex; flex-direction: column; gap: 14px; }
+.writer-inner { max-width: var(--column); margin: 0 auto; padding: 20px calc(var(--gutter) + 14px) 28px; display: flex; flex-direction: column; gap: 14px; }
 .writer-title { --app-region: no-drag; width: 100%; padding: 0; border: 0; outline: none; background: transparent; font-family: var(--post-font); font-size: calc(var(--post-size) * 2); line-height: 1.25; font-weight: 700; }
 .writer-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .writer-tags-bar { flex: none; padding: 10px max(calc(var(--gutter) + 14px), calc((100% - var(--column)) / 2 + var(--gutter) + 14px)); border-top: 1px solid var(--line); }
