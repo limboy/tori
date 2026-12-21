@@ -10,7 +10,7 @@ A personal timeline for your Mac, inspired by [flomo](https://flomoapp.com). Wri
 
 - **Write a post.** Press Shift+Enter for a new line. Use Markdown, drop in files or images, or type `- [ ]` to add a task. Open **Tasks** to see unfinished items.
 - **Tag a post.** Type `#` in the composer or choose **Add tag**. Click a tag to see its posts, articles, and replies. Type `#work/ideas` to nest **ideas** under **work**. Parent tags include posts from all levels below them. Drag tags to reorder siblings or right-click to edit or add a nested tag.
-- **Publish an article.** Choose **Articles → Write article** to combine text, images, videos, and galleries. Preview it, then press ⌘↩ to publish. Tori doesn’t save drafts.
+- **Write an article.** Choose **Articles → Write article** to combine text, images, videos, and galleries. Articles publish as you type; clearing both the title and text deletes the article.
 - **Follow a thread.** Select a post to read or reply. Paste a post’s link into another post to show it as a card.
 - **Find something.** Press ⌘F to search posts, articles, replies, and attachment names. Pick a day on the heatmap to filter the timeline, click the heart on a post to save it to **Favorites**, or pin a post or article from its menu to keep it at the top of the timeline.
 

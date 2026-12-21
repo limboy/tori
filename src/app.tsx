@@ -33,7 +33,7 @@ const SIDEBAR_OVERLAY = "(max-width: 720px)";
 type FixedView = keyof typeof VIEW_NAMES;
 
 /** The article being written: a new one, maybe brought back after it was closed, or one being edited. */
-type Writing = { post?: Post; seed?: ArticleText } | null;
+type Writing = { key: number; post?: Post; seed?: ArticleText } | null;
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -117,6 +117,9 @@ export function App() {
   const [editing, setEditing] = useState<string | null>(null);
   // The article editor replaces the reader while writing.
   const [writing, setWriting] = useState<Writing>(null);
+  // Keeps the editor mounted when a new article is published while it is open.
+  const writingSeq = useRef(0);
+  const newWriting = (w: { post?: Post; seed?: ArticleText }): Writing => ({ key: ++writingSeq.current, ...w });
   // What the new article being written holds, to bring it back if it is closed.
   const writingText = useRef<ArticleText | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
@@ -321,15 +324,15 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [view, active, writing, narrow, tree, editor]);
 
-  // A new article closed before it was published can be brought back once.
+  // An untitled article closed before it can publish can be brought back once.
   const closeWriting = () => {
     const text = writingText.current;
     writingText.current = null;
     const isNew = writing && !writing.post;
     setWriting(null);
-    if (isNew && text && (text.title.trim() || text.body.trim()))
+    if (isNew && text && !text.title.trim() && text.body.trim())
       showToast("Article discarded", () => {
-        setWriting({ seed: text });
+        setWriting(newWriting({ seed: text }));
         writingText.current = text;
         setToast(null);
       });
@@ -338,7 +341,7 @@ export function App() {
   const startArticle = () => {
     writingText.current = null;
     setEditing(null);
-    setWriting({});
+    setWriting(newWriting({}));
   };
 
   const select = (id: string) => {
@@ -710,7 +713,7 @@ export function App() {
       if (writing?.post?.id === post.id) return;
       select(post.id);
     }
-    if (post.title) setWriting({ post });
+    if (post.title) setWriting(newWriting({ post }));
     else setEditing(post.id);
   };
 
@@ -917,7 +920,7 @@ export function App() {
           <ArticleEditor
             tags={tags}
             onCreateTag={createTag}
-            key={writing.post?.id ?? "new"}
+            key={writing.key}
             post={writing.post}
             seed={writing.seed}
             headClass={headInset ? "head inset" : "head"}
@@ -926,12 +929,17 @@ export function App() {
             onChange={(t) => {
               if (!writing.post) writingText.current = t;
             }}
-            onPublished={(p) => {
+            onSaved={(p) => {
               writingText.current = null;
-              setWriting(null);
-              posted(p);
+              setWriting((w) => (w && w.post?.id !== p.id ? { ...w, post: p } : w));
+              setPosts((ps) => ps.map((x) => (x.id === p.id ? p : x)));
             }}
-            onSaved={(p) => setPosts((ps) => ps.map((x) => (x.id === p.id ? p : x)))}
+            onDeleted={(id) => {
+              setWriting((w) => (w?.post?.id === id ? { ...w, post: undefined } : w));
+              setPosts((ps) => ps.filter((x) => x.id !== id));
+              setSelected((s) => (s === id ? "" : s));
+              setLinked((l) => (l === id ? "" : l));
+            }}
             onClose={closeWriting}
           />
         ) : null}

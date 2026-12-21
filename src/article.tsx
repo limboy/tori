@@ -1,6 +1,6 @@
 // Articles: posts with a title, for writing at length, with pictures and
-// videos placed in the text. The editor writes a new one, published in one
-// go (there are no drafts), or edits one, saving as you type.
+// videos placed in the text. The editor publishes both new articles and
+// edits as you type, and deletes an article once its title and text are clear.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { isCallError } from "mygo-runtime";
 import { Files, Posts, type Attachment, type Post, type Tag } from "./mygo";
@@ -106,8 +106,8 @@ function Tool({ icon, label, onClick, disabled }: { icon: keyof typeof ICONS; la
 
 /**
  * The article editor, in place of the reader. Without `post` it writes a
- * new article, which Publish posts and closing throws away; with it, it
- * edits that article and saves as you type.
+ * new article; with it, it edits that article. Both publish as you type,
+ * and an article whose title and text are both cleared is deleted.
  *
  * Pictures and videos dropped, pasted or picked go where the caret is: one
  * on a line of its own, several as a gallery. Each is added as a file, then
@@ -126,8 +126,8 @@ export function ArticleEditor(props: {
   /** Opens a picture of the preview in the viewer, among the others. */
   onOpenImage?: (url: string, all: string[]) => void;
   onChange?: (text: ArticleText) => void;
-  onPublished: (p: Post) => void;
   onSaved: (p: Post) => void;
+  onDeleted: (id: string) => void;
   onClose: () => void;
 }) {
   const { post, tags } = props;
@@ -137,7 +137,6 @@ export function ArticleEditor(props: {
   const [menu, setMenu] = useState(false);
   const [status, setStatus] = useState(post ? "Saved" : "");
   const [error, setError] = useState("");
-  const [sending, setSending] = useState(false);
   const [preview, setPreview] = useState(false);
   const [adding, setAdding] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -149,9 +148,11 @@ export function ArticleEditor(props: {
   const caret = useSmallCaret(bodyRef, bodyWrapRef, !preview);
   const pickRef = useRef<HTMLInputElement>(null);
   const timer = useRef<number | undefined>(undefined);
-  // The edit not saved yet, and the save under way.
+  // The edit not saved yet, and the saves running in order.
   const pending = useRef(false);
-  const saving = useRef<Promise<unknown> | null>(null);
+  const saving = useRef<Promise<void>>(Promise.resolve());
+  // The article once it is published; a new one has none until its title is set.
+  const postId = useRef(post?.id);
   const latest = useRef({ title, body, chosen });
   latest.current = { title, body, chosen };
   // The post's files its text didn't place when it opened: kept, whatever the text does.
@@ -162,7 +163,7 @@ export function ArticleEditor(props: {
   const drags = useRef(0);
 
   const over = body.length > MAX_BODY || title.length > MAX_TITLE;
-  const canPublish = !!title.trim() && !over && !sending && !adding;
+  const headInset = props.headClass.includes("inset");
   const attachments = (text: string) => [...new Set([...mediaRefs(text), ...loose.current])];
 
   useEffect(() => {
@@ -187,54 +188,81 @@ export function ArticleEditor(props: {
     caret.sync();
   }, [body, preview]);
 
-  const save = async () => {
-    if (!post) return;
+  const save = () => {
     clearTimeout(timer.current);
     pending.current = false;
     const { title, body, chosen } = latest.current;
-    if (!title.trim()) {
-      setStatus("");
-      setError("An article needs a title");
-      return;
-    }
-    setStatus("Saving…");
-    const run = Posts.update(post.id, {
-      title,
-      body,
-      tags: chosen,
-      attachments: attachments(body),
-      replyTo: "",
-    }).then(
-      (p) => {
+    const run = saving.current.then(async () => {
+      if (title.length > MAX_TITLE) {
+        setStatus("");
+        setError(`Titles are ${MAX_TITLE} characters at most`);
+        return;
+      }
+      if (body.length > MAX_BODY) {
+        setStatus("");
+        setError(`Articles are ${MAX_BODY} characters at most`);
+        return;
+      }
+      if (!title.trim() && !body.trim()) {
+        const id = postId.current;
+        setStatus("");
+        if (!id) {
+          setError("");
+          return;
+        }
+        try {
+          await Posts.delete(id);
+          postId.current = undefined;
+          loose.current = [];
+          if (!latest.current.title.trim() && !latest.current.body.trim()) {
+            latest.current = { ...latest.current, chosen: [] };
+            setChosen([]);
+          }
+          setError("");
+          props.onDeleted(id);
+        } catch (e) {
+          setError(message(e));
+        }
+        return;
+      }
+      if (!title.trim()) {
+        setStatus("");
+        setError("An article needs a title");
+        return;
+      }
+      setStatus("Saving…");
+      try {
+        const payload = { title, body, tags: chosen, attachments: attachments(body), replyTo: "" };
+        const saved = postId.current ? await Posts.update(postId.current, payload) : await Posts.create(payload);
+        postId.current = saved.id;
         if (!pending.current) setStatus("Saved");
         setError("");
-        props.onSaved(p);
-      },
-      (e) => {
+        props.onSaved(saved);
+      } catch (e) {
         setStatus("");
         setError(message(e));
-      },
-    );
-    saving.current = run;
-    await run;
+      }
+    });
+    saving.current = run.catch(() => {});
+    return saving.current;
   };
 
-  // A published article saves a beat after each change.
+  // Every change publishes a beat later, for new articles and edits alike.
   const changed = (next: Partial<ArticleText>) => {
     setError("");
     const now = latest.current;
     const text = { title: next.title ?? now.title, body: next.body ?? now.body, tags: next.tags ?? now.chosen };
     props.onChange?.(text);
-    if (!post) return;
     pending.current = true;
     setStatus("Edited");
     clearTimeout(timer.current);
-    timer.current = window.setTimeout(save, SAVE_AFTER);
+    timer.current = window.setTimeout(() => { void save(); }, SAVE_AFTER);
   };
   // Leaving saves what is left.
   useEffect(
     () => () => {
-      if (pending.current) save();
+      clearTimeout(timer.current);
+      if (pending.current) void save();
     },
     [],
   );
@@ -300,19 +328,6 @@ export function ArticleEditor(props: {
     }
   };
 
-  const publish = async () => {
-    if (!canPublish) return;
-    setSending(true);
-    setError("");
-    try {
-      const p = await Posts.create({ title, body, tags: chosen, attachments: attachments(body), replyTo: "" });
-      props.onPublished(p);
-    } catch (e) {
-      setError(message(e));
-      setSending(false);
-    }
-  };
-
   const done = async () => {
     if (pending.current) await save();
     else await saving.current;
@@ -323,8 +338,8 @@ export function ArticleEditor(props: {
     if (composing(e)) return;
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
-      post ? done() : publish();
-    } else if (e.key === "Escape" && post && !menu) {
+      done();
+    } else if (e.key === "Escape" && !menu) {
       e.preventDefault();
       done();
     }
@@ -364,30 +379,16 @@ export function ArticleEditor(props: {
 
   return (
     <>
-      <header class={props.headClass}>
-        <button class="icon-btn reveal" aria-label="Show sidebar" title="Show sidebar (⌘\)" onClick={props.revealSidebar}>
-          <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
-            <rect x="2" y="3" width="14" height="12" rx="2.5" stroke="currentColor" stroke-width="1.5" fill="none" />
-            <path d="M7 3v12" stroke="currentColor" stroke-width="1.5" />
-          </svg>
-        </button>
-        <button class="ghost" title={post ? "Close (Esc)" : "Discard"} onClick={post ? done : props.onClose}>
-          {post ? "Close" : "Discard"}
-        </button>
-        {adding || post ? <span class="sub">{adding ? `Adding ${adding === 1 ? "a file" : `${adding} files`}…` : `Article · ${status}`}</span> : null}
-        <span class="writer-actions">
-          {error ? <span class="err">{error}</span> : null}
-          {post ? (
-            <button class="write-btn" title="Done (⌘↩)" onClick={done}>
-              Done
-            </button>
-          ) : (
-            <button class="write-btn" title="Publish (⌘↩)" disabled={!canPublish} onClick={publish}>
-              Publish
-            </button>
-          )}
-        </span>
-      </header>
+      {headInset ? (
+        <header class={props.headClass}>
+          <button class="icon-btn reveal" aria-label="Show sidebar" title="Show sidebar (⌘\)" onClick={props.revealSidebar}>
+            <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+              <rect x="2" y="3" width="14" height="12" rx="2.5" stroke="currentColor" stroke-width="1.5" fill="none" />
+              <path d="M7 3v12" stroke="currentColor" stroke-width="1.5" />
+            </svg>
+          </button>
+        </header>
+      ) : null}
       <div class="writer-bar" role="toolbar" aria-label="Formatting">
         <span class="writer-tools">
           <Tool icon="heading" label="Heading" disabled={preview} onClick={() => apply((s, a, b) => prefix(s, a, b, "## "))} />
@@ -516,7 +517,9 @@ export function ArticleEditor(props: {
         <span class={over ? "err" : undefined}>
           {words(body)} {words(body) === 1 ? "word" : "words"} · {readTime(body)}
         </span>
-        {post ? <span>Changes save as you type</span> : null}
+        <span class={error ? "err" : undefined}>
+          {error || (adding ? `Adding ${adding === 1 ? "a file" : `${adding} files`}…` : status ? `Article · ${status}` : "Changes save as you type")}
+        </span>
       </div>
     </>
   );
