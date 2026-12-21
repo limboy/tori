@@ -350,6 +350,13 @@ export function TagEditor(props: {
   const [err, setErr] = useState("");
   const [confirm, setConfirm] = useState(false);
   const icons = ICONS.includes(icon) ? ICONS : [icon, ...ICONS.slice(0, -1)];
+  const nameInput = useRef<HTMLInputElement>(null);
+
+  useLayoutEffect(() => {
+    const input = nameInput.current!;
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }, []);
 
   const save = async () => {
     try {
@@ -369,19 +376,19 @@ export function TagEditor(props: {
           if (e.key === "Escape") props.onClose();
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
+        <div class="tag-preview">
           <Tile tag={{ icon, color }} size={52} />
-          <div>
-            <div style={{ fontSize: "13px", color: "var(--faint)" }}>{props.tag ? "Edit tag" : "New tag"}</div>
-            <div style={{ fontSize: "20px", fontWeight: 600 }}>{name.trim() || "Untitled"}</div>
+          <div class="tag-preview-text">
+            {props.tag ? "Edit tag" : "New tag"}
+            <strong title={name.trim()}>{name.trim() || "Untitled"}</strong>
           </div>
         </div>
-        <div class="field">
+        <div class="tag-field">
           <label for="tag-name">Name</label>
           <input
             id="tag-name"
             type="text"
-            autoFocus
+            ref={nameInput}
             value={name}
             maxLength={MAX_TAG_LEN}
             onInput={(e) => {
@@ -392,9 +399,9 @@ export function TagEditor(props: {
               if (e.key === "Enter" && !composing(e)) save();
             }}
           />
-          <span class="field-hint">Use / to nest it under another tag, like Reading/Books.</span>
+          <span class="field-hint">Use / to nest tags, like Reading/Books.</span>
         </div>
-        <div class="field">
+        <div class="tag-field">
           <span class="label">Icon</span>
           <div class="icons">
             {icons.map((ic) => (
@@ -407,14 +414,13 @@ export function TagEditor(props: {
             type="text"
             aria-label="Or type any emoji"
             placeholder="Or type any emoji"
-            style={{ height: "36px", fontSize: "15px" }}
             onInput={(e) => {
               const v = [...new Intl.Segmenter().segment(e.currentTarget.value.trim())].map((s) => s.segment);
               if (v.length) setIcon(v[v.length - 1]!);
             }}
           />
         </div>
-        <div class="field">
+        <div class="tag-field">
           <span class="label">Colour</span>
           <div class="colors">
             {COLORS.map((c) => (
@@ -435,13 +441,14 @@ export function TagEditor(props: {
               </button>
             )
           ) : null}
-          <span style={{ flex: 1 }} />
-          <button class="btn" onClick={props.onClose}>
-            Cancel
-          </button>
-          <button class="btn primary" onClick={save}>
-            {props.tag ? "Save" : "Create tag"}
-          </button>
+          <div class="tag-save-actions">
+            <button class="btn" onClick={props.onClose}>
+              Cancel
+            </button>
+            <button class="btn primary" onClick={save}>
+              {props.tag ? "Save" : "Create tag"}
+            </button>
+          </div>
         </div>
       </div>
     </div>
