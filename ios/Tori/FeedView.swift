@@ -14,6 +14,8 @@ struct FeedView: View {
     @State private var searchPresented = false
     @State private var confirmEmpty = false
     @State private var purging: Post?
+    @State private var selecting = false
+    @State private var selectedIDs: Set<String> = []
 
     private var library: Library? {
         if case .library(let lib) = source { return lib }
@@ -28,7 +30,7 @@ struct FeedView: View {
     private var isTrash: Bool { library == .trash }
 
     var body: some View {
-        List {
+        List(selection: selecting ? $selectedIDs : nil) {
             ForEach(posts) { post in
                 row(post)
                     .listRowInsets(EdgeInsets())
@@ -41,10 +43,12 @@ struct FeedView: View {
             if hasMore {
                 ProgressView()
                     .frame(maxWidth: .infinity)
+                    .selectionDisabled()
                     .listRowSeparator(.hidden)
                     .onAppear(perform: loadMore)
             }
         }
+        .environment(\.editMode, .constant(selecting ? .active : .inactive))
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(Color.paper)
@@ -74,6 +78,7 @@ struct FeedView: View {
         .searchToolbarBehavior(.minimize)
         .refreshable { await model.sync.refresh() }
         .task(id: "\(model.revision)|\(search)") { load() }
+        .onDisappear(perform: endSelection)
         .toolbar { toolbar }
         .confirmationDialog("Empty the Trash?", isPresented: $confirmEmpty, titleVisibility: .visible) {
             Button("Empty Trash", role: .destructive) { model.perform { try model.store.emptyTrash() } }
@@ -90,7 +95,29 @@ struct FeedView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        if isTrash {
+        if selecting {
+            ToolbarItem(placement: .status) {
+                Text("\(selectedIDs.count) Selected")
+                    .font(.subheadline)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .sharedBackgroundVisibility(.hidden)
+            ToolbarItemGroup(placement: .bottomBar) {
+                Button("Cancel", action: endSelection)
+                Spacer()
+                Button(role: .destructive) {
+                    model.perform {
+                        try model.store.delete(selectedIDs)
+                        endSelection()
+                    }
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+                .tint(.red)
+                .disabled(selectedIDs.isEmpty)
+            }
+        } else if isTrash {
             ToolbarItem(placement: .primaryAction) {
                 Button("Empty", role: .destructive) { confirmEmpty = true }
                     .disabled(posts.isEmpty)
@@ -131,7 +158,9 @@ struct FeedView: View {
     @ViewBuilder
     private func row(_ post: Post) -> some View {
         let store = model.store
-        PostRow(post: post, style: isTrash ? .trash : .feed)
+        PostRow(post: post, navigates: !isTrash && !selecting)
+            // Let the list handle taps on links, tags and attachments too.
+            .allowsHitTesting(!selecting)
             .contextMenu {
                 if isTrash {
                     Button { model.perform { try store.restore(post.id) } } label: {
@@ -140,10 +169,18 @@ struct FeedView: View {
                     Button(role: .destructive) { purging = post } label: {
                         Label("Delete Forever", systemImage: "trash")
                     }
-                } else {
-                    PostActions(post: post) { navigator.open(post.id, replying: true) }
+                } else if !selecting {
+                    PostActions(post: post, onReply: { navigator.open(post.id, replying: true) }, onSelect: {
+                        selectedIDs = [post.id]
+                        selecting = true
+                    })
                 }
             }
+    }
+
+    private func endSelection() {
+        selecting = false
+        selectedIDs.removeAll()
     }
 
     private func load() {
@@ -151,6 +188,10 @@ struct FeedView: View {
             let page = try model.store.list(source, search: search, limit: max(50, posts.count))
             posts = page.posts
             hasMore = page.hasMore
+            if selecting {
+                selectedIDs.formIntersection(posts.map(\.id))
+                if posts.isEmpty { endSelection() }
+            }
         } catch {
             model.failure = error.localizedDescription
         }
@@ -169,6 +210,7 @@ struct FeedView: View {
 struct PostActions: View {
     let post: Post
     let onReply: () -> Void
+    var onSelect: (() -> Void)?
     var onDelete: () -> Void = {}
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
@@ -198,7 +240,9 @@ struct PostActions: View {
             } label: {
                 Label("Copy Text", systemImage: "doc.on.doc")
             }
-            ShareLink(item: post.isArticle ? post.title + "\n\n" + post.body : post.body)
+            if onSelect == nil {
+                ShareLink(item: post.isArticle ? post.title + "\n\n" + post.body : post.body)
+            }
         }
         Button {
             UIPasteboard.general.string = "tori://post/" + post.id
@@ -206,6 +250,11 @@ struct PostActions: View {
             Label("Copy Link", systemImage: "link")
         }
         Divider()
+        if let onSelect {
+            Button(action: onSelect) {
+                Label("Select", systemImage: "checkmark.circle")
+            }
+        }
         Button(role: .destructive) {
             model.perform { try store.delete(post.id) }
             onDelete()

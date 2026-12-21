@@ -92,6 +92,23 @@ final class StoreTests: XCTestCase {
         XCTAssertThrowsError(try store.create(body: "   "))
     }
 
+    func testDeleteSelection() throws {
+        let store = try temporaryStore()
+        let post = try store.create(body: "first")
+        let reply = try store.create(body: "reply", replyTo: post)
+        let article = try store.create(title: "Article", body: "second")
+        let other = try store.create(body: "keep")
+
+        try store.delete([post, article])
+        XCTAssertEqual(Set(try store.list(.trash).posts.map(\.id)), [post, article])
+        XCTAssertEqual(try store.list(.activities).posts.map(\.id), [other])
+        XCTAssertEqual(try store.thread(reply).map(\.deleted), [true, false])
+
+        try store.restore(article)
+        XCTAssertEqual(try store.list(.articles).posts.map(\.id), [article])
+        XCTAssertEqual(try store.list(.trash).posts.map(\.id), [post])
+    }
+
     func testPinning() throws {
         let store = try temporaryStore()
         let first = try store.create(body: "first")

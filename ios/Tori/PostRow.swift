@@ -26,10 +26,8 @@ private extension View {
 
 /// The Mac timeline's compact byline, followed by the reply target and content.
 struct PostRow: View {
-    enum Style { case feed, trash }
-
     let post: Post
-    var style: Style = .feed
+    let navigates: Bool
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -60,7 +58,7 @@ struct PostRow: View {
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
         .background {
-            if style == .feed {
+            if navigates {
                 // Leave the reference cards and pictures independently tappable.
                 NavigationLink(value: Route.thread(post.id)) { EmptyView() }
                     .opacity(0)

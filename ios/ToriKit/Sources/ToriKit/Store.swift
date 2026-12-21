@@ -752,10 +752,18 @@ public final class Store: @unchecked Sendable {
 
     /// Moves a post to the trash. Replies stay and show it was deleted.
     public func delete(_ id: String) throws {
+        try delete([id])
+    }
+
+    /// Move the selection to Trash in one transaction and refresh the library once.
+    public func delete(_ ids: Set<String>) throws {
+        guard !ids.isEmpty else { return }
         try write {
             let now = ToriClock.nowMs()
             let hlc = try ToriClock.next(db, device: deviceID, now: now)
-            try db.run("UPDATE posts SET deleted_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ? AND deleted_at IS NULL AND purged_at IS NULL", now, now, hlc, id)
+            for id in ids {
+                try db.run("UPDATE posts SET deleted_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ? AND deleted_at IS NULL AND purged_at IS NULL", now, now, hlc, id)
+            }
         }
         changed()
     }
