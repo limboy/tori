@@ -1330,6 +1330,14 @@ func (p *Posts) setFlag(id, column string, value bool) error {
 // trash keeps it for 30 days (trashDays), until Tori starts after that.
 // Replies stay, and show it was deleted.
 func (p *Posts) Delete(id string) error {
+	return p.DeleteMany([]string{id})
+}
+
+// DeleteMany moves the selected posts to Trash in one transaction.
+func (p *Posts) DeleteMany(ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
 	defer p.s.read()()
 	tx, err := p.s.db.Begin()
 	if err != nil {
@@ -1341,9 +1349,15 @@ func (p *Posts) Delete(id string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`UPDATE posts SET deleted_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ? AND deleted_at IS NULL AND purged_at IS NULL`,
-		now, now, hlc, id); err != nil {
+	stmt, err := tx.Prepare(`UPDATE posts SET deleted_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ? AND deleted_at IS NULL AND purged_at IS NULL`)
+	if err != nil {
 		return err
+	}
+	defer stmt.Close()
+	for _, id := range ids {
+		if _, err := stmt.Exec(now, now, hlc, id); err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return err

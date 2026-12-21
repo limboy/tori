@@ -1,8 +1,27 @@
 import { expect, test } from "bun:test";
-import { loadPages, selectionAfterLoad } from "../src/feed";
+import { loadPages, refreshSelection, selectionAfterLoad, toggleSelection } from "../src/feed";
 import type { Post, Query } from "../src/mygo";
 
 const rows = (...ids: string[]) => ids.map((id) => ({ id }));
+
+test("selecting a row, extending upward and toggling a row leaves the original selection intact", () => {
+  const list = rows("pinned", "b", "c", "d");
+  const first = toggleSelection(null, "c", list, false);
+  const range = toggleSelection(first, "pinned", list, true);
+  expect(first.ids).toEqual(new Set(["c"]));
+  expect(range.ids).toEqual(new Set(["pinned", "b", "c"]));
+  expect(toggleSelection(range, "b", list, false).ids).toEqual(new Set(["pinned", "c"]));
+  expect(toggleSelection(first, "c", list, false).ids.size).toBe(0);
+});
+
+test("a refresh drops missing rows and a stale range anchor", () => {
+  const list = rows("a", "b", "c");
+  const current = { ids: new Set(["a", "gone"]), anchor: "gone" };
+  const refreshed = refreshSelection(current, list);
+  expect(refreshed?.ids).toEqual(new Set(["a"]));
+  expect(toggleSelection(refreshed, "c", list, true).ids).toEqual(new Set(["a", "c"]));
+  expect(refreshSelection(current, [])).toBeNull();
+});
 
 test("keeps the open row through refreshes and returns to the list when it goes", () => {
   const list = rows("c", "b", "a");

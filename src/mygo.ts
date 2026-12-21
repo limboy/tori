@@ -359,6 +359,8 @@ export const Posts = {
   delete: bind<[string], void>("Posts.Delete", (id: string) => [id]),
   /** DeleteForever removes a post in the trash for good, after asking. */
   deleteForever: bind<[string], boolean>("Posts.DeleteForever", (id: string) => [id]),
+  /** DeleteMany moves the selected posts to Trash in one transaction. */
+  deleteMany: bind<[string[]], void>("Posts.DeleteMany", (ids: string[]) => [ids]),
   /** EmptyTrash removes every post in the trash for good, after asking. */
   emptyTrash: bind<[], boolean>("Posts.EmptyTrash", () => []),
   /** List returns a page of posts, newest first. */

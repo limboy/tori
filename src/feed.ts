@@ -6,6 +6,29 @@ export function selectionAfterLoad(id: string, next: Pick<Post, "id">[]) {
   return id && next.some((post) => post.id === id) ? id : "";
 }
 
+export type FeedSelection = { ids: Set<string>; anchor: string };
+
+// Shift-click adds the range in display order, including pinned posts.
+export function toggleSelection(current: FeedSelection | null, id: string, posts: Pick<Post, "id">[], shift: boolean): FeedSelection {
+  const ids = new Set(current?.ids);
+  if (shift && current) {
+    const start = posts.findIndex((p) => p.id === current.anchor);
+    const end = posts.findIndex((p) => p.id === id);
+    if (start >= 0 && end >= 0) {
+      for (const post of posts.slice(Math.min(start, end), Math.max(start, end) + 1)) ids.add(post.id);
+      return { ids, anchor: current.anchor };
+    }
+  }
+  if (!ids.delete(id)) ids.add(id);
+  return { ids, anchor: id };
+}
+
+export function refreshSelection(current: FeedSelection | null, posts: Pick<Post, "id">[]): FeedSelection | null {
+  if (!current || !posts.length) return null;
+  const ids = new Set(posts.filter((p) => current.ids.has(p.id)).map((p) => p.id));
+  return { ids, anchor: selectionAfterLoad(current.anchor, posts) };
+}
+
 // The service caps each page at 200. Refresh all the rows already loaded,
 // or the entire conversation when the original may be on the last page.
 export async function loadPages(

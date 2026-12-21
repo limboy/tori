@@ -112,6 +112,8 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; -
 .timeline-title { min-width: 0; flex: 1; display: flex; flex-direction: column; line-height: 1.25; }
 .timeline .head .sub { overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--muted); }
 .timeline .head > button { flex-shrink: 0; white-space: nowrap; }
+.timeline .delete-selection { display: flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 10px; border-radius: 7px; font-size: 13px; }
+.timeline .delete-selection:disabled { opacity: 0.45; pointer-events: none; }
 .timeline .composer-box > .pop { max-width: 100%; }
 .previews { padding: 0 0 10px; }
 .previews > * { max-width: var(--column); margin-inline: auto; }
@@ -123,7 +125,12 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; -
   content: ""; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: var(--line);
 }
 .preview:hover, .preview.menu-open { background: var(--chip); }
-.preview[aria-current="true"] { background: light-dark(#e2edff, #233f64); }
+.preview[aria-current="true"], .preview[data-checked="true"] { background: light-dark(#e2edff, #233f64); }
+.preview-details { display: contents; }
+.preview[data-checked] { padding-left: calc(var(--inset) + 28px); user-select: none; -webkit-user-select: none; }
+.preview-check { position: absolute; left: var(--inset); width: 18px; height: 18px; border: 1.5px solid var(--faint); border-radius: 50%; display: grid; place-items: center; }
+.preview[data-checked="true"] .preview-check { background: var(--link); border-color: var(--link); }
+.preview[data-checked="true"] .preview-check::after { content: ""; width: 4px; height: 8px; border: solid var(--bg); border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg); }
 /* Stretch the row button across the post. Reference links are separate
    controls above it, with their own click and keyboard behavior. */
 .preview-head::after { content: ""; position: absolute; inset: 0; border-radius: 0; }

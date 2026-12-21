@@ -893,6 +893,41 @@ func TestTasksView(t *testing.T) {
 	}
 }
 
+func TestDeleteMany(t *testing.T) {
+	posts, _ := openTest(t)
+	post, _ := posts.Create(NewPost{Body: "first"})
+	reply, _ := posts.Create(NewPost{Body: "reply", ReplyTo: post.ID})
+	article, _ := posts.Create(NewPost{Title: "article", Body: "second"})
+	ids := []string{post.ID, article.ID}
+
+	// A failure on the second update must leave both posts in the feed.
+	if _, err := posts.s.db.Exec(`CREATE TRIGGER fail_delete BEFORE UPDATE OF deleted_at ON posts
+		WHEN OLD.title = 'article' BEGIN SELECT RAISE(ABORT, 'failed'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := posts.DeleteMany(ids); err == nil {
+		t.Fatal("expected delete to fail")
+	}
+	if c, err := posts.Counts(); err != nil || c.Trash != 0 || c.All != 3 {
+		t.Fatalf("after rollback: %+v, %v", c, err)
+	}
+	if _, err := posts.s.db.Exec("DROP TRIGGER fail_delete"); err != nil {
+		t.Fatal(err)
+	}
+	if err := posts.DeleteMany(ids); err != nil {
+		t.Fatal(err)
+	}
+	if page, err := posts.List(Query{}); err != nil || len(page.Posts) != 1 || page.Posts[0].ID != reply.ID {
+		t.Fatalf("remaining posts: %+v, %v", page, err)
+	}
+	if err := posts.Restore(article.ID); err != nil {
+		t.Fatal(err)
+	}
+	if page, err := posts.List(Query{View: "trash"}); err != nil || len(page.Posts) != 1 || page.Posts[0].ID != post.ID {
+		t.Fatalf("trash after restore: %+v, %v", page, err)
+	}
+}
+
 func TestTrash(t *testing.T) {
 	posts, tags, files := openTestWithTags(t)
 	list, _ := tags.List()

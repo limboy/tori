@@ -84,6 +84,8 @@ type TimelineProps = {
   tags: Map<string, Tag>;
   onTag: (id: string) => void;
   selected: string;
+  checked?: Set<string>;
+  onToggle?: (id: string, shift: boolean) => void;
   profile: Profile;
   agents: Map<string, Agent>;
   menuId?: string;
@@ -96,6 +98,7 @@ type TimelineProps = {
 function Preview(props: Omit<TimelineProps, "posts"> & { post: Post; tabbable: boolean }) {
   const { post, selected, profile, agents, menuId, onContextMenu, onSelect, onOpen, onOpenImage, tabbable } = props;
   const { title, author, replyTo, createdAt, favorite, pinned, replies } = post;
+  const checked = props.checked?.has(post.id);
   const who = author || profile.username || "You";
   const avatar = author ? agents.get(author)?.avatar : profile.avatar;
   const images = !title ? post.attachments.filter((a) => a.kind === "image" && a.url) : [];
@@ -116,6 +119,7 @@ function Preview(props: Omit<TimelineProps, "posts"> & { post: Post; tabbable: b
     <article
       class={menuId === post.id ? "preview menu-open" : "preview"}
       aria-current={selected === post.id}
+      data-checked={checked}
       onContextMenu={showMenu}
       onClickCapture={(e) => {
         // Control-click can arrive as a primary click. Catch it before the row or its links open.
@@ -124,13 +128,16 @@ function Preview(props: Omit<TimelineProps, "posts"> & { post: Post; tabbable: b
     >
       <button
         class="preview-head"
+        aria-pressed={checked}
         aria-describedby={`preview-${post.id}`}
         tabIndex={tabbable ? 0 : -1}
         onClick={(e) => {
           e.currentTarget.focus({ preventScroll: true });
-          onSelect(post.id);
+          if (props.onToggle && (checked !== undefined || e.metaKey)) props.onToggle(post.id, e.shiftKey);
+          else onSelect(post.id);
         }}
       >
+        {checked !== undefined && <span class="preview-check" aria-hidden="true" />}
         <Avatar agent={!!author} name={who} avatar={avatar} size={18} />
         <strong>{author ? `@${author}` : replyTo ? "Reply" : profile.username || "You"}</strong>
         {pinned && <span class="preview-pin" aria-label="Pinned" title="Pinned"><PinIcon size={12} /></span>}
@@ -140,13 +147,15 @@ function Preview(props: Omit<TimelineProps, "posts"> & { post: Post; tabbable: b
           {dayLabel(createdAt)} · {clock(createdAt)}
         </time>
       </button>
-      {replyTo && <ReferenceCard post={post.ref} replying onOpen={onOpen} />}
-      <div class="preview-body" id={`preview-${post.id}`}>
-        <div class="preview-copy">{body}</div>
+      <div class="preview-details" inert={checked !== undefined}>
+        {replyTo && <ReferenceCard post={post.ref} replying onOpen={onOpen} />}
+        <div class="preview-body" id={`preview-${post.id}`}>
+          <div class="preview-copy">{body}</div>
+        </div>
+        <ImageStrip images={images} onOpen={onOpenImage} />
+        <LinkedPosts post={post} onOpen={onOpen} />
+        <PostTags ids={post.tags} tags={props.tags} onTag={props.onTag} />
       </div>
-      <ImageStrip images={images} onOpen={onOpenImage} />
-      <LinkedPosts post={post} onOpen={onOpen} />
-      <PostTags ids={post.tags} tags={props.tags} onTag={props.onTag} />
     </article>
   );
 }

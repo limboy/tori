@@ -10,7 +10,7 @@ import { imagesOf, mediaRefs } from "./media";
 import { Video } from "./video";
 import { CommentActions, Heart, PostList, timeAgo } from "./thread";
 import { PinIcon, ReplyIcon } from "./icons";
-import { loadPages, selectionAfterLoad, useThread } from "./feed";
+import { loadPages, refreshSelection, selectionAfterLoad, toggleSelection, useThread, type FeedSelection } from "./feed";
 import { ImageStrip, Timeline, POSTS_ICON, ReferenceCard, LinkedPosts, cardsOf, clock, dayLabel } from "./timeline";
 import { TagList } from "./taglist";
 import { COLORS, PostTags, TagContextMenu, TagEditor, Tile, isNestedUnder, siblingsOf, tagTree, treeOrder } from "./tags";
@@ -98,6 +98,8 @@ export function App() {
   const [posts, setPosts] = useState<Post[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [selected, setSelected] = useState("");
+  const [selection, setSelection] = useState<FeedSelection | null>(null);
+  const [deleting, setDeleting] = useState(false);
   // A link can lead outside the filtered list. Back returns to its selection.
   const [linked, setLinked] = useState("");
   const active = linked || selected;
@@ -211,6 +213,7 @@ export function App() {
       setHasMore(page.hasMore);
       setShownView(view);
       setSelected((id) => selectionAfterLoad(id, list));
+      setSelection((current) => refreshSelection(current, list));
     },
     [view, query, from, to],
   );
@@ -238,6 +241,7 @@ export function App() {
       if (c.what === "library") {
         // Settings opened another library: start over in Activities.
         setView("activities");
+        setSelection(null);
         setEditor(null);
         setMenu(null);
         drafts.current.clear();
@@ -273,6 +277,7 @@ export function App() {
 
   useEffect(() => {
     listToTop();
+    setSelection(null);
     kept.current.clear();
     loadFeed();
   }, [loadFeed]);
@@ -346,6 +351,7 @@ export function App() {
 
   const select = (id: string) => {
     if (writing) closeWriting();
+    setSelection(null);
     setLinked("");
     setSelected(id);
     if (id) lastOpened.current = id;
@@ -412,6 +418,7 @@ export function App() {
 
   const followLink = (id: string) => {
     if (writing) closeWriting();
+    setSelection(null);
     if (narrow) setSide(false);
     setLinked(id === selected && !trash ? "" : id);
     if (id === active) setFocusOn(id);
@@ -448,13 +455,18 @@ export function App() {
   const toggleFavorite = (p: Post) => Posts.setFavorite(p.id, !p.favorite).catch((e) => showToast(message(e)));
   const togglePin = (p: Post) => Posts.setPinned(p.id, !p.pinned).catch((e) => showToast(message(e)));
 
-  const removePost = async (p: Post) => {
+  const removePosts = async (ids: Set<string>) => {
+    if (!ids.size || deleting) return;
+    setDeleting(true);
     try {
-      await Posts.delete(p.id);
-      kept.current.delete(p.id);
-      if (replyTo === p.id) setReplyTo(undefined);
+      await Posts.deleteMany([...ids]);
+      for (const id of ids) kept.current.delete(id);
+      setReplyTo((id) => id && ids.has(id) ? undefined : id);
+      setSelection(null);
     } catch (e) {
       showToast(message(e));
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -721,13 +733,22 @@ export function App() {
   const listOnly = !active && !writing;
   const headInset = !side || narrow;
 
+  const focusRow = (id: string) => {
+    feed.current?.querySelector<HTMLElement>(`.preview-head[aria-describedby="preview-${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+  };
+  const toggleRow = (id: string, shift = false) => {
+    if (deleting) return;
+    setSelection((current) => toggleSelection(current, id, posts, shift));
+    focusRow(id);
+  };
+
   // Back on the list: where it was scrolled to, with the row just read in focus.
   useLayoutEffect(() => {
     const el = feed.current;
     if (!listOnly || !el) return;
     el.scrollTop = listScroll.current;
     const id = lastOpened.current;
-    if (id) el.querySelector<HTMLElement>(`.preview-head[aria-describedby="preview-${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+    if (id) focusRow(id);
   }, [listOnly]);
   const notice = toast ? (
     <div class={"toast" + (toast.undo ? "" : " plain")} role="status">
@@ -807,7 +828,16 @@ export function App() {
       </aside>
       {narrow ? <button class={"side-scrim" + (side ? "" : " closed")} aria-label="Close sidebar" tabIndex={side ? 0 : -1} onClick={() => setSide(false)} /> : null}
 
-      <section class="timeline" aria-label={title} hidden={!listOnly}>
+      <section class="timeline" aria-label={title} hidden={!listOnly} onKeyDown={(e) => {
+        if (!selection || deleting || e.defaultPrevented) return;
+        if (e.key === "Escape") {
+          e.preventDefault();
+          setSelection(null);
+        } else if (e.metaKey && e.key === "Backspace") {
+          e.preventDefault();
+          removePosts(selection.ids);
+        }
+      }}>
         <header class={"head" + (headInset ? " inset" : "")}>
           <button class="icon-btn reveal" aria-label="Show sidebar" title="Show sidebar (⌘\)" onClick={() => setSide(true)}>
             <SidebarIcon />
@@ -815,14 +845,25 @@ export function App() {
           {viewTag && <Tile tag={viewTag} />}
           <div class="timeline-title">
             <span class="title">{title}</span>
-            {!viewTag && <span class="sub" title={sub}>{sub}</span>}
+            {selection ? (
+              <span class="sub" role="status">{selection.ids.size} selected</span>
+            ) : !viewTag && <span class="sub" title={sub}>{sub}</span>}
           </div>
           {trash && counts.trash ? (
             <button class="ghost" aria-label="Empty Trash" onClick={emptyTrash}>
               Empty<span> Trash</span>
             </button>
           ) : null}
-          {view === "activities" || articles ? (
+          {selection ? (
+            <>
+              <button class="ghost" disabled={deleting} onClick={() => setSelection(null)}>Cancel</button>
+              <button class="btn danger delete-selection" title="Move to Trash (⌘⌫)" aria-label="Delete"
+                disabled={deleting || !selection.ids.size} onClick={() => removePosts(selection.ids)}>
+                <Glyph d={TRASH_ICON} />
+                <span>Delete</span>
+              </button>
+            </>
+          ) : view === "activities" || articles ? (
             <button class="write-btn icon" aria-label="Write article" title="Write article" disabled={!!writing} onClick={startArticle}>
               <Glyph d={EDIT_ICON} size={18} />
             </button>
@@ -889,13 +930,15 @@ export function App() {
               tags={byId}
               onTag={go}
               selected={selected}
+              checked={selection?.ids}
+              onToggle={trash ? undefined : toggleRow}
               profile={profile}
               agents={agentByName}
               onSelect={select}
               onOpen={openThread}
               onOpenImage={openImage}
               menuId={feedMenu ? postMenu.id : undefined}
-              onContextMenu={trash ? undefined : (id, at) => setPostMenu({ id, at })}
+              onContextMenu={trash || selection ? undefined : (id, at) => setPostMenu({ id, at })}
             />
           )}
           {loaded && hasMore ? (
@@ -907,7 +950,7 @@ export function App() {
           ) : null}
         </div>
         {listOnly && <div class="toast-anchor">{notice}</div>}
-        <div class="composer-slot" hidden={trash || articles || favorites || tasks}>
+        <div class="composer-slot" hidden={!!selection || trash || articles || favorites || tasks}>
           <Composer tags={tags} viewTag={viewTag} onCreateTag={createTag} agents={agents} inputRef={draftRef} onPosted={posted} />
         </div>
       </section>
@@ -1138,7 +1181,13 @@ export function App() {
             Copy text
           </button>
           <div class="menu-sep" role="separator" />
-          <button class="menu-item danger" role="menuitem" onClick={menuAct(() => removePost(menuPost))}>
+          {feedMenu && (
+            <button class="menu-item" role="menuitem" onClick={menuAct(() => toggleRow(menuPost.id))}>
+              <Glyph d="M14.5 8a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0M5 8l2 2 4-4" />
+              Select
+            </button>
+          )}
+          <button class="menu-item danger" role="menuitem" onClick={menuAct(() => removePosts(new Set([menuPost.id])))}>
             <Glyph d={TRASH_ICON} />
             Delete
           </button>
