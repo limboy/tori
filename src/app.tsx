@@ -822,12 +822,9 @@ export function App() {
               Empty<span> Trash</span>
             </button>
           ) : null}
-          {articles ? (
-            <button class="write-btn" aria-label="Write article" title="Write article" disabled={!!writing} onClick={startArticle}>
-              <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true">
-                <path d="M7 2.5v9M2.5 7h9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-              </svg>
-              <span>Write article</span>
+          {view === "activities" || articles ? (
+            <button class="write-btn icon" aria-label="Write article" title="Write article" disabled={!!writing} onClick={startArticle}>
+              <Glyph d={EDIT_ICON} />
             </button>
           ) : null}
         </header>
@@ -910,7 +907,7 @@ export function App() {
           ) : null}
         </div>
         {listOnly && <div class="toast-anchor">{notice}</div>}
-        <div class="composer-slot" hidden={trash || articles}>
+        <div class="composer-slot" hidden={trash || articles || favorites || tasks}>
           <Composer tags={tags} viewTag={viewTag} onCreateTag={createTag} agents={agents} inputRef={draftRef} onPosted={posted} />
         </div>
       </section>

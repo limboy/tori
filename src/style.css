@@ -104,6 +104,7 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; -
 .timeline { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
 .timeline > .head { container-type: inline-size; }
 .timeline .head .write-btn { padding: 0 10px; }
+.timeline .head .write-btn.icon { width: 28px; padding: 0; justify-content: center; }
 @container (max-width: 242px) {
   .timeline .head button > span { display: none; }
   .timeline .head .write-btn { width: 28px; justify-content: center; padding: 0; }
