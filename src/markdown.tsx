@@ -8,12 +8,14 @@ import type { ComponentChildren } from "preact";
 import { MediaFigure, MediaSet, UPLOADING, Uploading, refOf, setClose, setOpen, type MediaHost, type Ref } from "./media";
 
 /** A list item; a task's has done, and the line of the body it is on. */
-type Item = { text: string; done?: boolean; line: number };
+type Item = { text: string; done?: boolean; line: number; children: ListBlock[] };
+/** A list and the items in it, with any lists nested under its items. */
+type ListBlock = { t: "ul" | "ol"; items: Item[] };
 
 type Block =
   | { t: "p"; text: string }
   | { t: "quote"; text: string }
-  | { t: "ul" | "ol"; items: Item[] }
+  | ListBlock
   | { t: "code"; text: string }
   | { t: "h"; level: 1 | 2 | 3; text: string }
   | { t: "hr" }
@@ -21,10 +23,15 @@ type Block =
   | { t: "set"; refs: Ref[]; rows: number[] | null }
   | { t: "uploading" };
 
-function parse(src: string, article = false): Block[] {
+/** How far a line is indented, with a tab counting as two spaces. */
+const indentWidth = (s: string) =>
+  [...s].reduce((n, c) => n + (c === "\t" ? 2 : 1), 0);
+
+export function parse(src: string, article = false): Block[] {
   const out: Block[] = [];
   let para: string[] | null = null;
-  let list: { t: "ul" | "ol"; items: Item[] } | null = null;
+  // The open lists, outermost first. Each knows the item that owns it.
+  let lists: { indent: number; list: ListBlock; owner: Item | null; last: Item | null }[] = [];
   let code: string[] | null = null;
   // The set being read, with the lines in it that aren't pictures.
   let set: { refs: Ref[]; rows: number[] | null } | null = null;
@@ -37,8 +44,7 @@ function parse(src: string, article = false): Block[] {
     para = null;
   };
   const endList = () => {
-    if (list) out.push(list);
-    list = null;
+    lists = [];
   };
   const lines = src.split("\n");
   for (let n = 0; n < lines.length; n++) {
@@ -102,17 +108,46 @@ function parse(src: string, article = false): Block[] {
       else out.push({ t: "quote", text: q[1] ?? "" });
       continue;
     }
-    const li = /^\s*(?:([-*•])|(\d+)[.)])\s+(.*)$/.exec(line);
+    const li = /^(\s*)(?:([-*•])|(\d+)[.)])\s+(.*)$/.exec(line);
     if (li) {
       endPara();
-      const t = li[1] ? "ul" : "ol";
-      if (!list || list.t !== t) {
-        endList();
-        list = { t, items: [] };
-      }
-      const text = li[3] ?? "";
+      const indent = indentWidth(li[1] ?? "");
+      const t: "ul" | "ol" = li[2] ? "ul" : "ol";
+      const text = li[4] ?? "";
       const task = /^\[([ xX])\](?:\s+(.*))?$/.exec(text);
-      list.items.push(task ? { text: task[2] ?? "", done: task[1] !== " ", line: n } : { text, line: n });
+      const item: Item = task
+        ? { text: task[2] ?? "", done: task[1] !== " ", line: n, children: [] }
+        : { text, line: n, children: [] };
+      let top = lists[lists.length - 1];
+      if (!top) {
+        const list: ListBlock = { t, items: [item] };
+        out.push(list);
+        lists.push({ indent, list, owner: null, last: item });
+      } else if (indent > top.indent) {
+        // A deeper line nests its list under the item just above.
+        const owner = top.last!;
+        const list: ListBlock = { t, items: [item] };
+        owner.children.push(list);
+        lists.push({ indent, list, owner, last: item });
+      } else {
+        while (lists.length > 1 && indent < lists[lists.length - 1]!.indent) lists.pop();
+        top = lists[lists.length - 1]!;
+        if (indent > top.indent) {
+          const owner = top.last!;
+          const list: ListBlock = { t, items: [item] };
+          owner.children.push(list);
+          lists.push({ indent, list, owner, last: item });
+        } else if (t !== top.list.t) {
+          // A different marker starts a new list beside the old one.
+          const list: ListBlock = { t, items: [item] };
+          if (top.owner) top.owner.children.push(list);
+          else out.push(list);
+          lists[lists.length - 1] = { indent: top.indent, list, owner: top.owner, last: item };
+        } else {
+          top.list.items.push(item);
+          top.last = item;
+        }
+      }
       continue;
     }
     if (!line.trim()) {
@@ -240,8 +275,10 @@ function withoutLinkLines(src: string, ids: string[]) {
 
 /** How many tasks a post's text has left to tick, as it shows them. */
 export function openTasks(src: string) {
+  const count = (list: ListBlock): number =>
+    list.items.reduce((n, it) => n + (it.done === false ? 1 : 0) + it.children.reduce((m, c) => m + count(c), 0), 0);
   let n = 0;
-  for (const b of parse(src)) if (b.t === "ul" || b.t === "ol") n += b.items.filter((it) => it.done === false).length;
+  for (const b of parse(src)) if (b.t === "ul" || b.t === "ol") n += count(b);
   return n;
 }
 
@@ -273,6 +310,37 @@ export function Markdown({
 }) {
   const media = host ?? { files: new Map() };
   const inline = (s: string) => inlineOf(s, onOpenPost, inList);
+  const list = (b: ListBlock, key: string | number): ComponentChildren => {
+    const List = b.t;
+    const tasks = b.items.every((it) => it.done !== undefined);
+    return (
+      <List key={key} class={tasks ? "tasks" : undefined}>
+        {b.items.map((it) => (
+          <li key={it.line} class={it.done === undefined ? undefined : "task" + (it.done ? " done" : "")}>
+            {it.done === undefined ? (
+              inline(it.text)
+            ) : (
+              <div class="task-row">
+                {inList ? (
+                  <span>{it.done ? "☑" : "☐"}</span>
+                ) : (
+                  <input
+                    type="checkbox"
+                    checked={it.done}
+                    disabled={!onToggle}
+                    aria-label={it.text || "Task"}
+                    onChange={(e) => onToggle?.(it.line, e.currentTarget.checked)}
+                  />
+                )}
+                <span class="task-text">{inline(it.text)}</span>
+              </div>
+            )}
+            {it.children.map((c, j) => list(c, `${it.line}-${j}`))}
+          </li>
+        ))}
+      </List>
+    );
+  };
   const blocks = parse(cards?.length ? withoutLinkLines(text, cards) : text, article);
   if (!blocks.length) return null;
   return (
@@ -307,34 +375,8 @@ export function Markdown({
               </pre>
             );
           case "ul":
-          case "ol": {
-            const List = b.t;
-            const tasks = b.items.every((it) => it.done !== undefined);
-            return (
-              <List key={i} class={tasks ? "tasks" : undefined}>
-                {b.items.map((it) =>
-                  it.done === undefined ? (
-                    <li key={it.line}>{inline(it.text)}</li>
-                  ) : (
-                    <li key={it.line} class={"task" + (it.done ? " done" : "")}>
-                      {inList ? (
-                        <span>{it.done ? "☑" : "☐"}</span>
-                      ) : (
-                        <input
-                          type="checkbox"
-                          checked={it.done}
-                          disabled={!onToggle}
-                          aria-label={it.text || "Task"}
-                          onChange={(e) => onToggle?.(it.line, e.currentTarget.checked)}
-                        />
-                      )}
-                      <span>{inline(it.text)}</span>
-                    </li>
-                  ),
-                )}
-              </List>
-            );
-          }
+          case "ol":
+            return list(b, i);
         }
       })}
     </div>
