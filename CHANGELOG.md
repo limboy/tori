@@ -3,6 +3,17 @@
 Each version's section is what Tori's update window shows when that version
 is out. Add one, under a `## <version>` heading, before tagging a release.
 
+## 0.8.0
+
+- Tags are back, and they nest: type `#` in the composer or choose Add tag to file a post or article, and click a tag to see its posts, articles and replies, including those in tags nested under it. Type `#work/ideas` to nest ideas under work; drag tags to reorder siblings, right-click to edit, add a nested tag or delete, and collapse a tag to hide its children.
+- A new Untagged view lists posts and articles with no tags, and writing in a tag's view files the new post under that tag.
+- Pin a post or article from its menu to keep it at the top of the timeline, above newer posts. Use `tori post pin` and `tori post unpin` from the command line.
+- Tags and pinned posts sync through iCloud with the iPhone and iPad app, and exports include tags.
+- The command line has new `tori tag` commands to list, create, edit, delete and reorder tags, and `--tag` filters on `tori post list`, `tori search`, `tori task list` and `tori days`.
+- Picking a post now opens its thread in place of the list. Back returns to where you were in the list, with the post you just read selected.
+- On iPhone and iPad: browse, create, edit, delete and nest tags from the sidebar; add tags while composing; pin posts and articles; set the font and text size for posts and the composer in Settings; and see compact relative times like 5m and 2h on posts and comments.
+- Thread and comment spacing is tighter, post previews and linked post references use the full post text size, and the sidebar collapses into an overlay below 720 px.
+
 ## 0.7.2
 
 - On iPhone and iPad, comment or reply right in the thread from the composer at the bottom, with photos, files and tasks; tap a comment's Reply button to answer it, or switch back to commenting on the post. Buttons now say Comment or Reply to match.
