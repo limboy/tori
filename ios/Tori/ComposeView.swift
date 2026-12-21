@@ -104,10 +104,13 @@ struct ComposeView: View {
                         createAndApplyHash(hash, name: name)
                     }
                 }
-                TagChipBar(selected: $selectedTags) {
-                    pickingTags = true
-                }
+                TagChipBar(selected: $selectedTags, showAddButton: false)
                 AttachmentStrip(draft: attachments)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if field != nil {
+                    composerToolbar
+                }
             }
             .navigationTitle(navigationTitle)
             .navigationBarTitleDisplayMode(.inline)
@@ -121,7 +124,7 @@ struct ComposeView: View {
             .onChange(of: text) { old, new in
                 if let continued = ListContinuation.apply(old: old, new: new) { insert(continued) }
             }
-            .confirmationDialog("Discard this \(article ? "article" : "post")?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+            .alert("Discard this \(article ? "article" : "post")?", isPresented: $confirmDiscard) {
                 Button("Discard Changes", role: .destructive) { dismiss() }
                 Button("Keep Editing", role: .cancel) {}
             }
@@ -150,32 +153,53 @@ struct ComposeView: View {
             Button(isNew ? "Post" : "Save", action: submit)
                 .disabled(!canPost)
         }
-        ToolbarItemGroup(placement: .keyboard) {
-            AttachmentButtons(draft: attachments) {
-                insert(ListContinuation.addTask(to: text))
-            }
-            Button {
-                pickingTags = true
-            } label: {
-                Label("Tag", systemImage: "tag")
-            }
-            if isNew {
-                Button {
-                    withAnimation(.snappy) { article.toggle() }
-                    field = article ? .title : .text
-                } label: {
-                    Label(article ? "Make a Post" : "Make an Article", systemImage: article ? "doc.richtext.fill" : "doc.richtext")
+    }
+
+    private var composerToolbar: some View {
+        HStack(spacing: 0) {
+            HStack(spacing: 0) {
+                toolbarButton("Photos", "photo.on.rectangle") { attachments.pickingPhotos = true }
+                    .disabled(attachments.loading)
+                toolbarButton("Attach File", "paperclip") { attachments.importing = true }
+                toolbarButton("Add Task", "checklist") {
+                    insert(ListContinuation.addTask(to: text))
+                }
+                toolbarButton("Tag", "number") { pickingTags = true }
+                if isNew {
+                    toolbarButton(article ? "Make a Post" : "Make an Article", article ? "doc.richtext.fill" : "doc.richtext") {
+                        withAnimation(.snappy) { article.toggle() }
+                        field = article ? .title : .text
+                    }
                 }
             }
-            Spacer()
+            Spacer(minLength: 8)
             if attachments.loading {
                 ProgressView()
+                    .frame(width: 36, height: 44)
             } else if trimmed.count > limit - 500 {
                 Text("\(limit - trimmed.count)")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(trimmed.count > limit ? .red : .secondary)
+                    .padding(.trailing, 4)
             }
+            toolbarButton("Hide Keyboard", "keyboard.chevron.compact.down") { field = nil }
         }
+        .padding(.horizontal, 6)
+        .frame(height: 48)
+        .glass(in: Capsule())
+        .padding(.horizontal, 8)
+        .padding(.bottom, 8)
+    }
+
+    private func toolbarButton(_ title: String, _ systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 19))
+                .frame(width: 38, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
     }
 
     /// Replaces the text and puts the cursor at its end.

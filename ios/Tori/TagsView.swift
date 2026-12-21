@@ -368,6 +368,8 @@ struct TagPickerSheet: View {
                                     .foregroundStyle(.tint)
                             }
                         }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -385,6 +387,8 @@ struct TagPickerSheet: View {
                             Text("Create “\(createName)”")
                                 .foregroundStyle(.primary)
                         }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
