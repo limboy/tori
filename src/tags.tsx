@@ -292,13 +292,15 @@ function TagMenu(props: {
   }, [props.onClose]);
 
   const pick = (i: number) => {
-    input.current?.focus();
     const t = items[i];
-    if (t) props.onToggle(t.id);
-    else if (create) {
+    if (t) {
+      props.onToggle(t.id);
+      props.onClose();
+    } else if (create) {
       props.onCreate(create);
       setQ("");
       setHi(0);
+      props.onClose();
     }
   };
 
@@ -327,7 +329,10 @@ function TagMenu(props: {
           }
         }}
       />
-      <TagOptions items={items} selected={props.selected} hi={hi} create={create} onPick={props.onToggle} onCreate={() => pick(items.length)} onHover={setHi} />
+      <TagOptions items={items} selected={props.selected} hi={hi} create={create} onPick={(id) => {
+        props.onToggle(id);
+        props.onClose();
+      }} onCreate={() => pick(items.length)} onHover={setHi} />
     </div>
   );
 }

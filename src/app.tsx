@@ -812,9 +812,8 @@ export function App() {
           {viewTag && <Tile tag={viewTag} />}
           <div class="timeline-title">
             <span class="title">{title}</span>
-            <span class="sub" title={sub}>{sub}</span>
+            {!viewTag && <span class="sub" title={sub}>{sub}</span>}
           </div>
-          {viewTag && <button class="ghost" onClick={() => setEditor({ tag: viewTag })}>Edit tag</button>}
           {trash && counts.trash ? (
             <button class="ghost" aria-label="Empty Trash" onClick={emptyTrash}>
               Empty<span> Trash</span>
