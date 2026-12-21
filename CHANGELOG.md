@@ -3,6 +3,12 @@
 Each version's section is what Tori's update window shows when that version
 is out. Add one, under a `## <version>` heading, before tagging a release.
 
+## 0.8.2
+
+- Articles now publish as you type, and clearing both the title and text deletes the article.
+- The article editor has a simpler layout with no save status line, and its header can be dragged to move the window.
+- Activities now has a subtle pen button for writing an article, the composer is hidden in Favorites and Tasks, and the pen icon is easier to spot.
+
 ## 0.8.1
 
 - In the article editor, the caret now stays the height of the text, including on a new empty line and while composing with an input method.
