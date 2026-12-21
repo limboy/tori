@@ -136,54 +136,6 @@ struct FeedView: View {
     private func row(_ post: Post) -> some View {
         let store = model.store
         PostRow(post: post, style: isTrash ? .trash : .feed)
-            .swipeActions(edge: .leading) {
-                if isTrash {
-                    Button {
-                        model.perform { try store.restore(post.id) }
-                    } label: {
-                        Label("Restore", systemImage: "arrow.uturn.backward")
-                    }
-                    .tint(.blue)
-                } else {
-                    Button {
-                        model.perform { try store.setFavorite(post.id, !post.favorite) }
-                    } label: {
-                        Label(post.favorite ? "Unfavorite" : "Favorite", systemImage: post.favorite ? "heart.slash" : "heart.fill")
-                    }
-                    .tint(Color.favorite)
-                    if !post.isReply {
-                        Button {
-                            model.perform { try store.setPinned(post.id, !post.pinned) }
-                        } label: {
-                            Label(post.pinned ? "Unpin" : "Pin", systemImage: post.pinned ? "pin.slash.fill" : "pin.fill")
-                        }
-                        .tint(Color.pin)
-                    }
-                }
-            }
-            .swipeActions(edge: .trailing) {
-                if isTrash {
-                    Button(role: .destructive) {
-                        purging = post
-                    } label: {
-                        Label("Delete Forever", systemImage: "trash")
-                    }
-                } else {
-                    Button(role: .destructive) {
-                        model.perform { try store.delete(post.id) }
-                    } label: {
-                        Label("Delete", systemImage: "trash")
-                    }
-                    if !post.deleted {
-                        Button {
-                            navigator.open(post.id, replying: true)
-                        } label: {
-                            Label(post.isReply ? "Reply" : "Comment", systemImage: "arrowshape.turn.up.left")
-                        }
-                        .tint(.accentColor)
-                    }
-                }
-            }
             .contextMenu {
                 if isTrash {
                     Button { model.perform { try store.restore(post.id) } } label: {
