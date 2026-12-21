@@ -147,6 +147,10 @@ func TestCloudRoundTrip(t *testing.T) {
 	if err != nil || string(data) != "photo" || media[1].Text != "pasted" {
 		t.Fatalf("media %v %s %v", media, data, err)
 	}
+	tag := starterTags[0].ID
+	if _, err = b.Update(p.ID, NewPost{Body: p.Body, Attachments: []string{image.ID, text.ID}, Tags: []string{tag}}); err != nil {
+		t.Fatal(err)
+	}
 	if err = b.SetFavorite(p.ID, true); err != nil {
 		t.Fatal(err)
 	}
@@ -162,6 +166,9 @@ func TestCloudRoundTrip(t *testing.T) {
 	page, err = a.List(Query{View: "activities"})
 	if err != nil || len(page.Posts) != 1 || !page.Posts[0].Favorite || !page.Posts[0].Pinned || page.Posts[0].Body != "edited" {
 		t.Fatalf("merge %+v %v", page, err)
+	}
+	if tagged, err := b.List(Query{View: tag}); err != nil || len(tagged.Posts) != 1 || tagged.Posts[0].Body != "edited" {
+		t.Fatalf("remote edit lost local tag: %+v %v", tagged, err)
 	}
 	if err = a.Delete(p.ID); err != nil {
 		t.Fatal(err)
@@ -191,6 +198,9 @@ func TestCloudRoundTrip(t *testing.T) {
 		t.Fatalf("purged media %v %v", items, err)
 	}
 	var n int
+	if err = b.s.db.QueryRow("SELECT COUNT(*) FROM post_tags WHERE deleted_at IS NULL").Scan(&n); err != nil || n != 0 {
+		t.Fatal("remote purge left active tags", n, err)
+	}
 	if err = b.s.db.QueryRow("SELECT COUNT(*) FROM posts WHERE purged_at IS NOT NULL AND body='' AND favorite=0 AND pinned=0").Scan(&n); err != nil || n != 1 {
 		t.Fatal("purge lost", n, err)
 	}
@@ -216,7 +226,9 @@ func TestCloudConflictAndReplay(t *testing.T) {
 	if _, err = a.Update(post.ID, makePost("one")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = b.Update(post.ID, makePost("two")); err != nil {
+	local := makePost("two")
+	local.Tags = []string{starterTags[0].ID}
+	if _, err = b.Update(post.ID, local); err != nil {
 		t.Fatal(err)
 	}
 	runSync(t, a.s, server)
@@ -239,6 +251,9 @@ func TestCloudConflictAndReplay(t *testing.T) {
 		if !labels["one"] || !labels["two"] {
 			t.Fatal(labels)
 		}
+	}
+	if tagged, err := b.List(Query{View: local.Tags[0]}); err != nil || len(tagged.Posts) != 2 {
+		t.Fatalf("conflict copy lost local tags: %+v %v", tagged, err)
 	}
 	if len(server.log) != 3 {
 		t.Fatalf("replay created uploads %d", len(server.log))

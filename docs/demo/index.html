@@ -33,13 +33,22 @@
   if (params.has("dark")) document.documentElement.style.colorScheme = "dark";
 
   const listeners = {};
+  const tags = [
+    { id: "ideas", name: "Ideas", icon: "💡", color: "#7d5bd0" },
+    { id: "reading", name: "Reading", icon: "📖", color: "#5f7fa8" },
+    { id: "questions", name: "Questions", icon: "⁉️", color: "#3f9b5c" },
+    { id: "decisions", name: "Decisions", icon: "🧭", color: "#c4473a" },
+    { id: "garden", name: "Garden", icon: "🌱", color: "#1f8a9e" },
+    { id: "silkies", name: "Garden/Silkies", icon: "🐔", color: "#c9962a" },
+  ];
+
   const day = 86400000;
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const at = (daysAgo, h, m) => today.getTime() - daysAgo * day + (h * 60 + m) * 60000;
   const img = (id, name) => ({ id, kind: "image", name, mime: "image/svg+xml", size: 48000, url: `/docs/demo/${name}` });
 
   let nid = 1;
-  const post = (createdAt, body, attachments = [], replyTo = "") => ({ id: "p_demo" + String(nid++).padStart(2, "0"), createdAt, body, favorite: false, attachments, replyTo });
+  const post = (createdAt, body, attachments = [], replyTo = "") => ({ id: "p_demo" + String(nid++).padStart(2, "0"), createdAt, body, favorite: false, tags: [], attachments, replyTo });
   let posts = [
     post(at(4, 9, 12), "> The best way to have a good idea is to have lots of ideas.\n\nLinus Pauling. Copying this into every notebook I own."),
     post(at(4, 18, 40), "Seed order arrived: three kinds of strawberries, sugar snap peas, and far too many sunflowers."),
@@ -56,11 +65,13 @@
   const garden = post(at(0, 9, 45), "The silkies found the strawberry bed. Fence goes up this weekend.", [img("a1", "garden.svg")]);
   const asked = post(at(0, 10, 2), "@pi How can I keep notes on what I read without turning it into homework?");
   const answer = post(at(0, 10, 3), "Try **one line per sitting**. Jot down the page number and the one thing you’d tell a friend.\n\nIf the same thought keeps coming back, give it a post of its own.", [], asked.id);
+  garden.tags = ["silkies"];
+  asked.tags = answer.tags = ["reading"];
   posts.push(garden, asked, { ...answer, author: "pi" },
     post(at(0, 10, 8), "Page 40. I finally looked up at the trees outside the station.", [], answer.id),
     {
       ...post(at(0, 10, 30), "Coffee, then the long walk along the river. A heron stood perfectly still for ten minutes and caught nothing.\n\n![First light at the bend](tori://file/a_river)\n\nI was halfway home before I realized I’d stood still for ten minutes, too.", [img("a_river", "river.svg")]),
-      title: "Ten minutes with a heron", favorite: true,
+      title: "Ten minutes with a heron", tags: ["ideas"], favorite: true,
     },
   );
 
@@ -104,6 +115,32 @@
     emit("posts");
     return true;
   };
+  // Tags nest by name: a tag's view and count take in the tags under it.
+  const fold = (s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+  const under = (name, parent) => fold(name).startsWith(fold(parent) + "/");
+  const cleanName = (raw) => {
+    const parts = raw.split("/").map((x) => x.trim().replace(/\s+/g, " "));
+    if (parts.some((p) => !p)) throw new Error(parts.length === 1 ? "give the tag a name" : "a nested tag needs a name between each /");
+    if (parts.some((p) => [...p].length > 40)) throw new Error(parts.length === 1 ? "tag names are 40 characters at most" : "each part of a nested tag is 40 characters at most");
+    if (parts.length > 5) throw new Error("tags nest 5 deep at most");
+    return parts.join("/");
+  };
+  const ensureParents = (name, icon, color) => {
+    const parts = name.split("/");
+    let prefix = "";
+    for (const part of parts.slice(0, -1)) {
+      const want = prefix ? prefix + "/" + part : part;
+      const existing = tags.find((t) => fold(t.name) === fold(want));
+      if (existing) prefix = existing.name;
+      else {
+        tags.push({ id: "t" + nid++, name: want, icon, color });
+        prefix = want;
+      }
+    }
+    return prefix ? prefix + "/" + parts[parts.length - 1] : name;
+  };
+  const subtree = (id) => { const t = tags.find((x) => x.id === id); return new Set(t ? tags.filter((x) => x === t || under(x.name, t.name)).map((x) => x.id) : [id]); };
+  const tagged = (p, id) => { const ids = subtree(id); return p.tags.some((x) => ids.has(x)); };
   const emit = (what) => (listeners["tori:changed"] || []).forEach((f) => f({ what }));
   const openTasks = (p) => p.body.match(/^- \[ \]/gm)?.length ?? 0;
   const inView = (view) => {
@@ -113,14 +150,46 @@
     if (view === "articles") return live().filter((p) => p.title);
     if (view === "favorites") return live().filter((p) => p.favorite);
     if (view === "tasks") return live().filter(openTasks);
+    if (view === "untagged") return live().filter((p) => !p.tags.length);
+    if (tags.some((t) => t.id === view)) return live().filter((p) => tagged(p, view));
     return live();
   };
   const api = {
+    "Tags.List": () => tags.map((t) => ({ ...t, count: live().filter((p) => tagged(p, t.id)).length })),
+    "Tags.Create": (i) => {
+      const raw = cleanName(i.name);
+      const icon = (i.icon || "").trim() || "🏷️";
+      const color = /^#[0-9a-fA-F]{6}$/.test(i.color || "") ? i.color : "#55555c";
+      if (tags.some((t) => fold(t.name) === fold(raw))) throw new Error(`there is already a tag named "${raw}"`);
+      const name = ensureParents(raw, icon, color);
+      const t = { id: "t" + nid++, name, icon, color }; tags.push(t); emit("tags"); return { ...t, count: 0 };
+    },
+    "Tags.Update": (id, i) => {
+      const t = tags.find((x) => x.id === id);
+      if (!t) throw new Error("not found");
+      const raw = cleanName(i.name);
+      const icon = (i.icon || "").trim() || "🏷️";
+      const color = /^#[0-9a-fA-F]{6}$/.test(i.color || "") ? i.color : "#55555c";
+      const old = t.name;
+      if (under(raw, old)) throw new Error("a tag can't go inside itself");
+      const nested = raw !== old ? tags.filter((x) => x.id !== id && under(x.name, old)) : [];
+      if (nested.some((x) => (raw + x.name.slice(old.length)).split("/").length > 5)) throw new Error("tags nest 5 deep at most");
+      const conflicts = [raw, ...nested.map((x) => raw + x.name.slice(old.length))];
+      for (const c of conflicts) {
+        if (tags.some((x) => x.id !== id && !nested.includes(x) && fold(x.name) === fold(c))) throw new Error(`there is already a tag named "${c}"`);
+      }
+      const name = ensureParents(raw, icon, color);
+      nested.forEach((x) => (x.name = name + x.name.slice(old.length)));
+      Object.assign(t, { name, icon, color });
+      emit("tags");
+    },
+    "Tags.Delete": (id) => { const ids = subtree(id); tags.splice(0, tags.length, ...tags.filter((t) => !ids.has(t.id))); posts.forEach((p) => (p.tags = p.tags.filter((x) => !ids.has(x)))); emit("tags"); },
+    "Tags.Reorder": (ids) => { tags.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)); emit("tags"); },
     "Posts.Counts": () => ({
       all: live().length, activities: inView("activities").length,
       posts: inView("posts").length, articles: inView("articles").length,
       tasks: live().reduce((sum, p) => sum + openTasks(p), 0),
-      favorites: inView("favorites").length, trash: trashed().length,
+      untagged: inView("untagged").length, favorites: inView("favorites").length, trash: trashed().length,
     }),
     "Posts.List": (q) => {
       let ps = inView(q.view).sort((a, b) => b.createdAt - a.createdAt);
@@ -137,7 +206,16 @@
       const out = [];
       for (const p of ps.slice().sort((a, b) => a.createdAt - b.createdAt)) {
         const d = new Date(p.createdAt);
-        const day = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+        const tags = [
+    { id: "ideas", name: "Ideas", icon: "💡", color: "#7d5bd0" },
+    { id: "reading", name: "Reading", icon: "📖", color: "#5f7fa8" },
+    { id: "questions", name: "Questions", icon: "⁉️", color: "#3f9b5c" },
+    { id: "decisions", name: "Decisions", icon: "🧭", color: "#c4473a" },
+    { id: "garden", name: "Garden", icon: "🌱", color: "#1f8a9e" },
+    { id: "silkies", name: "Garden/Silkies", icon: "🐔", color: "#c9962a" },
+  ];
+
+  const day = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
         if (out.length && out[out.length - 1].day === day) out[out.length - 1].count++;
         else out.push({ day, count: 1 });
       }
@@ -145,6 +223,7 @@
     },
     "Posts.Create": (i) => {
       const p = post(Date.now(), i.body.trim(), [], i.replyTo ? target(i.replyTo) : "");
+      Object.assign(p, { tags: i.tags, title: i.title });
       posts.push(p);
       emit("posts");
       return shown(p);
@@ -152,7 +231,7 @@
     "Posts.Update": (id, i) => {
       const p = posts.find((p) => p.id === id);
       const all = [...p.attachments];
-      Object.assign(p, { body: i.body.trim(), attachments: i.attachments.map((a) => all.find((x) => x.id === a) ?? { id: a, kind: "text", name: "Pasted text", mime: "text/plain", size: 0, text: "" }) });
+      Object.assign(p, { tags: i.tags, title: i.title, body: i.body.trim(), attachments: i.attachments.map((a) => all.find((x) => x.id === a) ?? { id: a, kind: "text", name: "Pasted text", mime: "text/plain", size: 0, text: "" }) });
       emit("posts");
       return shown(p);
     },

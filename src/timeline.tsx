@@ -1,11 +1,12 @@
 import type { TargetedMouseEvent } from "preact";
 import { useMemo } from "preact/hooks";
 import { ArticleCard, readTime } from "./article";
+import { PostTags } from "./tags";
 import { Avatar } from "./avatar";
 import { snippet } from "./composer";
 import { LikeIcon, PinIcon, ReplyIcon } from "./icons";
 import { Markdown, postLinks } from "./markdown";
-import type { Agent, Attachment, Post, Profile } from "./mygo";
+import type { Agent, Attachment, Post, Profile, Tag } from "./mygo";
 
 export const POSTS_ICON = "M3 4.5h10M3 8h10M3 11.5h6";
 
@@ -80,6 +81,8 @@ export function LinkedPosts({ post, onOpen }: { post: Post; onOpen: OpenPost }) 
 
 type TimelineProps = {
   posts: Post[];
+  tags: Map<string, Tag>;
+  onTag: (id: string) => void;
   selected: string;
   profile: Profile;
   agents: Map<string, Agent>;
@@ -143,6 +146,7 @@ function Preview(props: Omit<TimelineProps, "posts"> & { post: Post; tabbable: b
       </div>
       <ImageStrip images={images} onOpen={onOpenImage} />
       <LinkedPosts post={post} onOpen={onOpen} />
+      <PostTags ids={post.tags} tags={props.tags} onTag={props.onTag} />
     </article>
   );
 }

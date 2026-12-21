@@ -14,7 +14,7 @@ test("keeps the open row through refreshes and returns to the list when it goes"
 
 const filters = { view: "posts", search: "notes", from: 12, to: 42 };
 const posts = Array.from({ length: 252 }, (_, n): Post => ({
-  id: String(252 - n), createdAt: 40, body: "notes", favorite: false, pinned: false, attachments: [], replyTo: "", replies: 0,
+  id: String(252 - n), createdAt: 40, body: "notes", favorite: false, pinned: false, tags: [], attachments: [], replyTo: "", replies: 0,
 }));
 
 test("refresh retains loaded rows past the service limit, keeping filters and the cursor", async () => {

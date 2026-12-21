@@ -14,6 +14,7 @@ import (
 type exportFile struct {
 	App        string         `json:"app"`
 	ExportedAt time.Time      `json:"exportedAt"`
+	Tags       []Tag          `json:"tags"`
 	Posts      []exportedPost `json:"posts"`
 }
 
@@ -25,6 +26,7 @@ type exportedPost struct {
 	CreatedAt   time.Time            `json:"createdAt"`
 	Favorite    bool                 `json:"favorite,omitempty"`
 	Pinned      bool                 `json:"pinned,omitempty"`
+	Tags        []string             `json:"tags"`
 	Attachments []exportedAttachment `json:"attachments,omitempty"`
 	// ReplyTo is the ID of the post this one replies to; "deleted" for one
 	// that was removed for good.
@@ -41,7 +43,7 @@ type exportedAttachment struct {
 	Text string         `json:"text,omitempty"`
 }
 
-// export asks where to save, then writes every post as JSON, with
+// export asks where to save, then writes every tag and post as JSON, with
 // the attachments' files copied into a folder beside it.
 func (s *Store) export(win *mygo.Window) {
 	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
@@ -58,6 +60,14 @@ func (s *Store) export(win *mygo.Window) {
 
 func (s *Store) writeExport(path string) error {
 	defer s.read()()
+	tags, err := s.tags()
+	if err != nil {
+		return err
+	}
+	names := map[string]string{}
+	for _, t := range tags {
+		names[t.ID] = t.Name
+	}
 	posts, err := scanPosts(s.db.Query(`SELECT ` + postCols + ` FROM posts p WHERE p.deleted_at IS NULL AND p.purged_at IS NULL ORDER BY p.created_at, p.id`))
 	if err != nil {
 		return err
@@ -69,9 +79,12 @@ func (s *Store) writeExport(path string) error {
 	}
 
 	dirName := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)) + "-attachments"
-	out := exportFile{App: "Tori", ExportedAt: time.Now(), Posts: []exportedPost{}}
+	out := exportFile{App: "Tori", ExportedAt: time.Now(), Tags: tags, Posts: []exportedPost{}}
 	for _, p := range posts {
-		ep := exportedPost{ID: p.ID, Title: p.Title, Body: p.Body, CreatedAt: time.UnixMilli(p.CreatedAt), Favorite: p.Favorite, Pinned: p.Pinned, ReplyTo: p.ReplyTo, Author: p.Author}
+		ep := exportedPost{ID: p.ID, Title: p.Title, Body: p.Body, CreatedAt: time.UnixMilli(p.CreatedAt), Favorite: p.Favorite, Pinned: p.Pinned, Tags: []string{}, ReplyTo: p.ReplyTo, Author: p.Author}
+		for _, t := range p.Tags {
+			ep.Tags = append(ep.Tags, names[t])
+		}
 		for _, a := range p.Attachments {
 			ea := exportedAttachment{Kind: a.Kind, Name: a.Name, Mime: a.Mime, Text: a.Text}
 			if a.URL != "" {

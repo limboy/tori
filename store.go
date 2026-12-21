@@ -58,8 +58,6 @@ CREATE TABLE IF NOT EXISTS sync_meta (
 	value TEXT NOT NULL
 );
 
--- Tori no longer has tags. The tags and post_tags tables stay so that older
--- libraries keep what they hold; only the old upgrades below touch them.
 CREATE TABLE IF NOT EXISTS tags (
 	id         TEXT PRIMARY KEY,
 	name       TEXT NOT NULL,
@@ -133,6 +131,22 @@ CREATE INDEX IF NOT EXISTS attachments_dirty ON attachments(sync_state) WHERE sy
 const favoritesIndex = `CREATE INDEX IF NOT EXISTS posts_favorites ON posts(created_at, id)
 	WHERE favorite = 1 AND deleted_at IS NULL AND purged_at IS NULL`
 
+type starterTag struct {
+	ID       string
+	Position string
+	TagInput
+}
+
+// starterTags are created the first time Tori opens, so the sidebar shows
+// what tags are for. They use deterministic IDs and positions so multiple
+// devices converge cleanly, and can be renamed or deleted like any other.
+var starterTags = []starterTag{
+	{ID: "t_starter_ideas", Position: "a", TagInput: TagInput{Name: "Ideas", Icon: "💡", Color: "#7d5bd0"}},
+	{ID: "t_starter_reading", Position: "b", TagInput: TagInput{Name: "Reading", Icon: "📖", Color: "#5f7fa8"}},
+	{ID: "t_starter_questions", Position: "c", TagInput: TagInput{Name: "Questions", Icon: "⁉️", Color: "#3f9b5c"}},
+	{ID: "t_starter_decisions", Position: "d", TagInput: TagInput{Name: "Decisions", Icon: "🧭", Color: "#c4473a"}},
+}
+
 // OpenStore opens (or creates) the database in dir.
 func OpenStore(dir string) (*Store, error) {
 	files := filepath.Join(dir, "attachments")
@@ -177,7 +191,54 @@ func (s *Store) migrate() error {
 		return err
 	}
 	s.deviceID = dev
-	return nil
+	return s.restoreTagParents()
+}
+
+// Flat-tag libraries can have a path like Work/Ideas without a Work
+// row. Fill in the missing parents once, keeping the leaf IDs and links.
+func (s *Store) restoreTagParents() error {
+	var done bool
+	if err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM sync_meta WHERE key = 'nested_tags')`).Scan(&done); err != nil || done {
+		return err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	ids, err := queryStrings(tx, `SELECT id FROM tags WHERE deleted_at IS NULL AND instr(name, '/') > 0 ORDER BY length(name), position, id`)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		var in TagInput
+		if err := tx.QueryRow(`SELECT name, icon, color FROM tags WHERE id = ?`, id).Scan(&in.Name, &in.Icon, &in.Color); err != nil {
+			return err
+		}
+		clean, err := cleanTag(in)
+		if err != nil {
+			continue // Leave legacy names that aren't valid paths alone.
+		}
+		now := nowMs()
+		hlc, err := nextHLC(tx, s.deviceID, now)
+		if err != nil {
+			return err
+		}
+		name, _, err := ensureParents(tx, clean.Name, clean.Icon, clean.Color, now, hlc)
+		if err != nil {
+			return err
+		}
+		if name != in.Name {
+			// If both "A / B" and "A/B" exist, preserve them separately.
+			if _, err = tx.Exec(`UPDATE OR IGNORE tags SET name=?, updated_at=?, hlc=?, sync_state=1 WHERE id=?`, name, now, hlc, id); err != nil {
+				return err
+			}
+		}
+	}
+	if _, err = tx.Exec(`INSERT OR IGNORE INTO sync_meta(key,value) VALUES('nested_tags','1')`); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) upgradeSchema() error {
@@ -232,6 +293,13 @@ func (s *Store) upgradeSchema() error {
 		}
 		if _, err := tx.Exec(`INSERT INTO sync_meta (key, value) VALUES ('device_id', ?)`, newDeviceID()); err != nil {
 			return err
+		}
+		now := nowMs()
+		for _, t := range starterTags {
+			if _, err := tx.Exec(`INSERT INTO tags (id, name, icon, color, position, created_at, updated_at, hlc, sync_state) VALUES (?, ?, ?, ?, ?, ?, 0, ?, 1)`,
+				t.ID, t.Name, t.Icon, t.Color, t.Position, now, starterHLC); err != nil {
+				return err
+			}
 		}
 	case v > schemaVersion:
 		return fmt.Errorf("database schema v%d is newer than this version of Tori supports (v%d); update Tori", v, schemaVersion)
@@ -381,7 +449,7 @@ func (s *Store) Cleanup() error {
 }
 
 // purge removes for good the posts that cond, on posts, selects, tombstoning
-// them, their attachments and files. Replies to them keep a mark
+// them, their post_tags, attachments and files. Replies to them keep a mark
 // that they had one.
 func (s *Store) purge(cond string, args ...any) error {
 	tx, err := s.db.Begin()
@@ -443,6 +511,9 @@ func (s *Store) purge(cond string, args ...any) error {
 			postArgs = append(postArgs, id)
 		}
 		if _, err := tx.Exec(`UPDATE posts SET body = '', title = '', favorite = 0, pinned = 0, purged_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id IN (`+in+`)`, postArgs...); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE post_tags SET deleted_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE deleted_at IS NULL AND post_id IN (`+in+`)`, postArgs...); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(`UPDATE attachments SET post_id = NULL, file = '', text = '', blob_state = '', deleted_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE deleted_at IS NULL AND post_id IN (`+in+`)`, postArgs...); err != nil {

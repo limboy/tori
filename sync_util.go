@@ -14,11 +14,18 @@ import (
 const (
 	// deletedRef marks a reply_to target whose post was purged for good.
 	deletedRef = "deleted"
+	// starterHLC is the sentinel HLC assigned to deterministic starter tags so
+	// multiple devices converge on the same initial rows without extra churn.
+	starterHLC = "000000000000000-0000-0000000000000000"
 
 	ulidAlphabet = "0123456789abcdefghjkmnpqrstvwxyz"
+	posDigits    = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 )
 
-var ulidEncodeTable [256]int
+var (
+	ulidEncodeTable [256]int
+	posDigitIndex   [256]int
+)
 
 func init() {
 	for i := range ulidEncodeTable {
@@ -26,6 +33,12 @@ func init() {
 	}
 	for i := 0; i < len(ulidAlphabet); i++ {
 		ulidEncodeTable[ulidAlphabet[i]] = i
+	}
+	for i := range posDigitIndex {
+		posDigitIndex[i] = -1
+	}
+	for i := 0; i < len(posDigits); i++ {
+		posDigitIndex[posDigits[i]] = i
 	}
 }
 
@@ -263,4 +276,222 @@ func observeHLC(tx *sql.Tx, deviceID string, remote string, now int64) (string, 
 		return "", err
 	}
 	return hlc, nil
+}
+
+func validPosKey(s string) bool {
+	if s == "" || s[len(s)-1] == '0' {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if posDigitIndex[s[i]] < 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// posKeyBetween returns a fractional-index key strictly between a and b in ASCII order.
+// Empty a means open lower bound; empty b means open upper bound.
+// Every generated key uses posDigits and never ends in '0'.
+func posKeyBetween(a, b string) (string, error) {
+	if a != "" && !validPosKey(a) {
+		return "", fmt.Errorf("invalid position key %q", a)
+	}
+	if b != "" && !validPosKey(b) {
+		return "", fmt.Errorf("invalid position key %q", b)
+	}
+	if a != "" && b != "" && a >= b {
+		return "", fmt.Errorf("position keys out of order: %q >= %q", a, b)
+	}
+
+	if a == "" && b == "" {
+		return "a", nil
+	}
+	if a != "" && b == "" {
+		for i := 0; i < len(a); i++ {
+			if a[i] != 'z' {
+				return a[:i] + string(posDigits[posDigitIndex[a[i]]+1]), nil
+			}
+		}
+		return a + "V", nil
+	}
+	if a == "" && b != "" {
+		for i := 0; i < len(b); i++ {
+			if b[i] != '0' {
+				d := posDigitIndex[b[i]]
+				if d > 1 {
+					return b[:i] + string(posDigits[d/2]), nil
+				}
+				return b[:i] + "0V", nil
+			}
+		}
+		return "", fmt.Errorf("invalid position key %q", b)
+	}
+
+	var prefix strings.Builder
+	for i := 0; ; i++ {
+		da := 0
+		if i < len(a) {
+			da = posDigitIndex[a[i]]
+		}
+		db := posDigitIndex[b[i]]
+		if da == db {
+			prefix.WriteByte(posDigits[da])
+			continue
+		}
+		if db-da > 1 {
+			prefix.WriteByte(posDigits[(da+db)/2])
+			return prefix.String(), nil
+		}
+		// db - da == 1: keep da and find a suffix strictly greater than a[i+1:].
+		prefix.WriteByte(posDigits[da])
+		for j := i + 1; ; j++ {
+			if j >= len(a) {
+				prefix.WriteByte('V')
+				return prefix.String(), nil
+			}
+			c := posDigitIndex[a[j]]
+			if c < len(posDigits)-1 {
+				prefix.WriteByte(posDigits[(c+len(posDigits))/2])
+				return prefix.String(), nil
+			}
+			prefix.WriteByte('z')
+		}
+	}
+}
+
+// posKeysBetween generates n strictly increasing balanced fractional-index keys between a and b.
+func posKeysBetween(a, b string, n int) ([]string, error) {
+	if n <= 0 {
+		return nil, nil
+	}
+	out := make([]string, n)
+	var fill func(lo, hi string, l, r int) error
+	fill = func(lo, hi string, l, r int) error {
+		if l >= r {
+			return nil
+		}
+		mid := l + (r-l)/2
+		k, err := posKeyBetween(lo, hi)
+		if err != nil {
+			return err
+		}
+		out[mid] = k
+		if err := fill(lo, k, l, mid); err != nil {
+			return err
+		}
+		return fill(k, hi, mid+1, r)
+	}
+	if err := fill(a, b, 0, n); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+type tagPos struct {
+	id  string
+	pos string
+}
+
+// computeTagReorder computes minimal position updates to reorder active tags into desiredIDs.
+// It uses the Longest Strictly Increasing Subsequence (LIS) of existing valid positions so
+// unchanged items keep their positions and any duplicate/invalid positions are healed.
+func computeTagReorder(current []tagPos, desiredIDs []string) (map[string]string, error) {
+	posByID := make(map[string]string, len(current))
+	for _, c := range current {
+		posByID[c.id] = c.pos
+	}
+	ordered := make([]string, 0, len(current))
+	seen := make(map[string]bool, len(current))
+	for _, id := range desiredIDs {
+		if _, ok := posByID[id]; ok && !seen[id] {
+			seen[id] = true
+			ordered = append(ordered, id)
+		}
+	}
+	for _, c := range current {
+		if !seen[c.id] {
+			seen[c.id] = true
+			ordered = append(ordered, c.id)
+		}
+	}
+	if len(ordered) == 0 {
+		return map[string]string{}, nil
+	}
+
+	// Longest strictly increasing subsequence over valid existing positions.
+	n := len(ordered)
+	fixed := make([]bool, n)
+	tailsIdx := make([]int, 0, n)
+	prevIdx := make([]int, n)
+	for i := range prevIdx {
+		prevIdx[i] = -1
+	}
+	for i, id := range ordered {
+		p := posByID[id]
+		if !validPosKey(p) {
+			continue
+		}
+		// Binary search first element in tailsIdx with pos >= p (strictly increasing).
+		lo, hi := 0, len(tailsIdx)
+		for lo < hi {
+			mid := (lo + hi) / 2
+			if posByID[ordered[tailsIdx[mid]]] < p {
+				lo = mid + 1
+			} else {
+				hi = mid
+			}
+		}
+		if lo > 0 {
+			prevIdx[i] = tailsIdx[lo-1]
+		}
+		if lo == len(tailsIdx) {
+			tailsIdx = append(tailsIdx, i)
+		} else {
+			tailsIdx[lo] = i
+		}
+	}
+	for cur := func() int {
+		if len(tailsIdx) == 0 {
+			return -1
+		}
+		return tailsIdx[len(tailsIdx)-1]
+	}(); cur != -1; cur = prevIdx[cur] {
+		fixed[cur] = true
+	}
+
+	updates := map[string]string{}
+	prevBound := ""
+	i := 0
+	for i < n {
+		if fixed[i] {
+			prevBound = posByID[ordered[i]]
+			i++
+			continue
+		}
+		start := i
+		for i < n && !fixed[i] {
+			i++
+		}
+		nextBound := ""
+		if i < n {
+			nextBound = posByID[ordered[i]]
+		}
+		keys, err := posKeysBetween(prevBound, nextBound, i-start)
+		if err != nil {
+			return nil, err
+		}
+		for k := start; k < i; k++ {
+			id := ordered[k]
+			newPos := keys[k-start]
+			if posByID[id] != newPos {
+				updates[id] = newPos
+			}
+		}
+		if i < n {
+			prevBound = nextBound
+			i++
+		}
+	}
+	return updates, nil
 }

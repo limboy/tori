@@ -230,6 +230,12 @@ func (s *Store) putCloudPost(tx *sql.Tx, p cloudPost, created *[]string) error {
 	if err != nil {
 		return err
 	}
+	// Remote edits leave the local tags in place. A purge removes them.
+	if p.Purged != nil {
+		if err = setTags(tx, p.ID, nil, p.Updated, p.HLC); err != nil {
+			return err
+		}
+	}
 	if _, err = tx.Exec("DELETE FROM attachments WHERE post_id=?", p.ID); err != nil {
 		return err
 	}
@@ -254,6 +260,7 @@ func (s *Store) putCloudPost(tx *sql.Tx, p cloudPost, created *[]string) error {
 // Preserve both versions of competing content edits. The server version
 // keeps the original ID and replies. The local copy gets independent media.
 func (s *Store) copyConflict(tx *sql.Tx, p cloudPost, created *[]string) error {
+	original := p.ID
 	p.ID = newID("p")
 	p.Created = nowMs()
 	p.Updated = p.Created
@@ -273,5 +280,10 @@ func (s *Store) copyConflict(tx *sql.Tx, p cloudPost, created *[]string) error {
 			a.path = filepath.Join(s.files, a.path)
 		}
 	}
-	return s.putCloudPost(tx, p, created)
+	if err = s.putCloudPost(tx, p, created); err != nil {
+		return err
+	}
+	_, err = tx.Exec(`INSERT INTO post_tags(post_id,tag_id,updated_at,hlc,sync_state)
+		SELECT ?,tag_id,?,?,1 FROM post_tags WHERE post_id=? AND deleted_at IS NULL`, p.ID, p.Updated, p.HLC, original)
+	return err
 }

@@ -18,6 +18,13 @@ import (
 
 // ---- DTOs ----
 
+type cliTagRef struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Icon  string `json:"icon"`
+	Color string `json:"color"`
+}
+
 type cliTask struct {
 	Line int    `json:"line"`
 	Done bool   `json:"done"`
@@ -51,6 +58,7 @@ type cliPost struct {
 	Deleted     bool            `json:"deleted,omitempty"`
 	Favorite    bool            `json:"favorite,omitempty"`
 	Pinned      bool            `json:"pinned,omitempty"`
+	Tags        []cliTagRef     `json:"tags"`
 	Attachments []cliAttachment `json:"attachments"`
 	Tasks       []cliTask       `json:"tasks,omitempty"`
 	ReplyTo     string          `json:"replyTo,omitempty"`
@@ -76,12 +84,13 @@ type cliThread struct {
 }
 
 type cliTaskItem struct {
-	PostID    string `json:"postId"`
-	PostURL   string `json:"postUrl"`
-	CreatedAt string `json:"createdAt"`
-	Line      int    `json:"line"`
-	Done      bool   `json:"done"`
-	Text      string `json:"text"`
+	PostID    string      `json:"postId"`
+	PostURL   string      `json:"postUrl"`
+	CreatedAt string      `json:"createdAt"`
+	Tags      []cliTagRef `json:"tags"`
+	Line      int         `json:"line"`
+	Done      bool        `json:"done"`
+	Text      string      `json:"text"`
 }
 
 type cliTaskList struct {
@@ -96,6 +105,7 @@ type cliInfo struct {
 	IsDefault   bool   `json:"isDefault"`
 	Dev         bool   `json:"dev"`
 	Counts      Counts `json:"counts"`
+	Tags        []Tag  `json:"tags"`
 	Attachments int    `json:"attachments"`
 	SizeBytes   int64  `json:"sizeBytes"`
 	Look        Look   `json:"look"`
@@ -110,11 +120,13 @@ type cliExportResult struct {
 	Path           string `json:"path"`
 	AttachmentsDir string `json:"attachmentsDir"`
 	Posts          int    `json:"posts"`
+	Tags           int    `json:"tags"`
 }
 
 type cliExportStdout struct {
 	App        string    `json:"app"`
 	ExportedAt string    `json:"exportedAt"`
+	Tags       []Tag     `json:"tags"`
 	Posts      []cliPost `json:"posts"`
 }
 
@@ -125,7 +137,7 @@ func cliRegistry() []*cliCmdDef {
 		{
 			Path:     []string{"info"},
 			Aliases:  []string{"status"},
-			Summary:  "Show library status, counts, and look settings",
+			Summary:  "Show library status, counts, tags, and look settings",
 			Examples: []string{"tori info", "tori info --text"},
 			Run:      runInfoCmd,
 		},
@@ -146,7 +158,7 @@ func cliRegistry() []*cliCmdDef {
 			Summary:  "Search posts and attachment names",
 			Args:     []cliArgDef{{Name: "query", Required: true, Variadic: true, Description: "Search text"}},
 			Flags:    searchFlags(),
-			Examples: []string{`tori search "architecture"`, `tori search "reading" --view articles --limit 10`},
+			Examples: []string{`tori search "architecture"`, `tori search "reading" --tag Ideas --limit 10`},
 			Run:      runSearchCmd,
 		},
 		{
@@ -154,12 +166,12 @@ func cliRegistry() []*cliCmdDef {
 			Aliases:  []string{"activity"},
 			Summary:  "Count posts per day in local time",
 			Flags:    daysFlags(),
-			Examples: []string{"tori days", "tori days --view articles --from 2026-01-01"},
+			Examples: []string{"tori days", "tori days --tag Ideas --from 2026-01-01"},
 			Run:      runDaysCmd,
 		},
 		{
 			Path:    []string{"export"},
-			Summary: "Export active posts and attachments as JSON",
+			Summary: "Export active posts, tags, and attachments as JSON",
 			Flags: []cliFlagDef{
 				{Name: "out", Short: "o", Type: "string", Description: "Output JSON file path (copies attachments beside it)"},
 				{Name: "stdout", Type: "bool", Description: "Print full export JSON to stdout without copying files"},
@@ -208,7 +220,7 @@ func cliRegistry() []*cliCmdDef {
 			Aliases:  []string{"ls"},
 			Summary:  "List posts newest-first with optional filters and cursor pagination",
 			Flags:    postListFlags(),
-			Examples: []string{"tori post list --limit 10", `tori post list --on today`, "tori post list --view favorites", "tori post list --view tasks"},
+			Examples: []string{"tori post list --limit 10", `tori post list --tag Ideas --on today`, "tori post list --view untagged", "tori post list --view tasks"},
 			Run:      runPostListCmd,
 		},
 		{
@@ -239,6 +251,8 @@ func cliRegistry() []*cliCmdDef {
 				{Name: "body", Type: "string", Description: "Post body text"},
 				{Name: "body-file", Type: "string", Description: "Read post body from a file"},
 				{Name: "stdin", Type: "bool", Description: "Read post body from stdin"},
+				{Name: "tag", Short: "t", Type: "string[]", Description: "Tag name, #name, or ID (repeatable)"},
+				{Name: "create-tags", Type: "bool", Description: "Automatically create missing tags"},
 				{Name: "attach", Type: "string[]", Description: "Attach file path (repeatable)"},
 				{Name: "attach-text", Type: "string[]", Description: "Attach text snippet (repeatable)"},
 				{Name: "attach-text-file", Type: "string[]", Description: "Attach text from a file (repeatable)"},
@@ -247,11 +261,11 @@ func cliRegistry() []*cliCmdDef {
 			},
 			Mutates: true,
 			Examples: []string{
-				`tori post create "Captured an idea"`,
-				`tori post create --body "- [ ] Buy milk"`,
+				`tori post create "Captured an idea" --tag Ideas`,
+				`tori post create --body "- [ ] Buy milk" --tag Reading`,
 				`tori post create "Check this chart" --attach ./chart.png`,
 				`tori post create "Follow-up" --reply-to p_01j...`,
-				`tori post create --title "Why I stopped using folders" --body-file essay.md`,
+				`tori post create --title "Why I stopped using folders" --body-file essay.md --tag Ideas`,
 				`tori post create --title "A walk" --body-file walk.md   # its ![caption](photos/one.jpg) lines attach those files`,
 			},
 			Run: runPostCreateCmd,
@@ -259,7 +273,7 @@ func cliRegistry() []*cliCmdDef {
 		{
 			Path:    []string{"post", "update"},
 			Aliases: []string{"edit"},
-			Summary: "Patch an existing post's body or attachments",
+			Summary: "Patch an existing post's body, tags, or attachments",
 			Args:    []cliArgDef{{Name: "id", Required: true, Description: "Post ID or tori://post/<id>"}},
 			Flags: []cliFlagDef{
 				{Name: "title", Type: "string", Description: "Replace an article's title"},
@@ -267,6 +281,11 @@ func cliRegistry() []*cliCmdDef {
 				{Name: "body-file", Type: "string", Description: "Replace post body from a file"},
 				{Name: "stdin", Type: "bool", Description: "Replace post body from stdin"},
 				{Name: "clear-body", Type: "bool", Description: "Clear the post body"},
+				{Name: "tag", Short: "t", Type: "string[]", Description: "Replace all tags on the post (repeatable)"},
+				{Name: "clear-tags", Type: "bool", Description: "Remove all tags from the post"},
+				{Name: "add-tag", Type: "string[]", Description: "Add tag without removing existing tags (repeatable)"},
+				{Name: "remove-tag", Type: "string[]", Description: "Remove a tag from the post (repeatable)"},
+				{Name: "create-tags", Type: "bool", Description: "Automatically create missing tags"},
 				{Name: "add-attach", Type: "string[]", Description: "Add file attachment (repeatable)"},
 				{Name: "add-attach-text", Type: "string[]", Description: "Add text attachment (repeatable)"},
 				{Name: "add-attach-text-file", Type: "string[]", Description: "Add text attachment from file (repeatable)"},
@@ -275,7 +294,7 @@ func cliRegistry() []*cliCmdDef {
 				{Name: "clear-attachments", Type: "bool", Description: "Remove all existing attachments from the post"},
 			},
 			Mutates:  true,
-			Examples: []string{`tori post update p_01j... --body "Revised thought"`, `tori post update p_01j... --add-attach ./chart.png`},
+			Examples: []string{`tori post update p_01j... --add-tag Decisions`, `tori post update p_01j... --body "Revised thought"`},
 			Run:      runPostUpdateCmd,
 		},
 		{
@@ -368,13 +387,14 @@ func cliRegistry() []*cliCmdDef {
 			Summary: "List checklist tasks extracted from posts",
 			Flags: []cliFlagDef{
 				{Name: "status", Type: "string", Default: "open", Enum: []string{"open", "done", "all"}, Description: "Filter tasks by completion state"},
+				{Name: "tag", Short: "t", Type: "string", Description: "Filter by tag name, #name, or ID"},
 				{Name: "search", Short: "q", Type: "string", Description: "Filter by post body or attachment name"},
 				{Name: "from", Type: "string", Description: "Start time bound (inclusive)"},
 				{Name: "to", Type: "string", Description: "End time bound (exclusive)"},
 				{Name: "on", Type: "string", Description: "Single day (YYYY-MM-DD, today, yesterday) or month (YYYY-MM)"},
 				{Name: "limit", Short: "n", Type: "int", Default: 50, Description: "Maximum tasks to return (1-500)"},
 			},
-			Examples: []string{"tori task list", "tori task list --status all --on today"},
+			Examples: []string{"tori task list", "tori task list --status all --tag Ideas"},
 			Run:      runTaskListCmd,
 		},
 		{
@@ -390,6 +410,65 @@ func cliRegistry() []*cliCmdDef {
 			Mutates:  true,
 			Examples: []string{"tori task set p_01j... --line 1 --done"},
 			Run:      runPostTaskCmd,
+		},
+		// ---- tag ----
+		{
+			Path:     []string{"tag", "list"},
+			Aliases:  []string{"ls"},
+			Summary:  "List all tags in user order with post counts",
+			Examples: []string{"tori tag list"},
+			Run: func(ctx *cliCtx, _ *parsedArgs) (any, error) {
+				return (&Tags{ctx.store}).List()
+			},
+		},
+		{
+			Path:    []string{"tag", "create"},
+			Aliases: []string{"new", "add"},
+			Summary: "Create a new tag",
+			Args:    []cliArgDef{{Name: "name", Required: true, Description: "Tag path like Reading/Books (up to 5 levels, 40 characters each)"}},
+			Flags: []cliFlagDef{
+				{Name: "icon", Type: "string", Description: "Emoji icon (default 🏷️)"},
+				{Name: "color", Type: "string", Description: "Hex color as #rrggbb (default #55555c)"},
+				{Name: "if-not-exists", Type: "bool", Description: "Return existing tag instead of failing on duplicate"},
+			},
+			Mutates:  true,
+			Examples: []string{`tori tag create "Projects" --icon "🚀" --color "#3f9b5c"`},
+			Run:      runTagCreateCmd,
+		},
+		{
+			Path:    []string{"tag", "update"},
+			Aliases: []string{"edit"},
+			Summary: "Rename a tag or change its icon or color",
+			Args:    []cliArgDef{{Name: "tag", Required: true, Description: "Tag name, #name, or ID"}},
+			Flags: []cliFlagDef{
+				{Name: "name", Type: "string", Description: "New tag name"},
+				{Name: "icon", Type: "string", Description: "New emoji icon"},
+				{Name: "color", Type: "string", Description: "New hex color (#rrggbb)"},
+			},
+			Mutates:  true,
+			Examples: []string{`tori tag update Ideas --icon "✨"`},
+			Run:      runTagUpdateCmd,
+		},
+		{
+			Path:    []string{"tag", "delete"},
+			Aliases: []string{"rm"},
+			Summary: "Delete a tag and any tags nested under it (keeps posts)",
+			Args:    []cliArgDef{{Name: "tag", Required: true, Description: "Tag name, #name, or ID"}},
+			Flags: []cliFlagDef{
+				{Name: "yes", Short: "y", Type: "bool", Description: "Confirm deletion"},
+			},
+			Mutates:     true,
+			Destructive: true,
+			Examples:    []string{`tori tag delete "Old Tag" --yes`},
+			Run:         runTagDeleteCmd,
+		},
+		{
+			Path:     []string{"tag", "reorder"},
+			Summary:  "Move specified tags to the front in the given order",
+			Args:     []cliArgDef{{Name: "tag", Required: true, Variadic: true, Description: "Tag names or IDs in desired front order"}},
+			Mutates:  true,
+			Examples: []string{"tori tag reorder Decisions Ideas Reading"},
+			Run:      runTagReorderCmd,
 		},
 		// ---- trash ----
 		{
@@ -477,7 +556,8 @@ func cliRegistry() []*cliCmdDef {
 
 func postListFlags() []cliFlagDef {
 	return []cliFlagDef{
-		{Name: "view", Type: "string", Default: "all", Enum: []string{"all", "posts", "articles", "favorites", "tasks", "trash"}, Description: "Feed view to list"},
+		{Name: "view", Type: "string", Default: "all", Enum: []string{"all", "posts", "articles", "favorites", "tasks", "untagged", "trash"}, Description: "Feed view to list"},
+		{Name: "tag", Short: "t", Type: "string", Description: "Filter by tag name, #name, or ID"},
 		{Name: "search", Short: "q", Type: "string", Description: "Search in post body and attachment names"},
 		{Name: "from", Type: "string", Description: "Start time bound (inclusive)"},
 		{Name: "to", Type: "string", Description: "End time bound (exclusive)"},
@@ -489,7 +569,8 @@ func postListFlags() []cliFlagDef {
 
 func searchFlags() []cliFlagDef {
 	return []cliFlagDef{
-		{Name: "view", Type: "string", Default: "all", Enum: []string{"all", "posts", "articles", "favorites", "tasks", "trash"}, Description: "Feed view to search"},
+		{Name: "view", Type: "string", Default: "all", Enum: []string{"all", "posts", "articles", "favorites", "tasks", "untagged", "trash"}, Description: "Feed view to search"},
+		{Name: "tag", Short: "t", Type: "string", Description: "Filter by tag name, #name, or ID"},
 		{Name: "from", Type: "string", Description: "Start time bound (inclusive)"},
 		{Name: "to", Type: "string", Description: "End time bound (exclusive)"},
 		{Name: "on", Type: "string", Description: "Single day (YYYY-MM-DD, today, yesterday) or month (YYYY-MM)"},
@@ -511,7 +592,8 @@ func trashListFlags() []cliFlagDef {
 
 func daysFlags() []cliFlagDef {
 	return []cliFlagDef{
-		{Name: "view", Type: "string", Default: "all", Enum: []string{"all", "posts", "articles", "favorites", "tasks", "trash"}, Description: "Feed view to count"},
+		{Name: "view", Type: "string", Default: "all", Enum: []string{"all", "posts", "articles", "favorites", "tasks", "untagged", "trash"}, Description: "Feed view to count"},
+		{Name: "tag", Short: "t", Type: "string", Description: "Filter by tag name, #name, or ID"},
 		{Name: "from", Type: "string", Description: "Start time bound (inclusive)"},
 		{Name: "to", Type: "string", Description: "End time bound (exclusive)"},
 	}
@@ -696,6 +778,59 @@ func parseTimeWindow(p *parsedArgs, now time.Time) (fromMs, toMs int64, err erro
 	return fromMs, toMs, nil
 }
 
+func resolveTag(store *Store, tags *[]Tag, selector string, createMissing bool) (Tag, []string, error) {
+	sel := strings.TrimSpace(selector)
+	if sel == "" {
+		return Tag{}, nil, usageErr("empty tag selector")
+	}
+	for _, t := range *tags {
+		if t.ID == sel {
+			return t, nil, nil
+		}
+	}
+	norm := canonTagName(sel)
+	for _, t := range *tags {
+		if equalTagName(t.Name, norm) {
+			return t, nil, nil
+		}
+	}
+	if stripped, ok := strings.CutPrefix(norm, "#"); ok {
+		stripped = canonTagName(stripped)
+		if stripped != "" {
+			for _, t := range *tags {
+				if equalTagName(t.Name, stripped) {
+					return t, nil, nil
+				}
+			}
+			norm = stripped
+		}
+	}
+	if !createMissing {
+		return Tag{}, nil, notFoundErr("tag %q not found (run 'tori tag list' or pass --create-tags)", selector)
+	}
+	created, createdIDs, err := (&Tags{store}).create(TagInput{Name: norm})
+	if err != nil {
+		return Tag{}, nil, usageErr("%v", err)
+	}
+	// Creating a nested tag may have made its parents too.
+	if all, err := (&Tags{store}).List(); err == nil {
+		*tags = all
+	} else {
+		*tags = append(*tags, created)
+	}
+	return created, createdIDs, nil
+}
+
+func rollbackTags(store *Store, ids []string) {
+	if len(ids) == 0 {
+		return
+	}
+	defer store.read()()
+	for _, id := range ids {
+		_, _ = store.db.Exec(`DELETE FROM tags WHERE id = ?`, id)
+	}
+}
+
 func readTextSource(stdin io.Reader, pos []string, textFlag string, hasTextFlag bool, fileFlag string, hasFileFlag bool, stdinFlag bool, label string) (string, bool, error) {
 	posSet := len(pos) > 0
 	posStdin := len(pos) == 1 && pos[0] == "-"
@@ -806,6 +941,14 @@ func fetchPostByID(store *Store, id string) (Post, bool, bool, error) {
 
 func enrichPosts(store *Store, posts []Post) ([]cliPost, error) {
 	defer store.read()()
+	tags, err := store.tags()
+	if err != nil {
+		return nil, err
+	}
+	tagMap := make(map[string]cliTagRef, len(tags))
+	for _, t := range tags {
+		tagMap[t.ID] = cliTagRef{ID: t.ID, Name: t.Name, Icon: t.Icon, Color: t.Color}
+	}
 
 	var idArgs []any
 	seen := map[string]bool{}
@@ -848,12 +991,12 @@ func enrichPosts(store *Store, posts []Post) ([]cliPost, error) {
 	filesDir := store.files
 	out := make([]cliPost, len(posts))
 	for i, p := range posts {
-		out[i] = toCLIPost(p, metas, filesDir)
+		out[i] = toCLIPost(p, metas, tagMap, filesDir)
 	}
 	return out, nil
 }
 
-func toCLIPost(p Post, metas map[string]postMeta, filesDir string) cliPost {
+func toCLIPost(p Post, metas map[string]postMeta, tagMap map[string]cliTagRef, filesDir string) cliPost {
 	cp := cliPost{
 		ID:          p.ID,
 		URL:         "tori://post/" + p.ID,
@@ -863,6 +1006,7 @@ func toCLIPost(p Post, metas map[string]postMeta, filesDir string) cliPost {
 		CreatedAtMs: p.CreatedAt,
 		Favorite:    p.Favorite,
 		Pinned:      p.Pinned,
+		Tags:        make([]cliTagRef, 0, len(p.Tags)),
 		Attachments: make([]cliAttachment, 0, len(p.Attachments)),
 		Tasks:       parseTasks(p.Body),
 		ReplyTo:     p.ReplyTo,
@@ -879,11 +1023,18 @@ func toCLIPost(p Post, metas map[string]postMeta, filesDir string) cliPost {
 			cp.DeletedAt = time.UnixMilli(m.deletedAt.Int64).Local().Format(time.RFC3339)
 		}
 	}
+	for _, tid := range p.Tags {
+		if ref, ok := tagMap[tid]; ok {
+			cp.Tags = append(cp.Tags, ref)
+		} else {
+			cp.Tags = append(cp.Tags, cliTagRef{ID: tid})
+		}
+	}
 	for _, a := range p.Attachments {
 		cp.Attachments = append(cp.Attachments, toCLIAttachment(a, filesDir, "", 0))
 	}
 	if p.Ref != nil {
-		ref := toCLIPost(*p.Ref, metas, filesDir)
+		ref := toCLIPost(*p.Ref, metas, tagMap, filesDir)
 		cp.Ref = &ref
 	}
 	return cp
@@ -1069,6 +1220,10 @@ func runInfoCmd(ctx *cliCtx, _ *parsedArgs) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	tags, err := (&Tags{ctx.store}).List()
+	if err != nil {
+		return nil, err
+	}
 	return cliInfo{
 		Version:     cliVersion(),
 		Library:     settingsInfo.Library,
@@ -1076,6 +1231,7 @@ func runInfoCmd(ctx *cliCtx, _ *parsedArgs) (any, error) {
 		IsDefault:   ctx.isDefault,
 		Dev:         ctx.opts.Dev,
 		Counts:      counts,
+		Tags:        tags,
 		Attachments: settingsInfo.Attachments,
 		SizeBytes:   settingsInfo.Size,
 		Look:        settingsInfo.Look,
@@ -1106,6 +1262,20 @@ func queryPostList(ctx *cliCtx, p *parsedArgs, forcedView string) (any, error) {
 		if p.has("view") {
 			view = p.str("view")
 		}
+	}
+	if p.has("tag") {
+		if view != "all" {
+			return nil, usageErr("--tag cannot be combined with --view %s", view)
+		}
+		allTags, err := (&Tags{ctx.store}).List()
+		if err != nil {
+			return nil, err
+		}
+		tag, _, err := resolveTag(ctx.store, &allTags, p.str("tag"), false)
+		if err != nil {
+			return nil, err
+		}
+		view = tag.ID
 	}
 
 	limit := 20
@@ -1302,16 +1472,39 @@ func runPostCreateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 		}
 	}
 
+	allTags, err := (&Tags{ctx.store}).List()
+	if err != nil {
+		return nil, err
+	}
+	createTags := p.bool("create-tags")
+	tagIDs := make([]string, 0, len(p.list("tag")))
+	var createdTagIDs []string
+	seenTag := map[string]bool{}
+	for _, sel := range p.list("tag") {
+		t, newIDs, err := resolveTag(ctx.store, &allTags, sel, createTags)
+		if err != nil {
+			rollbackTags(ctx.store, createdTagIDs)
+			return nil, err
+		}
+		createdTagIDs = append(createdTagIDs, newIDs...)
+		if !seenTag[t.ID] {
+			seenTag[t.ID] = true
+			tagIDs = append(tagIDs, t.ID)
+		}
+	}
+
 	batch := &uploadedBatch{files: &Files{ctx.store}}
 	uploadedIDs, err := batch.commit(prep)
 	if err != nil {
 		batch.rollback()
+		rollbackTags(ctx.store, createdTagIDs)
 		return nil, err
 	}
 	var mediaIDs []string
 	if media != nil {
 		if body, mediaIDs, err = media.upload(body, batch); err != nil {
 			batch.rollback()
+			rollbackTags(ctx.store, createdTagIDs)
 			return nil, err
 		}
 	}
@@ -1330,11 +1523,13 @@ func runPostCreateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 	created, err := (&Posts{ctx.store}).Create(NewPost{
 		Title:       title,
 		Body:        body,
+		Tags:        tagIDs,
 		Attachments: allAttIDs,
 		ReplyTo:     replyTo,
 	})
 	if err != nil {
 		batch.rollback()
+		rollbackTags(ctx.store, createdTagIDs)
 		return nil, err
 	}
 	enriched, err := enrichPosts(ctx.store, []Post{created})
@@ -1355,6 +1550,7 @@ func runPostUpdateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 
 	mutatingFlags := []string{
 		"title", "body", "body-file", "stdin", "clear-body",
+		"tag", "clear-tags", "add-tag", "remove-tag",
 		"add-attach", "add-attach-text", "add-attach-text-file", "add-attach-id",
 		"remove-attach", "clear-attachments",
 	}
@@ -1366,11 +1562,17 @@ func runPostUpdateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 		}
 	}
 	if !hasMutation {
-		return nil, usageErr("no changes specified (provide --body, --title, --add-attach, etc.)")
+		return nil, usageErr("no changes specified (provide --body, --tag, --add-tag, --add-attach, etc.)")
 	}
 
 	if p.bool("clear-body") && (p.has("body") || p.has("body-file") || p.bool("stdin")) {
 		return nil, usageErr("--clear-body cannot be combined with --body, --body-file, or --stdin")
+	}
+	if p.has("tag") && (p.has("add-tag") || p.has("remove-tag") || p.bool("clear-tags")) {
+		return nil, usageErr("--tag cannot be combined with --add-tag, --remove-tag, or --clear-tags")
+	}
+	if p.bool("clear-tags") && (p.has("add-tag") || p.has("remove-tag")) {
+		return nil, usageErr("--clear-tags cannot be combined with --add-tag or --remove-tag")
 	}
 	if p.bool("clear-attachments") && p.has("remove-attach") {
 		return nil, usageErr("--clear-attachments cannot be combined with --remove-attach")
@@ -1453,16 +1655,73 @@ func runPostUpdateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 		return nil, err
 	}
 
+	allTags, err := (&Tags{ctx.store}).List()
+	if err != nil {
+		return nil, err
+	}
+	createTags := p.bool("create-tags")
+
+	var nextTags []string
+	var createdTagIDs []string
+	switch {
+	case p.bool("clear-tags"):
+		nextTags = []string{}
+	case p.has("tag"):
+		seen := map[string]bool{}
+		for _, sel := range p.list("tag") {
+			t, newIDs, err := resolveTag(ctx.store, &allTags, sel, createTags)
+			if err != nil {
+				rollbackTags(ctx.store, createdTagIDs)
+				return nil, err
+			}
+			createdTagIDs = append(createdTagIDs, newIDs...)
+			if !seen[t.ID] {
+				seen[t.ID] = true
+				nextTags = append(nextTags, t.ID)
+			}
+		}
+	default:
+		removeSet := map[string]bool{}
+		for _, sel := range p.list("remove-tag") {
+			t, _, err := resolveTag(ctx.store, &allTags, sel, false)
+			if err != nil {
+				return nil, err
+			}
+			removeSet[t.ID] = true
+		}
+		seen := map[string]bool{}
+		for _, tid := range existing.Tags {
+			if !removeSet[tid] && !seen[tid] {
+				seen[tid] = true
+				nextTags = append(nextTags, tid)
+			}
+		}
+		for _, sel := range p.list("add-tag") {
+			t, newIDs, err := resolveTag(ctx.store, &allTags, sel, createTags)
+			if err != nil {
+				rollbackTags(ctx.store, createdTagIDs)
+				return nil, err
+			}
+			createdTagIDs = append(createdTagIDs, newIDs...)
+			if !seen[t.ID] {
+				seen[t.ID] = true
+				nextTags = append(nextTags, t.ID)
+			}
+		}
+	}
+
 	batch := &uploadedBatch{files: &Files{ctx.store}}
 	uploadedIDs, err := batch.commit(prep)
 	if err != nil {
 		batch.rollback()
+		rollbackTags(ctx.store, createdTagIDs)
 		return nil, err
 	}
 	var mediaIDs []string
 	if media != nil {
 		if nextBody, mediaIDs, err = media.upload(nextBody, batch); err != nil {
 			batch.rollback()
+			rollbackTags(ctx.store, createdTagIDs)
 			return nil, err
 		}
 	}
@@ -1481,10 +1740,12 @@ func runPostUpdateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 	updated, err := (&Posts{ctx.store}).Update(id, NewPost{
 		Title:       nextTitle,
 		Body:        nextBody,
+		Tags:        nextTags,
 		Attachments: nextAttIDs,
 	})
 	if err != nil {
 		batch.rollback()
+		rollbackTags(ctx.store, createdTagIDs)
 		if strings.Contains(err.Error(), "needs some text") || strings.Contains(err.Error(), "characters at most") || strings.Contains(err.Error(), "needs a title") {
 			return nil, usageErr("%v", err)
 		}
@@ -1714,12 +1975,30 @@ func runTaskListCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 		return nil, err
 	}
 
+	allTags, err := (&Tags{ctx.store}).List()
+	if err != nil {
+		return nil, err
+	}
+	tagMap := make(map[string]cliTagRef, len(allTags))
+	for _, t := range allTags {
+		tagMap[t.ID] = cliTagRef{ID: t.ID, Name: t.Name, Icon: t.Icon, Color: t.Color}
+	}
+
 	where := []string{
 		"p.deleted_at IS NULL",
 		"p.purged_at IS NULL",
 		"(p.body LIKE '%[ ]%' OR p.body LIKE '%[x]%' OR p.body LIKE '%[X]%')",
 	}
 	var args []any
+	if p.has("tag") {
+		tag, _, err := resolveTag(ctx.store, &allTags, p.str("tag"), false)
+		if err != nil {
+			return nil, err
+		}
+		// The tag's tasks, and those of the tags nested under it.
+		where = append(where, "EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id AND pt.deleted_at IS NULL AND pt.tag_id IN ("+tagSubtree+"))")
+		args = append(args, tag.ID, tag.ID)
+	}
 	if s := strings.TrimSpace(p.str("search")); s != "" {
 		esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 		where = append(where, `(p.body LIKE ? ESCAPE '\' OR EXISTS (SELECT 1 FROM attachments a WHERE a.post_id = p.id AND a.deleted_at IS NULL AND a.name LIKE ? ESCAPE '\'))`)
@@ -1765,6 +2044,47 @@ func runTaskListCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 		return nil, err
 	}
 
+	// Load tags for posts that actually hold matching tasks.
+	postTags := map[string][]cliTagRef{}
+	if len(matched) > 0 {
+		if err := func() error {
+			defer ctx.store.read()()
+			for i := 0; i < len(matched); i += 500 {
+				chunk := matched[i:min(i+500, len(matched))]
+				ids := make([]any, len(chunk))
+				for j, r := range chunk {
+					ids[j] = r.id
+				}
+				rows, err := ctx.store.db.Query(
+					`SELECT pt.post_id, pt.tag_id FROM post_tags pt JOIN tags t ON t.id = pt.tag_id
+					 WHERE pt.deleted_at IS NULL AND t.deleted_at IS NULL AND pt.post_id IN (`+placeholders(len(ids))+`) ORDER BY t.position, t.created_at, t.id`,
+					ids...,
+				)
+				if err != nil {
+					return err
+				}
+				for rows.Next() {
+					var pid, tid string
+					if err := rows.Scan(&pid, &tid); err != nil {
+						rows.Close()
+						return err
+					}
+					if ref, ok := tagMap[tid]; ok {
+						postTags[pid] = append(postTags[pid], ref)
+					}
+				}
+				if err := rows.Err(); err != nil {
+					rows.Close()
+					return err
+				}
+				rows.Close()
+			}
+			return nil
+		}(); err != nil {
+			return nil, err
+		}
+	}
+
 	items := []cliTaskItem{}
 	hasMore := false
 	for _, r := range matched {
@@ -1784,10 +2104,15 @@ func runTaskListCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 				hasMore = true
 				break
 			}
+			tags := postTags[r.id]
+			if tags == nil {
+				tags = []cliTagRef{}
+			}
 			items = append(items, cliTaskItem{
 				PostID:    r.id,
 				PostURL:   "tori://post/" + r.id,
 				CreatedAt: time.UnixMilli(r.createdAt).Local().Format(time.RFC3339),
+				Tags:      tags,
 				Line:      t.Line,
 				Done:      t.Done,
 				Text:      t.Text,
@@ -1799,6 +2124,173 @@ func runTaskListCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 	}
 
 	return cliTaskList{Tasks: items, HasMore: hasMore}, nil
+}
+
+// ---- Tag Commands ----
+
+func runTagCreateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
+	if len(p.pos) != 1 {
+		return nil, usageErr("expected exactly 1 argument: <name>")
+	}
+	name := p.pos[0]
+	if p.has("color") && !colorRe.MatchString(p.str("color")) {
+		return nil, usageErr("invalid color %q (expected #rrggbb)", p.str("color"))
+	}
+
+	cleanName := canonTagName(name)
+	tagsSvc := &Tags{ctx.store}
+	existingList, err := tagsSvc.List()
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range existingList {
+		if equalTagName(t.Name, cleanName) {
+			if p.bool("if-not-exists") {
+				return t, nil
+			}
+			return nil, conflictErr("there is already a tag named %q", t.Name)
+		}
+	}
+
+	created, err := tagsSvc.Create(TagInput{
+		Name:  name,
+		Icon:  p.str("icon"),
+		Color: p.str("color"),
+	})
+	if err != nil {
+		if strings.Contains(err.Error(), "already a tag") {
+			return nil, conflictErr("%v", err)
+		}
+		return nil, usageErr("%v", err)
+	}
+	return created, nil
+}
+
+func runTagUpdateCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
+	if len(p.pos) != 1 {
+		return nil, usageErr("expected exactly 1 argument: <tag>")
+	}
+	if !p.has("name") && !p.has("icon") && !p.has("color") {
+		return nil, usageErr("specify at least one of --name, --icon, or --color")
+	}
+	if p.has("color") && !colorRe.MatchString(p.str("color")) {
+		return nil, usageErr("invalid color %q (expected #rrggbb)", p.str("color"))
+	}
+
+	tagsSvc := &Tags{ctx.store}
+	allTags, err := tagsSvc.List()
+	if err != nil {
+		return nil, err
+	}
+	target, _, err := resolveTag(ctx.store, &allTags, p.pos[0], false)
+	if err != nil {
+		return nil, err
+	}
+
+	in := TagInput{
+		Name:  target.Name,
+		Icon:  target.Icon,
+		Color: target.Color,
+	}
+	if p.has("name") {
+		in.Name = p.str("name")
+	}
+	if p.has("icon") {
+		in.Icon = p.str("icon")
+	}
+	if p.has("color") {
+		in.Color = p.str("color")
+	}
+
+	if err := tagsSvc.Update(target.ID, in); err != nil {
+		if strings.Contains(err.Error(), "already a tag") {
+			return nil, conflictErr("%v", err)
+		}
+		if errors.Is(err, errNotFound) {
+			return nil, notFoundErr("tag %q not found", p.pos[0])
+		}
+		return nil, usageErr("%v", err)
+	}
+
+	updatedList, err := tagsSvc.List()
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range updatedList {
+		if t.ID == target.ID {
+			return t, nil
+		}
+	}
+	return nil, notFoundErr("tag %q not found", target.ID)
+}
+
+func runTagDeleteCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
+	if len(p.pos) != 1 {
+		return nil, usageErr("expected exactly 1 argument: <tag>")
+	}
+	tagsSvc := &Tags{ctx.store}
+	allTags, err := tagsSvc.List()
+	if err != nil {
+		return nil, err
+	}
+	target, _, err := resolveTag(ctx.store, &allTags, p.pos[0], false)
+	if err != nil {
+		return nil, err
+	}
+	nested := 0
+	for _, t := range allTags {
+		if isNestedTagName(t.Name, target.Name) {
+			nested++
+		}
+	}
+	if !p.bool("yes") {
+		if nested > 0 {
+			return nil, confirmErr("deleting tag %q and %d nested tag(s) requires --yes", target.Name, nested)
+		}
+		return nil, confirmErr("deleting tag %q requires --yes", target.Name)
+	}
+	if err := tagsSvc.Delete(target.ID); err != nil {
+		return nil, err
+	}
+	res := map[string]any{"id": target.ID, "name": target.Name, "deleted": true}
+	if nested > 0 {
+		res["nestedDeleted"] = nested
+	}
+	return res, nil
+}
+
+func runTagReorderCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
+	if len(p.pos) == 0 {
+		return nil, usageErr("expected at least 1 tag argument")
+	}
+	tagsSvc := &Tags{ctx.store}
+	allTags, err := tagsSvc.List()
+	if err != nil {
+		return nil, err
+	}
+
+	ordered := make([]string, 0, len(allTags))
+	seen := map[string]bool{}
+	for _, sel := range p.pos {
+		t, _, err := resolveTag(ctx.store, &allTags, sel, false)
+		if err != nil {
+			return nil, err
+		}
+		if seen[t.ID] {
+			return nil, usageErr("duplicate tag %q in reorder list", t.Name)
+		}
+		seen[t.ID] = true
+		ordered = append(ordered, t.ID)
+	}
+	for _, t := range allTags {
+		if !seen[t.ID] {
+			ordered = append(ordered, t.ID)
+		}
+	}
+	if err := tagsSvc.Reorder(ordered); err != nil {
+		return nil, err
+	}
+	return tagsSvc.List()
 }
 
 // ---- Attachment Commands ----
@@ -1895,6 +2387,20 @@ func runDaysCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 	if p.has("view") {
 		view = p.str("view")
 	}
+	if p.has("tag") {
+		if view != "all" {
+			return nil, usageErr("--tag cannot be combined with --view %s", view)
+		}
+		allTags, err := (&Tags{ctx.store}).List()
+		if err != nil {
+			return nil, err
+		}
+		tag, _, err := resolveTag(ctx.store, &allTags, p.str("tag"), false)
+		if err != nil {
+			return nil, err
+		}
+		view = tag.ID
+	}
 
 	var fromMs, toMs int64
 	var err error
@@ -1955,6 +2461,10 @@ func runExportCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 		if err := ctx.store.writeExport(outPath); err != nil {
 			return nil, err
 		}
+		tags, err := (&Tags{ctx.store}).List()
+		if err != nil {
+			return nil, err
+		}
 		counts, err := (&Posts{ctx.store}).Counts()
 		if err != nil {
 			return nil, err
@@ -1964,21 +2474,26 @@ func runExportCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 			Path:           outPath,
 			AttachmentsDir: filepath.Join(filepath.Dir(outPath), dirName),
 			Posts:          counts.All,
+			Tags:           len(tags),
 		}, nil
 	}
 
-	posts, err := func() ([]Post, error) {
+	tags, posts, err := func() ([]Tag, []Post, error) {
 		defer ctx.store.read()()
+		tags, err := ctx.store.tags()
+		if err != nil {
+			return nil, nil, err
+		}
 		posts, err := scanPosts(ctx.store.db.Query(`SELECT ` + postCols + ` FROM posts p WHERE p.deleted_at IS NULL AND p.purged_at IS NULL ORDER BY p.created_at, p.id`))
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for i := 0; i < len(posts); i += 500 {
 			if err := ctx.store.fill(posts[i:min(i+500, len(posts))]); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
-		return posts, nil
+		return tags, posts, nil
 	}()
 	if err != nil {
 		return nil, err
@@ -1990,6 +2505,7 @@ func runExportCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 	return cliExportStdout{
 		App:        "Tori",
 		ExportedAt: time.Now().Local().Format(time.RFC3339),
+		Tags:       tags,
 		Posts:      enriched,
 	}, nil
 }

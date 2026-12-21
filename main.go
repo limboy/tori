@@ -1,5 +1,5 @@
 // Tori is a personal microblog that lives on your machine: write a post,
-// and find it again later. The library is local. Asking an
+// tag it, and find it again by its tags. The library is local. Asking an
 // agent shares conversation context with its configured model provider.
 package main
 
@@ -48,6 +48,7 @@ func main() {
 	// ready: `mygo generate` runs main up to App.Run and must not touch it.
 	store := &Store{}
 	mygo.Bind(&Posts{store})
+	mygo.Bind(&Tags{store})
 	mygo.Bind(&Files{store})
 	mygo.Bind(&Settings{s: store, cfg: cfg, appDir: appDir})
 	mygo.Bind(&Links{})

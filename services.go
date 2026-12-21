@@ -18,6 +18,25 @@ import (
 	"github.com/egoist/mygo"
 )
 
+// Tag is a first-class tag: a name, an icon and a colour, with the number of
+// distinct posts that carry it or one of its descendants.
+//
+// Tags nest by name. Creating Reading/Books also creates Reading if needed.
+type Tag struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Icon  string `json:"icon"`
+	Color string `json:"color"`
+	Count int    `json:"count"`
+}
+
+// TagInput is what the page sends to create or change a tag.
+type TagInput struct {
+	Name  string `json:"name"`
+	Icon  string `json:"icon"`
+	Color string `json:"color"`
+}
+
 // AttachmentKind says how an attachment is shown.
 type AttachmentKind string
 
@@ -59,6 +78,7 @@ type Post struct {
 	CreatedAt   int64        `json:"createdAt"`
 	Favorite    bool         `json:"favorite"`
 	Pinned      bool         `json:"pinned"`
+	Tags        []string     `json:"tags"`
 	Attachments []Attachment `json:"attachments"`
 	// ReplyTo is the post this one replies to: "" for none, "deleted" for
 	// one that was removed for good.
@@ -81,6 +101,7 @@ type Post struct {
 type NewPost struct {
 	Title       string   `json:"title"`
 	Body        string   `json:"body"`
+	Tags        []string `json:"tags"`
 	Attachments []string `json:"attachments"`
 	ReplyTo     string   `json:"replyTo"`
 }
@@ -88,7 +109,7 @@ type NewPost struct {
 // Query selects a page of the feed.
 type Query struct {
 	// View is "all", "activities" (no replies), "posts" (top-level posts only),
-	// "articles", "favorites", "tasks", "trash", or "thread:<post ID>" for that post's conversation.
+	// "articles", "favorites", "tasks", "untagged", a tag ID, "trash", or "thread:<post ID>" for that post's conversation.
 	View   string `json:"view"`
 	Search string `json:"search"`
 	// From and To, in milliseconds since the Unix epoch, keep posts written
@@ -124,13 +145,14 @@ type Counts struct {
 	Articles   int `json:"articles"`
 	Favorites  int `json:"favorites"`
 	// Tasks counts the open tasks, not the posts that hold them.
-	Tasks int `json:"tasks"`
-	Trash int `json:"trash"`
+	Tasks    int `json:"tasks"`
+	Untagged int `json:"untagged"`
+	Trash    int `json:"trash"`
 }
 
 // Change tells every window what changed, so that it reloads.
 type Change struct {
-	What string `json:"what"` // "posts", "library", …
+	What string `json:"what"` // "posts", "tags", "library", …
 }
 
 // Changed is broadcast after every change to the data.
@@ -154,6 +176,398 @@ const maxArticleBody = 100000
 const maxTitle = 200
 const maxUpload = 50 << 20
 
+var colorRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
+// ---- Tags ----
+
+// Tags manages the tag list.
+type Tags struct{ s *Store }
+
+// List returns every tag, in the user's order, with its post count.
+func (t *Tags) List() ([]Tag, error) {
+	defer t.s.read()()
+	return t.s.tags()
+}
+
+// nestedUnder is the condition that the tag name col is nested, at any
+// depth, under the tag name parent. Names compare as the unique index does.
+func nestedUnder(col, parent string) string {
+	// '0' follows '/' in ASCII. This range matches the literal prefix
+	// parent + "/" and lets SQLite seek directly into the tags_name index.
+	return col + ` COLLATE NOCASE >= (` + parent + ` || '/') AND ` + col + ` COLLATE NOCASE < (` + parent + ` || '0')`
+}
+
+// tagSubtree selects the IDs of a tag and of the tags nested under it; its
+// two arguments are both that tag's ID.
+var tagSubtree = `SELECT r.id FROM tags r WHERE r.id = ? AND r.deleted_at IS NULL
+	UNION ALL SELECT tt.id FROM tags tt JOIN tags r ON r.id = ? AND r.deleted_at IS NULL
+	WHERE tt.deleted_at IS NULL AND ` + nestedUnder("tt.name", "r.name")
+
+// tags lists the tags for List and the export; the caller holds the lock.
+// A tag counts its own posts and those of the tags nested under it, once each.
+func (s *Store) tags() ([]Tag, error) {
+	rows, err := s.db.Query(`
+		SELECT t.id, t.name, t.icon, t.color,
+			(SELECT COUNT(DISTINCT pt.post_id) FROM post_tags pt JOIN posts p ON p.id = pt.post_id
+			 WHERE pt.deleted_at IS NULL AND p.deleted_at IS NULL AND p.purged_at IS NULL
+				AND pt.tag_id IN (SELECT t.id UNION ALL SELECT tt.id FROM tags tt WHERE tt.deleted_at IS NULL AND ` + nestedUnder("tt.name", "t.name") + `))
+		FROM tags t WHERE t.deleted_at IS NULL ORDER BY t.position, t.created_at, t.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Tag{}
+	for rows.Next() {
+		var g Tag
+		if err := rows.Scan(&g.ID, &g.Name, &g.Icon, &g.Color, &g.Count); err != nil {
+			return nil, err
+		}
+		out = append(out, g)
+	}
+	return out, rows.Err()
+}
+
+// canonTagName spells a tag name as cleanTag would: spaces collapsed, and
+// none around the / of a nested name.
+func canonTagName(name string) string {
+	parts := strings.Split(name, "/")
+	for i, part := range parts {
+		parts[i] = strings.Join(strings.Fields(part), " ")
+	}
+	return strings.Join(parts, "/")
+}
+
+// foldASCII lowercases only ASCII letters, matching SQLite's COLLATE NOCASE.
+func foldASCII(s string) string {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 'A' && s[i] <= 'Z' {
+			b := []byte(s)
+			for ; i < len(b); i++ {
+				if b[i] >= 'A' && b[i] <= 'Z' {
+					b[i] += 'a' - 'A'
+				}
+			}
+			return string(b)
+		}
+	}
+	return s
+}
+
+func equalTagName(a, b string) bool {
+	return foldASCII(a) == foldASCII(b)
+}
+
+func isNestedTagName(name, parent string) bool {
+	return strings.HasPrefix(foldASCII(name), foldASCII(parent)+"/")
+}
+
+// maxTagDepth is how deep tags nest: "A/B/C/D/E" at most.
+const maxTagDepth = 5
+
+func cleanTag(in TagInput) (TagInput, error) {
+	in.Name = canonTagName(in.Name)
+	parts := strings.Split(in.Name, "/")
+	for _, part := range parts {
+		if part == "" {
+			if len(parts) == 1 {
+				return in, errors.New("give the tag a name")
+			}
+			return in, errors.New("a nested tag needs a name between each /")
+		}
+		if utf8.RuneCountInString(part) > 40 {
+			if len(parts) == 1 {
+				return in, errors.New("tag names are 40 characters at most")
+			}
+			return in, errors.New("each part of a nested tag is 40 characters at most")
+		}
+	}
+	if len(parts) > maxTagDepth {
+		return in, fmt.Errorf("tags nest %d deep at most", maxTagDepth)
+	}
+	in.Icon = strings.TrimSpace(in.Icon)
+	if in.Icon == "" {
+		in.Icon = "🏷️"
+	}
+	if utf8.RuneCountInString(in.Icon) > 8 {
+		return in, errors.New("the icon is one emoji")
+	}
+	if !colorRe.MatchString(in.Color) {
+		in.Color = "#55555c"
+	}
+	return in, nil
+}
+
+func isDuplicate(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "UNIQUE")
+}
+
+// nextTagPos is the position after every tag's.
+func nextTagPos(tx *sql.Tx) (string, error) {
+	var maxPos string
+	if err := tx.QueryRow(`SELECT COALESCE(MAX(position), '') FROM tags WHERE deleted_at IS NULL`).Scan(&maxPos); err != nil {
+		return "", err
+	}
+	return posKeyBetween(maxPos, "")
+}
+
+// ensureParents makes the tags a nested name sits under, those that don't
+// exist yet, with the given icon and colour, at the end of the list. It
+// returns the name spelled as its existing parents are, and the IDs created.
+func ensureParents(tx *sql.Tx, name, icon, color string, now int64, hlc string) (string, []string, error) {
+	parts := strings.Split(name, "/")
+	prefix := ""
+	var created []string
+	for _, part := range parts[:len(parts)-1] {
+		want := part
+		if prefix != "" {
+			want = prefix + "/" + part
+		}
+		var have string
+		err := tx.QueryRow(`SELECT name FROM tags WHERE deleted_at IS NULL AND name = ? COLLATE NOCASE`, want).Scan(&have)
+		if errors.Is(err, sql.ErrNoRows) {
+			pos, err := nextTagPos(tx)
+			if err != nil {
+				return "", nil, err
+			}
+			id := newIDAt("t", now)
+			if _, err := tx.Exec(`INSERT INTO tags (id, name, icon, color, position, created_at, updated_at, hlc, sync_state)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`, id, want, icon, color, pos, now, now, hlc); err != nil {
+				return "", nil, err
+			}
+			created = append(created, id)
+			have = want
+		} else if err != nil {
+			return "", nil, err
+		}
+		prefix = have
+	}
+	if prefix == "" {
+		return name, created, nil
+	}
+	return prefix + "/" + parts[len(parts)-1], created, nil
+}
+
+// Create adds a tag at the end of the list, and the tags it nests under
+// that don't exist yet.
+func (t *Tags) Create(in TagInput) (Tag, error) {
+	g, _, err := t.create(in)
+	return g, err
+}
+
+func (t *Tags) create(in TagInput) (Tag, []string, error) {
+	defer t.s.read()()
+	in, err := cleanTag(in)
+	if err != nil {
+		return Tag{}, nil, err
+	}
+	tx, err := t.s.db.Begin()
+	if err != nil {
+		return Tag{}, nil, err
+	}
+	defer tx.Rollback()
+
+	now := nowMs()
+	hlc, err := nextHLC(tx, t.s.deviceID, now)
+	if err != nil {
+		return Tag{}, nil, err
+	}
+	var parentIDs []string
+	if in.Name, parentIDs, err = ensureParents(tx, in.Name, in.Icon, in.Color, now, hlc); err != nil {
+		return Tag{}, nil, err
+	}
+	pos, err := nextTagPos(tx)
+	if err != nil {
+		return Tag{}, nil, err
+	}
+	g := Tag{ID: newIDAt("t", now), Name: in.Name, Icon: in.Icon, Color: in.Color}
+	_, err = tx.Exec(`INSERT INTO tags (id, name, icon, color, position, created_at, updated_at, hlc, sync_state)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+		g.ID, g.Name, g.Icon, g.Color, pos, now, now, hlc)
+	if isDuplicate(err) {
+		return Tag{}, nil, fmt.Errorf("there is already a tag named %q", in.Name)
+	}
+	if err != nil {
+		return Tag{}, nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Tag{}, nil, err
+	}
+	Changed.Broadcast(Change{What: "tags"})
+	return g, append(parentIDs, g.ID), nil
+}
+
+// Update renames a tag or changes its icon or colour. Posts refer to tags
+// by ID, so every post shows the change at once. A renamed tag takes the
+// tags nested under it along, and may move under another: "Books" renamed
+// "Reading/Books" goes under Reading, made if need be.
+func (t *Tags) Update(id string, in TagInput) error {
+	defer t.s.read()()
+	in, err := cleanTag(in)
+	if err != nil {
+		return err
+	}
+	tx, err := t.s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var old string
+	err = tx.QueryRow(`SELECT name FROM tags WHERE id = ? AND deleted_at IS NULL`, id).Scan(&old)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if isNestedTagName(in.Name, old) {
+		return errors.New("a tag can't go inside itself")
+	}
+	now := nowMs()
+	hlc, err := nextHLC(tx, t.s.deviceID, now)
+	if err != nil {
+		return err
+	}
+	if in.Name, _, err = ensureParents(tx, in.Name, in.Icon, in.Color, now, hlc); err != nil {
+		return err
+	}
+	// The tags nested under it, to rename with it.
+	type childTag struct{ id, name string }
+	var nested []childTag
+	if in.Name != old {
+		rows, err := tx.Query(`SELECT id, name FROM tags WHERE deleted_at IS NULL AND id != ? AND `+nestedUnder("name", "?"), id, old, old)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var n childTag
+			if err := rows.Scan(&n.id, &n.name); err != nil {
+				rows.Close()
+				return err
+			}
+			nested = append(nested, n)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for _, n := range nested {
+			if strings.Count(in.Name+n.name[len(old):], "/")+1 > maxTagDepth {
+				return fmt.Errorf("tags nest %d deep at most", maxTagDepth)
+			}
+		}
+	}
+	if _, err := tx.Exec(`UPDATE tags SET name = ?, icon = ?, color = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ?`,
+		in.Name, in.Icon, in.Color, now, hlc, id); isDuplicate(err) {
+		return fmt.Errorf("there is already a tag named %q", in.Name)
+	} else if err != nil {
+		return err
+	}
+	for _, n := range nested {
+		name := in.Name + n.name[len(old):]
+		if _, err := tx.Exec(`UPDATE tags SET name = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ?`, name, now, hlc, n.id); isDuplicate(err) {
+			return fmt.Errorf("there is already a tag named %q", name)
+		} else if err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	Changed.Broadcast(Change{What: "tags"})
+	return nil
+}
+
+// Delete removes a tag, and the tags nested under it, from the list and
+// from their posts. The posts stay.
+func (t *Tags) Delete(id string) error {
+	defer t.s.read()()
+	tx, err := t.s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	now := nowMs()
+	hlc, err := nextHLC(tx, t.s.deviceID, now)
+	if err != nil {
+		return err
+	}
+	ids, err := queryStrings(tx, tagSubtree, id, id)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, err := tx.Exec(`UPDATE tags SET deleted_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ? AND deleted_at IS NULL`,
+			now, now, hlc, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE post_tags SET deleted_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE tag_id = ? AND deleted_at IS NULL`,
+			now, now, hlc, id); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	Changed.Broadcast(Change{What: "tags"})
+	return nil
+}
+
+// Reorder sets the order of the tag list.
+func (t *Tags) Reorder(ids []string) error {
+	defer t.s.read()()
+	tx, err := t.s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	rows, err := tx.Query(`SELECT id, position FROM tags WHERE deleted_at IS NULL ORDER BY position, created_at, id`)
+	if err != nil {
+		return err
+	}
+	var current []tagPos
+	for rows.Next() {
+		var tp tagPos
+		if err := rows.Scan(&tp.id, &tp.pos); err != nil {
+			rows.Close()
+			return err
+		}
+		current = append(current, tp)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+
+	updates, err := computeTagReorder(current, ids)
+	if err != nil {
+		return err
+	}
+	if len(updates) == 0 {
+		return nil
+	}
+
+	now := nowMs()
+	hlc, err := nextHLC(tx, t.s.deviceID, now)
+	if err != nil {
+		return err
+	}
+	for id, pos := range updates {
+		if _, err := tx.Exec(`UPDATE tags SET position = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ? AND deleted_at IS NULL`,
+			pos, now, hlc, id); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	Changed.Broadcast(Change{What: "tags"})
+	return nil
+}
+
 // ---- Posts ----
 
 // Posts manages the feed.
@@ -169,8 +583,9 @@ func (p *Posts) Counts() (Counts, error) {
 		COALESCE(SUM(title != ''), 0),
 		COALESCE(SUM(favorite), 0),
 		COALESCE(SUM(CASE WHEN `+mayHaveTasks+` THEN open_tasks(body) END), 0),
+		COALESCE(SUM(NOT EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = posts.id AND pt.deleted_at IS NULL)), 0),
 		(SELECT COUNT(*) FROM posts p WHERE `+inTrash+`)
-		FROM posts WHERE deleted_at IS NULL AND purged_at IS NULL`).Scan(&c.All, &c.Activities, &c.Posts, &c.Articles, &c.Favorites, &c.Tasks, &c.Trash)
+		FROM posts WHERE deleted_at IS NULL AND purged_at IS NULL`).Scan(&c.All, &c.Activities, &c.Posts, &c.Articles, &c.Favorites, &c.Tasks, &c.Untagged, &c.Trash)
 	return c, err
 }
 
@@ -242,8 +657,8 @@ func (p *Posts) List(q Query) (FeedPage, error) {
 }
 
 // viewWhere is the condition, on posts as p, that selects a view's posts:
-// "all", "activities", "posts", "articles", "favorites", "tasks", "trash", or
-// "thread:<post ID>". Any other view has no posts.
+// "all", "activities", "posts", "articles", "favorites", "tasks", "untagged", "trash", a
+// tag's ID, or "thread:<post ID>".
 func (s *Store) viewWhere(view string) ([]string, []any, error) {
 	if view == "trash" {
 		return []string{inTrash}, nil, nil
@@ -261,6 +676,8 @@ func (s *Store) viewWhere(view string) ([]string, []any, error) {
 		where = append(where, "p.favorite = 1")
 	case "tasks":
 		where = append(where, "p."+mayHaveTasks+" AND open_tasks(p.body) > 0")
+	case "untagged":
+		where = append(where, "NOT EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id AND pt.deleted_at IS NULL)")
 	default:
 		if root, ok, err := s.threadOf(view); ok || err != nil {
 			if err != nil {
@@ -270,7 +687,9 @@ func (s *Store) viewWhere(view string) ([]string, []any, error) {
 			where = append(where, `p.id IN (WITH RECURSIVE t(id) AS (`+threadTree+`) SELECT id FROM t)`)
 			return where, []any{root}, nil
 		}
-		where = append(where, "0")
+		// A tag's posts, and those of the tags nested under it.
+		where = append(where, "EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id AND pt.deleted_at IS NULL AND pt.tag_id IN ("+tagSubtree+"))")
+		return where, []any{view, view}, nil
 	}
 	return where, nil, nil
 }
@@ -327,7 +746,7 @@ func scanPosts(rows *sql.Rows, err error) ([]Post, error) {
 	defer rows.Close()
 	out := []Post{}
 	for rows.Next() {
-		x := Post{Attachments: []Attachment{}}
+		x := Post{Tags: []string{}, Attachments: []Attachment{}}
 		if err := rows.Scan(&x.ID, &x.Title, &x.Body, &x.CreatedAt, &x.ReplyTo, &x.Favorite, &x.Pinned, &x.Author); err != nil {
 			return nil, err
 		}
@@ -368,7 +787,7 @@ func (s *Store) threadRoot(id string) (string, error) {
 	return id, nil
 }
 
-// fill loads the attachments and reply counts of posts, and
+// fill loads the tags, attachments and reply counts of posts, and
 // the posts they reply to and link to.
 func (s *Store) fill(posts []Post) error {
 	if err := s.fillOwn(posts); err != nil {
@@ -432,7 +851,24 @@ func (s *Store) fillOwn(posts []Post) error {
 		at[x.ID] = i
 	}
 	in := placeholders(len(ids))
-	rows, err := s.db.Query(`SELECT post_id, id, kind, name, mime, size, file, text, width, height FROM attachments
+	rows, err := s.db.Query(`SELECT pt.post_id, pt.tag_id FROM post_tags pt JOIN tags t ON t.id = pt.tag_id
+		WHERE pt.deleted_at IS NULL AND t.deleted_at IS NULL AND pt.post_id IN (`+in+`) ORDER BY t.position, t.created_at, t.id`, ids...)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var pid, tid string
+		if err := rows.Scan(&pid, &tid); err != nil {
+			rows.Close()
+			return err
+		}
+		posts[at[pid]].Tags = append(posts[at[pid]].Tags, tid)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows, err = s.db.Query(`SELECT post_id, id, kind, name, mime, size, file, text, width, height FROM attachments
 		WHERE deleted_at IS NULL AND post_id IN (`+in+`) ORDER BY position`, ids...)
 	if err != nil {
 		return err
@@ -507,7 +943,7 @@ func target(tx *sql.Tx, id string) (string, error) {
 	return id, nil
 }
 
-// Create publishes a post with the attachments the composer
+// Create publishes a post with its tags and the attachments the composer
 // added. In the app, agents it mentions, or the agent whose post it
 // replies to, then write their replies.
 func (p *Posts) Create(in NewPost) (Post, error) {
@@ -563,17 +999,64 @@ func (s *Store) insertPost(tx *sql.Tx, in NewPost, author string) (Post, error) 
 		id, title, body, now, now, replyTo, author, hlc); err != nil {
 		return Post{}, err
 	}
+	if err := setTags(tx, id, in.Tags, now, hlc); err != nil {
+		return Post{}, err
+	}
 	for i, aid := range in.Attachments {
 		if _, err := tx.Exec(`UPDATE attachments SET post_id = ?, position = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ? AND post_id IS NULL AND deleted_at IS NULL`,
 			id, i, now, hlc, aid); err != nil {
 			return Post{}, err
 		}
 	}
-	return Post{ID: id, Title: title, Author: author, Body: body, CreatedAt: now, Attachments: []Attachment{},
+	return Post{ID: id, Title: title, Author: author, Body: body, CreatedAt: now, Tags: []string{}, Attachments: []Attachment{},
 		ReplyTo: replyTo.String}, nil
 }
 
-// Update replaces a post's text and attachments with what the edit
+func setTags(tx *sql.Tx, postID string, tags []string, now int64, hlc string) error {
+	// Only change associations that were added or removed. An unchanged
+	// tag keeps its timestamp, and a tag deleted during editing stays gone.
+	desired := make(map[string]bool, len(tags))
+	for _, id := range tags {
+		desired[id] = true
+	}
+	rows, err := tx.Query(`SELECT tag_id FROM post_tags WHERE post_id = ? AND deleted_at IS NULL`, postID)
+	if err != nil {
+		return err
+	}
+	var removed []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		if !desired[id] {
+			removed = append(removed, id)
+		}
+		delete(desired, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range removed {
+		if _, err := tx.Exec(`UPDATE post_tags SET deleted_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE post_id = ? AND tag_id = ?`,
+			now, now, hlc, postID, id); err != nil {
+			return err
+		}
+	}
+	for id := range desired {
+		if _, err := tx.Exec(`INSERT INTO post_tags (post_id, tag_id, updated_at, hlc, sync_state)
+			SELECT ?, id, ?, ?, 1 FROM tags WHERE id = ? AND deleted_at IS NULL
+			ON CONFLICT(post_id, tag_id) DO UPDATE SET deleted_at = NULL, updated_at = excluded.updated_at, hlc = excluded.hlc, sync_state = 1`,
+			postID, now, hlc, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Update replaces a post's text, tags and attachments with what the edit
 // form sends: Attachments lists, in order, those it keeps and those added
 // while editing. The ones it leaves out go back to being unattached, and
 // Cleanup removes them with their files the next time Tori starts.
@@ -608,10 +1091,13 @@ func (p *Posts) Update(id string, in NewPost) (Post, error) {
 	if err != nil {
 		return Post{}, err
 	}
-	post := Post{ID: id, Title: title, Body: body, Attachments: []Attachment{}}
+	post := Post{ID: id, Title: title, Body: body, Tags: []string{}, Attachments: []Attachment{}}
 	if err := tx.QueryRow(`UPDATE posts SET title = ?, body = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ?
 		RETURNING created_at, COALESCE(reply_to, ''), favorite, pinned, author`,
 		title, body, now, hlc, id).Scan(&post.CreatedAt, &post.ReplyTo, &post.Favorite, &post.Pinned, &post.Author); err != nil {
+		return Post{}, err
+	}
+	if err := setTags(tx, id, in.Tags, now, hlc); err != nil {
 		return Post{}, err
 	}
 
@@ -764,7 +1250,7 @@ func (p *Posts) SetTask(id string, line int, done bool) (Post, error) {
 	if err != nil {
 		return Post{}, err
 	}
-	post := Post{ID: id, Body: strings.Join(lines, "\n"), Attachments: []Attachment{}}
+	post := Post{ID: id, Body: strings.Join(lines, "\n"), Tags: []string{}, Attachments: []Attachment{}}
 	if err := tx.QueryRow(`UPDATE posts SET body = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ?
 		RETURNING title, created_at, COALESCE(reply_to, ''), favorite, pinned, author`,
 		post.Body, now, hlc, id).Scan(&post.Title, &post.CreatedAt, &post.ReplyTo, &post.Favorite, &post.Pinned, &post.Author); err != nil {
@@ -1106,4 +1592,22 @@ func (f *Files) Discard(id string) error {
 		os.Remove(filepath.Join(f.s.files, file))
 	}
 	return nil
+}
+
+// queryStrings runs a query of one text column and returns its values.
+func queryStrings(tx *sql.Tx, query string, args ...any) ([]string, error) {
+	rows, err := tx.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
 }

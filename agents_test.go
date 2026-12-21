@@ -169,7 +169,7 @@ func TestAgentReplies(t *testing.T) {
 	if st := a.Pi(); st.Version != "9.9.9" || st.Setting == "" {
 		t.Fatalf("Pi() = %+v", st)
 	}
-	post, err := posts.Create(NewPost{Body: "@pi what's a good name for a cat?"})
+	post, err := posts.Create(NewPost{Body: "@pi what's a good name for a cat?", Tags: []string{"t_starter_ideas"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestAgentReplies(t *testing.T) {
 		}
 		return false
 	})
-	if reply.Author != "pi" || reply.Body != "Hello from pi" {
+	if reply.Author != "pi" || reply.Body != "Hello from pi" || !slices.Equal(reply.Tags, []string{"t_starter_ideas"}) {
 		t.Fatalf("reply = %+v", reply)
 	}
 	waitFor(t, "the run to end", func() bool { return len(a.Runs()) == 0 })

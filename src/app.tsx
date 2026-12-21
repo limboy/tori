@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isCallError } from "mygo-runtime";
-import { Agents, Files, Links, Posts, Settings, events, type Profile, type AgentRun, type Counts, type DayCount, type Post } from "./mygo";
+import { Agents, Files, Links, Posts, Settings, Tags, type Tag, type TagInput, events, type Profile, type AgentRun, type Counts, type DayCount, type Post } from "./mygo";
 import { Markdown, openTasks, setMentionable } from "./markdown";
 import { Avatar } from "./avatar";
 import { useAgentRuns, useAgents } from "./agents";
@@ -12,6 +12,8 @@ import { CommentActions, Heart, PostList, timeAgo } from "./thread";
 import { PinIcon, ReplyIcon } from "./icons";
 import { loadPages, selectionAfterLoad, useThread } from "./feed";
 import { ImageStrip, Timeline, POSTS_ICON, ReferenceCard, LinkedPosts, cardsOf, clock, dayLabel } from "./timeline";
+import { TagList } from "./taglist";
+import { COLORS, PostTags, TagContextMenu, TagEditor, Tile, isNestedUnder, siblingsOf, tagTree, treeOrder } from "./tags";
 import { Menu } from "./menu";
 import { ANY_TIME, Heatmap, bounds, inRange, isAnyTime, rangeLabel, rangePhrase, type Range } from "./dates";
 
@@ -22,12 +24,13 @@ const VIEW_NAMES = {
   articles: "Articles",
   favorites: "Favorites",
   tasks: "Tasks",
+  untagged: "Untagged",
   trash: "Trash",
 } as const;
 const message = (e: unknown) => (isCallError(e) || e instanceof Error ? e.message : String(e));
 
 const SIDEBAR_OVERLAY = "(max-width: 720px)";
-type View = keyof typeof VIEW_NAMES;
+type FixedView = keyof typeof VIEW_NAMES;
 
 /** The article being written: a new one, maybe brought back after it was closed, or one being edited. */
 type Writing = { post?: Post; seed?: ArticleText } | null;
@@ -37,6 +40,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 const ALL_ICON = "M2 8.5h2.5l1.8-4.5 3.4 8 1.8-3.5H14";
 const FAVORITE_ICON = "M8 2l1.8 3.7 4.1.6-3 2.9.7 4.1L8 11.4l-3.6 1.9.7-4.1-3-2.9 4.1-.6z";
 const TASKS_ICON = "M4 2.5h8A1.5 1.5 0 0 1 13.5 4v8a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 12V4A1.5 1.5 0 0 1 4 2.5zM5.5 8.2l1.8 1.8 3.2-3.8";
+const UNTAGGED_ICON = "M3 3h5.5l4.5 4.5-5.5 5.5L3 8.5zM6 6h.01";
 const TRASH_ICON = "M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4";
 const RESTORE_ICON = "M3 8a5 5 0 1 0 1.5-3.6M3 2.5v2.5h2.5";
 const EDIT_ICON = "M10.6 2.9l2.5 2.5M3 13l.6-3 7.6-7.6a1.3 1.3 0 0 1 1.8 0l.7.7a1.3 1.3 0 0 1 0 1.8L6.1 12.4z";
@@ -77,8 +81,16 @@ function FixedRow(props: { name: string; path: string; color: string; count: num
 }
 
 export function App() {
-  const [counts, setCounts] = useState<Counts>({ all: 0, activities: 0, posts: 0, articles: 0, favorites: 0, tasks: 0, trash: 0 });
-  const [view, setView] = useState<View>("activities");
+  const [tags, setTags] = useState<Tag[]>([]);
+  const byId = useMemo(() => new Map(tags.map((t) => [t.id, t])), [tags]);
+  const tree = useMemo(() => tagTree(tags), [tags]);
+  const [editor, setEditor] = useState<{ tag?: Tag; parent?: Tag } | null>(null);
+  const [menu, setMenu] = useState<{ tag: Tag; x: number; y: number } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const sideScroll = useRef<HTMLDivElement>(null);
+  const [counts, setCounts] = useState<Counts>({ all: 0, activities: 0, posts: 0, articles: 0, favorites: 0, tasks: 0, untagged: 0, trash: 0 });
+  const [view, setView] = useState("activities");
+  const viewTag = byId.get(view);
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [range, setRange] = useState<Range>(ANY_TIME);
@@ -89,7 +101,7 @@ export function App() {
   // A link can lead outside the filtered list. Back returns to its selection.
   const [linked, setLinked] = useState("");
   const active = linked || selected;
-  const [shownView, setShownView] = useState<View>();
+  const [shownView, setShownView] = useState<string>();
   const loaded = shownView === view;
   const [narrow, setNarrow] = useState(() => matchMedia(SIDEBAR_OVERLAY).matches);
   const [side, setSide] = useState(!narrow);
@@ -167,7 +179,16 @@ export function App() {
     toastTimer.current = window.setTimeout(() => setToast(null), undo ? 3000 : 2500);
   };
 
-  const loadCounts = useCallback(async () => setCounts(await Posts.counts()), []);
+  const sidebarVersion = useRef(0);
+  const loadSidebar = useCallback(async () => {
+    const request = ++sidebarVersion.current;
+    const [list, counts] = await Promise.all([Tags.list(), Posts.counts()]);
+    if (request !== sidebarVersion.current) return;
+    setTags(list);
+    setCounts(counts);
+    // A tag can disappear in another window or via the CLI.
+    setView((v) => Object.hasOwn(VIEW_NAMES, v) || list.some((t) => t.id === v) ? v : "activities");
+  }, []);
 
   const loadFeed = useCallback(
     async (keep = 0) => {
@@ -208,12 +229,14 @@ export function App() {
 
   // First load, and reload whenever any window changes the data.
   useEffect(() => {
-    loadCounts();
+    loadSidebar().catch((e) => showToast(message(e)));
     return events.toriChanged.on((c) => {
-      loadCounts();
+      loadSidebar().catch((e) => showToast(message(e)));
       if (c.what === "library") {
         // Settings opened another library: start over in Activities.
         setView("activities");
+        setEditor(null);
+        setMenu(null);
         drafts.current.clear();
         setReplyTo(undefined);
         setSearch("");
@@ -272,10 +295,10 @@ export function App() {
     return () => overlay.removeEventListener("change", sidebarChanged);
   }, []);
 
-  // Shortcuts: ⌘F search, ⌘\ sidebar, ⌘0 Activities, ⌘L the composer.
+  // Shortcuts: ⌘F search, ⌘\ sidebar, ⌘0 Activities, ⌘1–9 tags, ⌘L the composer.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      if (editor || !(e.metaKey || e.ctrlKey) || e.altKey) return;
       if (e.key === "f") {
         e.preventDefault();
         setSide(true);
@@ -286,14 +309,17 @@ export function App() {
       } else if (e.key === "l") {
         e.preventDefault();
         (active || articles ? replyRef : draftRef).current?.focus();
-      } else if (e.key === "0") {
-        e.preventDefault();
-        go("activities");
+      } else if (/^[0-9]$/.test(e.key)) {
+        const next = e.key === "0" ? "activities" : tree[Number(e.key) - 1]?.tag.id;
+        if (next) {
+          e.preventDefault();
+          go(next);
+        }
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [view, active, writing, narrow]);
+  }, [view, active, writing, narrow, tree, editor]);
 
   // A new article closed before it was published can be brought back once.
   const closeWriting = () => {
@@ -328,10 +354,57 @@ export function App() {
     feed.current?.scrollTo(0, 0);
   };
 
-  const go = (v: View) => {
+  const go = (v: string) => {
     select("");
     setView(v);
     listToTop();
+  };
+
+  const rememberTag = (tag: Tag) => {
+    setTags((ts) => ts.some((t) => t.id === tag.id) ? ts : [...ts, tag]);
+    return tag;
+  };
+
+  const createTag = async (name: string) =>
+    rememberTag(await Tags.create({ name, icon: "🏷️", color: COLORS[tags.length % COLORS.length]! }));
+
+  const saveTag = async (input: TagInput) => {
+    if (editor?.tag) await Tags.update(editor.tag.id, input);
+    else go(rememberTag(await Tags.create(input)).id);
+    setEditor(null);
+  };
+
+  const nestedCount = (tag: Tag) => tags.filter((t) => isNestedUnder(t.name, tag.name)).length;
+
+  const deleteTag = async (tag: Tag) => {
+    try {
+      await Tags.delete(tag.id);
+      setEditor(null);
+      if (view === tag.id || (viewTag && isNestedUnder(viewTag.name, tag.name))) go("activities");
+      showToast(`Deleted ${tag.name}`);
+    } catch (e) {
+      showToast(message(e));
+    }
+  };
+
+  const reorder = (ids: string[]) => {
+    setTags(ids.map((id) => byId.get(id)!));
+    Tags.reorder(ids).catch((e) => {
+      showToast(message(e));
+      loadSidebar().catch((err) => showToast(message(err)));
+    });
+  };
+
+  const menuTag = menu && byId.get(menu.tag.id);
+  const siblings = menuTag && siblingsOf(tree, menuTag.id);
+  const moveTag = (by: -1 | 1) => {
+    if (!siblings) return;
+    const { parent, index: i } = siblings;
+    const ids = [...siblings.ids];
+    const j = i + by;
+    if (j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j]!, ids[i]!];
+    reorder(treeOrder(tree, parent, ids));
   };
 
   const followLink = (id: string) => {
@@ -345,7 +418,10 @@ export function App() {
     setSearch("");
     setQuery("");
     if (dated && !inRange(range, p.createdAt)) setRange(ANY_TIME);
-    if (!p.title && view !== "activities" && view !== "posts" && !(tasks && openTasks(p.body) > 0)) setView("activities");
+    const matches = view === "activities" || view === "posts" || (tasks && openTasks(p.body) > 0)
+      || (view === "untagged" && !p.tags.length)
+      || p.tags.some((id) => id === view || (viewTag && isNestedUnder(byId.get(id)?.name ?? "", viewTag.name)));
+    if (!p.title && !matches) setView("activities");
     select(p.id);
     listToTop();
   };
@@ -429,7 +505,9 @@ export function App() {
   const root = trashed?.id ?? thread?.page?.root ?? "";
   const rootPost = visible.find((p) => p.id === root);
   const reading = !!rootPost?.title;
-  const total = counts[view];
+  const fixed = Object.hasOwn(VIEW_NAMES, view) ? view as FixedView : "activities";
+  const title = viewTag?.name ?? VIEW_NAMES[fixed];
+  const total = viewTag?.count ?? counts[fixed];
   const target = replyTo ?? drafts.current.get(root)?.post.id;
   const reply = visible.find((p) => p.id === target) ?? rootPost;
   const composers = new Map(drafts.current);
@@ -663,7 +741,7 @@ export function App() {
             <SidebarIcon />
           </button>
         </div>
-        <div class="side-scroll">
+        <div class="side-scroll" ref={sideScroll}>
           <div class="search">
             <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
               <circle cx="7" cy="7" r="5" stroke="currentColor" stroke-width="1.6" fill="none" />
@@ -685,7 +763,37 @@ export function App() {
             <FixedRow name={VIEW_NAMES.articles} path={ARTICLE_ICON} color="#b5532f" count={counts.articles} current={articles} onClick={() => go("articles")} />
             <FixedRow name={VIEW_NAMES.favorites} path={FAVORITE_ICON} color="#93601b" count={counts.favorites} current={favorites} onClick={() => go("favorites")} />
             <FixedRow name={VIEW_NAMES.tasks} path={TASKS_ICON} color="#3a7d5c" count={counts.tasks} current={tasks} onClick={() => go("tasks")} />
+            <FixedRow name={VIEW_NAMES.untagged} path={UNTAGGED_ICON} color="#8e8e93" count={counts.untagged} current={view === "untagged"} onClick={() => go("untagged")} />
             <FixedRow name={VIEW_NAMES.trash} path={TRASH_ICON} color="#636366" count={counts.trash} current={trash} onClick={() => go("trash")} />
+          </div>
+          <div class="list">
+            <div class="list-head">
+              <span>Tags</span>
+              <button class="icon-btn small" aria-label="New tag" title="New tag" onClick={() => setEditor({})}>
+                <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                  <path d="M7 2v10M2 7h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+                </svg>
+              </button>
+            </div>
+            <TagList
+              tree={tree}
+              tags={tags}
+              view={view}
+              scroller={sideScroll}
+              onOpen={go}
+              onMenu={(tag, x, y) => setMenu({ tag, x, y })}
+              onReorder={reorder}
+            />
+            {!tags.length ? (
+              <button class="row" onClick={() => setEditor({})}>
+                <span class="tile" style={{ width: "28px", height: "28px", borderRadius: "7px", border: "1px dashed var(--faint)", boxShadow: "none", color: "var(--muted)" }}>
+                  +
+                </span>
+                <span class="name" style={{ color: "var(--muted)" }}>
+                  Create your first tag
+                </span>
+              </button>
+            ) : null}
           </div>
           <Heatmap days={days} range={range} onChange={(next) => {
             setLinked("");
@@ -696,15 +804,17 @@ export function App() {
       </aside>
       {narrow ? <button class={"side-scrim" + (side ? "" : " closed")} aria-label="Close sidebar" tabIndex={side ? 0 : -1} onClick={() => setSide(false)} /> : null}
 
-      <section class="timeline" aria-label={VIEW_NAMES[view]} hidden={!listOnly}>
+      <section class="timeline" aria-label={title} hidden={!listOnly}>
         <header class={"head" + (headInset ? " inset" : "")}>
           <button class="icon-btn reveal" aria-label="Show sidebar" title="Show sidebar (⌘\)" onClick={() => setSide(true)}>
             <SidebarIcon />
           </button>
+          {viewTag && <Tile tag={viewTag} />}
           <div class="timeline-title">
-            <span class="title">{VIEW_NAMES[view]}</span>
+            <span class="title">{title}</span>
             <span class="sub" title={sub}>{sub}</span>
           </div>
+          {viewTag && <button class="ghost" onClick={() => setEditor({ tag: viewTag })}>Edit tag</button>}
           {trash && counts.trash ? (
             <button class="ghost" aria-label="Empty Trash" onClick={emptyTrash}>
               Empty<span> Trash</span>
@@ -757,6 +867,12 @@ export function App() {
                 <>
                   <strong>No articles yet</strong>Choose Write article to get started.
                 </>
+              ) : viewTag ? (
+                <>
+                  <strong>No posts tagged “{viewTag.name}”</strong>Write below to add one.
+                </>
+              ) : view === "untagged" ? (
+                <strong>No untagged posts</strong>
               ) : view === "posts" ? (
                 <>
                   <strong>No posts yet</strong>Write anything below and press Enter.
@@ -771,6 +887,8 @@ export function App() {
           {loaded && (
             <Timeline
               posts={posts}
+              tags={byId}
+              onTag={go}
               selected={selected}
               profile={profile}
               agents={agentByName}
@@ -791,13 +909,15 @@ export function App() {
         </div>
         {listOnly && <div class="toast-anchor">{notice}</div>}
         <div class="composer-slot" hidden={trash || articles}>
-          <Composer agents={agents} inputRef={draftRef} onPosted={posted} />
+          <Composer tags={tags} viewTag={viewTag} onCreateTag={createTag} agents={agents} inputRef={draftRef} onPosted={posted} />
         </div>
       </section>
 
       <main class="main" hidden={listOnly}>
         {writing ? (
           <ArticleEditor
+            tags={tags}
+            onCreateTag={createTag}
             key={writing.post?.id ?? "new"}
             post={writing.post}
             seed={writing.seed}
@@ -854,6 +974,8 @@ export function App() {
                   <article key={p.id} data-post={p.id} class={comment ? "post comment editing" : "post editing"}>
                     {comment && portrait}
                     <Composer
+                      tags={tags}
+                      onCreateTag={createTag}
                       agents={agents}
                       editing={p}
                       onSaved={(saved) => {
@@ -904,6 +1026,7 @@ export function App() {
                   {showRef && <ReferenceCard post={p.ref} replying onOpen={openThread} />}
                   {content(p, name)}
                   <LinkedPosts post={p} onOpen={openThread} />
+                  <PostTags ids={p.tags} tags={byId} onTag={go} />
                   <div class="meta">
                     {comment ? (
                       <CommentActions post={p} onFavorite={() => toggleFavorite(p)} onReply={() => answer(p)} />
@@ -973,6 +1096,8 @@ export function App() {
           return (
             <div key={id} class="composer-slot" hidden={!current || !!writing}>
               <Composer
+                tags={tags}
+                onCreateTag={createTag}
                 agents={agents}
                 inputRef={current ? replyRef : undefined}
                 context={draft}
@@ -1014,6 +1139,35 @@ export function App() {
             Delete
           </button>
         </Menu>
+      ) : null}
+
+      {menu && menuTag && siblings ? (
+        <TagContextMenu
+          tag={menuTag}
+          x={menu.x}
+          y={menu.y}
+          canMoveUp={siblings.index > 0}
+          canMoveDown={siblings.index < siblings.ids.length - 1}
+          nested={nestedCount(menuTag)}
+          onShow={() => go(menuTag.id)}
+          onEdit={() => setEditor({ tag: menuTag })}
+          onNew={() => setEditor({ parent: menuTag })}
+          onMove={moveTag}
+          onDelete={() => deleteTag(menuTag)}
+          onClose={closeMenu}
+        />
+      ) : null}
+
+      {editor ? (
+        <TagEditor
+          tag={editor.tag}
+          parent={editor.parent}
+          nested={editor.tag ? nestedCount(editor.tag) : 0}
+          defaultColor={COLORS[tags.length % COLORS.length]!}
+          onSave={saveTag}
+          onDelete={editor.tag ? () => deleteTag(editor.tag!) : undefined}
+          onClose={() => setEditor(null)}
+        />
       ) : null}
 
       {lightbox ? (

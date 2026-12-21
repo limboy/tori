@@ -13,6 +13,12 @@ import (
 	"time"
 )
 
+func openTestWithTags(t *testing.T) (*Posts, *Tags, *Files) {
+	t.Helper()
+	posts, files := openTest(t)
+	return posts, &Tags{posts.s}, files
+}
+
 func openTest(t *testing.T) (*Posts, *Files) {
 	t.Helper()
 	s, err := OpenStore(t.TempDir())
@@ -23,18 +29,39 @@ func openTest(t *testing.T) (*Posts, *Files) {
 	return &Posts{s}, &Files{s}
 }
 
-// A new library starts with no tags: Tori no longer has them, though the
-// tables stay for older libraries.
-func TestNewLibraryHasNoTags(t *testing.T) {
-	posts, _ := openTest(t)
-	var n int
-	if err := posts.s.db.QueryRow(`SELECT COUNT(*) FROM tags`).Scan(&n); err != nil || n != 0 {
-		t.Fatalf("new library has %d tags, %v", n, err)
+func TestStarterTags(t *testing.T) {
+	_, tags, _ := openTestWithTags(t)
+	list, err := tags.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != len(starterTags) {
+		t.Fatalf("starter tags count = %d, want %d: %+v", len(list), len(starterTags), list)
+	}
+	for i, want := range starterTags {
+		if list[i].ID != want.ID || list[i].Name != want.Name {
+			t.Fatalf("starter[%d] = %+v, want %+v", i, list[i], want)
+		}
+		var pos, hlc string
+		var syncState int
+		if err := tags.s.db.QueryRow(`SELECT position, hlc, sync_state FROM tags WHERE id = ?`, want.ID).Scan(&pos, &hlc, &syncState); err != nil {
+			t.Fatal(err)
+		}
+		if pos != want.Position || hlc != starterHLC || syncState != 1 {
+			t.Fatalf("starter[%d] meta = (%q, %q, %d), want (%q, %q, 1)", i, pos, hlc, syncState, want.Position, starterHLC)
+		}
 	}
 }
 
-func TestPostsSearchAndPaging(t *testing.T) {
-	posts, files := openTest(t)
+func TestPostsByTagSearchAndPaging(t *testing.T) {
+	posts, tags, files := openTestWithTags(t)
+	reading, err := tags.Create(TagInput{Name: "Books", Icon: "📖", Color: "#5f7fa8"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tags.Create(TagInput{Name: "books"}); err == nil {
+		t.Fatal("a tag name differing only in case should be refused")
+	}
 
 	att, err := files.AddText("a long pasted text")
 	if err != nil {
@@ -42,6 +69,9 @@ func TestPostsSearchAndPaging(t *testing.T) {
 	}
 	for i := range 7 {
 		in := NewPost{Body: "post " + string(rune('a'+i))}
+		if i%2 == 0 {
+			in.Tags = []string{reading.ID}
+		}
 		if i == 6 {
 			in.Attachments = []string{att.ID}
 		}
@@ -53,28 +83,28 @@ func TestPostsSearchAndPaging(t *testing.T) {
 		t.Fatal("an empty post should be refused")
 	}
 
-	page, err := posts.List(Query{View: "all", Limit: 5})
+	page, err := posts.List(Query{View: reading.ID, Limit: 3})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(page.Posts) != 5 || !page.HasMore || page.Posts[0].Body != "post g" {
+	if len(page.Posts) != 3 || !page.HasMore || page.Posts[0].Body != "post g" {
 		t.Fatalf("first page = %+v", page)
 	}
 	if len(page.Posts[0].Attachments) != 1 || page.Posts[0].Attachments[0].Text != "a long pasted text" {
 		t.Fatalf("attachment not on its post: %+v", page.Posts[0])
 	}
 	last := page.Posts[len(page.Posts)-1]
-	page, err = posts.List(Query{View: "all", Limit: 5, BeforeTime: last.CreatedAt, BeforeID: last.ID})
+	page, err = posts.List(Query{View: reading.ID, Limit: 3, BeforeTime: last.CreatedAt, BeforeID: last.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(page.Posts) != 2 || page.HasMore || page.Posts[1].Body != "post a" {
+	if len(page.Posts) != 1 || page.HasMore || page.Posts[0].Body != "post a" {
 		t.Fatalf("second page = %+v", page)
 	}
 
-	// Views Tori doesn't know, like a tag's old ID, have no posts.
-	if gone, err := posts.List(Query{View: "t_starter_ideas"}); err != nil || len(gone.Posts) != 0 {
-		t.Fatalf("unknown view = %+v, %v", gone, err)
+	untagged, _ := posts.List(Query{View: "untagged"})
+	if len(untagged.Posts) != 3 {
+		t.Fatalf("untagged = %d posts, want 3", len(untagged.Posts))
 	}
 	found, _ := posts.List(Query{View: "all", Search: "post c"})
 	if len(found.Posts) != 1 {
@@ -98,7 +128,7 @@ func TestPostsSearchAndPaging(t *testing.T) {
 			t.Fatalf("from %d to %d found %d posts, want %d", c.from, c.to, len(got.Posts), c.want)
 		}
 	}
-	days, err := posts.Days("all")
+	days, err := posts.Days(reading.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +136,7 @@ func TestPostsSearchAndPaging(t *testing.T) {
 	for _, d := range days {
 		sum += d.Count
 	}
-	if sum != 7 || days[len(days)-1].Day != time.UnixMilli(newest).Local().Format(time.DateOnly) {
+	if sum != 4 || days[len(days)-1].Day != time.UnixMilli(newest).Local().Format(time.DateOnly) {
 		t.Fatalf("days = %+v", days)
 	}
 	pct, _ := posts.List(Query{View: "all", Search: "%"})
@@ -115,7 +145,7 @@ func TestPostsSearchAndPaging(t *testing.T) {
 	}
 
 	c, _ := posts.Counts()
-	if c.All != 7 {
+	if c.All != 7 || c.Untagged != 3 {
 		t.Fatalf("counts = %+v", c)
 	}
 
@@ -133,29 +163,121 @@ func TestPostsSearchAndPaging(t *testing.T) {
 	if c, _ := posts.Counts(); c.All != 7 {
 		t.Fatalf("after restore, all = %d", c.All)
 	}
+
+	// Renaming a tag keeps it on its posts; deleting it tombstones tag + post_tags,
+	// leaves posts untagged, and allows re-creating the same name.
+	if err := tags.Update(reading.ID, TagInput{Name: "Reading list", Icon: "📚", Color: "#5f7fa8"}); err != nil {
+		t.Fatal(err)
+	}
+	list, _ := tags.List()
+	for _, g := range list {
+		if g.ID == reading.ID && (g.Name != "Reading list" || g.Count != 4) {
+			t.Fatalf("renamed tag = %+v", g)
+		}
+	}
+	if err := tags.Delete(reading.ID); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := posts.Counts(); c.Untagged != 7 {
+		t.Fatalf("after deleting the tag, untagged = %d", c.Untagged)
+	}
+	var tagDeletedAt sql.NullInt64
+	if err := tags.s.db.QueryRow(`SELECT deleted_at FROM tags WHERE id = ?`, reading.ID).Scan(&tagDeletedAt); err != nil || !tagDeletedAt.Valid {
+		t.Fatalf("deleted tag should be tombstoned: err=%v deleted_at=%+v", err, tagDeletedAt)
+	}
+	var livePT int
+	if err := tags.s.db.QueryRow(`SELECT COUNT(*) FROM post_tags WHERE tag_id = ? AND deleted_at IS NULL`, reading.ID).Scan(&livePT); err != nil || livePT != 0 {
+		t.Fatalf("post_tags for deleted tag should be tombstoned, live=%d err=%v", livePT, err)
+	}
+	recreated, err := tags.Create(TagInput{Name: "Reading list", Icon: "📘", Color: "#5f7fa8"})
+	if err != nil {
+		t.Fatalf("re-creating a deleted tag name failed: %v", err)
+	}
+	if recreated.ID == reading.ID {
+		t.Fatalf("recreated tag reused old ID %q", recreated.ID)
+	}
 }
 
-func TestEdit(t *testing.T) {
-	posts, files := openTest(t)
+func TestReorderAndEdit(t *testing.T) {
+	posts, tags, files := openTestWithTags(t)
+	list, _ := tags.List()
+
+	// Moving a single tag only bumps HLC on the moved tag.
+	moveIDs := []string{list[0].ID, list[3].ID, list[1].ID, list[2].ID}
+	if err := tags.Reorder(moveIDs); err != nil {
+		t.Fatal(err)
+	}
+	hlcAfterMove := map[string]string{}
+	for _, id := range moveIDs {
+		var hlc string
+		if err := tags.s.db.QueryRow(`SELECT hlc FROM tags WHERE id = ?`, id).Scan(&hlc); err != nil {
+			t.Fatal(err)
+		}
+		hlcAfterMove[id] = hlc
+	}
+	if hlcAfterMove[list[3].ID] == starterHLC {
+		t.Fatalf("moved tag should have new HLC, got %q", hlcAfterMove[list[3].ID])
+	}
+	for _, unchanged := range []string{list[0].ID, list[1].ID, list[2].ID} {
+		if hlcAfterMove[unchanged] != starterHLC {
+			t.Fatalf("unchanged tag %s got HLC %q, want %q", unchanged, hlcAfterMove[unchanged], starterHLC)
+		}
+	}
+
+	// Full reversal works too.
+	ids := []string{list[3].ID, list[2].ID, list[1].ID, list[0].ID}
+	if err := tags.Reorder(ids); err != nil {
+		t.Fatal(err)
+	}
+	list, _ = tags.List()
+	if list[0].ID != ids[0] || list[3].ID != ids[3] {
+		t.Fatalf("order = %v", list)
+	}
 	keep, _ := files.AddText("kept")
 	drop, _ := files.AddText("dropped")
 	added, _ := files.AddText("added while editing")
-	p, err := posts.Create(NewPost{Body: "hello", Attachments: []string{keep.ID, drop.ID}})
+	p, err := posts.Create(NewPost{Body: "hello", Tags: []string{ids[0], ids[1]}, Attachments: []string{keep.ID, drop.ID}})
 	if err != nil {
 		t.Fatal(err)
 	}
+	var keptTagHLC string
+	if err := posts.s.db.QueryRow(`SELECT hlc FROM post_tags WHERE post_id = ? AND tag_id = ?`, p.ID, ids[1]).Scan(&keptTagHLC); err != nil {
+		t.Fatal(err)
+	}
 
-	// Editing changes the text, keeps, drops and adds attachments in the
-	// order given, and keeps the post's time.
-	got, err := posts.Update(p.ID, NewPost{Body: " hello again ", Attachments: []string{added.ID, keep.ID}})
+	// Editing changes the text and the tags, keeps, drops and adds
+	// attachments in the order given, and keeps the post's time.
+	got, err := posts.Update(p.ID, NewPost{Body: " hello again ", Tags: []string{ids[1], ids[2], "missing"}, Attachments: []string{added.ID, keep.ID}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.Body != "hello again" || got.CreatedAt != p.CreatedAt {
 		t.Fatalf("edited post = %+v", got)
 	}
+	// Unchanged post_tag keeps its HLC; removed post_tag is tombstoned; re-adding clears deleted_at.
+	var afterKeptHLC string
+	if err := posts.s.db.QueryRow(`SELECT hlc FROM post_tags WHERE post_id = ? AND tag_id = ?`, p.ID, ids[1]).Scan(&afterKeptHLC); err != nil {
+		t.Fatal(err)
+	}
+	if afterKeptHLC != keptTagHLC {
+		t.Fatalf("unchanged post_tag HLC changed from %q to %q", keptTagHLC, afterKeptHLC)
+	}
+	var removedDel sql.NullInt64
+	if err := posts.s.db.QueryRow(`SELECT deleted_at FROM post_tags WHERE post_id = ? AND tag_id = ?`, p.ID, ids[0]).Scan(&removedDel); err != nil || !removedDel.Valid {
+		t.Fatalf("removed post_tag should be tombstoned: err=%v del=%+v", err, removedDel)
+	}
+	if _, err := posts.Update(p.ID, NewPost{Body: "hello again", Tags: []string{ids[0], ids[1], ids[2]}, Attachments: []string{added.ID, keep.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := posts.s.db.QueryRow(`SELECT deleted_at FROM post_tags WHERE post_id = ? AND tag_id = ?`, p.ID, ids[0]).Scan(&removedDel); err != nil || removedDel.Valid {
+		t.Fatalf("re-added post_tag should clear deleted_at: err=%v del=%+v", err, removedDel)
+	}
+
 	page, _ := posts.List(Query{})
 	q := page.Posts[0]
+	if len(q.Tags) != 3 || q.Tags[0] != ids[0] || q.Tags[1] != ids[1] || q.Tags[2] != ids[2] {
+		t.Fatalf("tags = %v", q.Tags)
+	}
 	if len(q.Attachments) != 2 || q.Attachments[0].ID != added.ID || q.Attachments[1].ID != keep.ID {
 		t.Fatalf("attachments = %+v", q.Attachments)
 	}
@@ -301,10 +423,11 @@ func TestReplies(t *testing.T) {
 }
 
 func TestRetweetsMigrationFromV5(t *testing.T) {
-	posts, _ := openTest(t)
+	posts, tags, _ := openTestWithTags(t)
 	orig, _ := posts.Create(NewPost{Body: "the original"})
 	other, _ := posts.Create(NewPost{Body: "another"})
 	gone, _ := posts.Create(NewPost{Body: "deleted for good later"})
+	tagList, _ := tags.List()
 	// Recreate the v5 schema, with retweets and quotes, around existing data.
 	db := posts.s.db
 	for _, q := range []string{
@@ -321,8 +444,7 @@ func TestRetweetsMigrationFromV5(t *testing.T) {
 			('p_reply_rt', 'answering a retweet', 16, 16, NULL, 0)`,
 		`UPDATE posts SET reply_to = 'p_rt' WHERE id = 'p_reply_rt'`,
 		`UPDATE posts SET deleted_at = 20 WHERE id = 'p_rt_trash'`,
-		`INSERT INTO tags (id, name, icon, color, position, created_at, updated_at) VALUES ('t_old', 'Old', '🏷️', '#55555c', 'a', 10, 10)`,
-		`INSERT INTO post_tags (post_id, tag_id, updated_at) VALUES ('p_rt', 't_old', 10)`,
+		`INSERT INTO post_tags (post_id, tag_id, updated_at) VALUES ('p_rt', '` + tagList[0].ID + `', 10)`,
 		`UPDATE posts SET purged_at = 30, deleted_at = 30, body = '' WHERE id = '` + gone.ID + `'`,
 		`PRAGMA user_version = 5`,
 	} {
@@ -391,9 +513,11 @@ func TestRetweetsMigrationFromV5(t *testing.T) {
 	if c, _ := posts.Counts(); c.Trash != 0 || c.Favorites != 1 {
 		t.Fatalf("counts after upgrade = %+v", c)
 	}
-	var ptDel sql.NullInt64
-	if err := upgraded.db.QueryRow(`SELECT deleted_at FROM post_tags WHERE post_id = 'p_rt'`).Scan(&ptDel); err != nil || !ptDel.Valid {
-		t.Fatalf("plain retweet's post_tags should be tombstoned: %+v, %v", ptDel, err)
+	if n := tagList[0].Count; n != 0 {
+		t.Fatalf("starter tag already had %d posts", n)
+	}
+	if ts, _ := (&Tags{upgraded}).List(); ts[0].Count != 0 {
+		t.Fatalf("plain retweet's tag still counts it: %d", ts[0].Count)
 	}
 	var cols int
 	if err := upgraded.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('posts') WHERE name = 'repost_of'`).Scan(&cols); err != nil || cols != 0 {
@@ -452,7 +576,7 @@ func TestIncompatibleOldSchemaVersion(t *testing.T) {
 
 func TestFavoritesMigrationFromV4(t *testing.T) {
 	posts, _ := openTest(t)
-	post, err := posts.Create(NewPost{Body: "pre-upgrade post"})
+	post, err := posts.Create(NewPost{Body: "pre-upgrade post", Tags: []string{starterTags[0].ID}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -473,7 +597,7 @@ func TestFavoritesMigrationFromV4(t *testing.T) {
 		t.Fatal("upgrade replaced the library's device ID")
 	}
 	posts = &Posts{upgraded}
-	page, err := posts.List(Query{View: "all"})
+	page, err := posts.List(Query{View: starterTags[0].ID})
 	if err != nil || len(page.Posts) != 1 || page.Posts[0].ID != post.ID || page.Posts[0].Body != post.Body || page.Posts[0].Favorite {
 		t.Fatalf("existing post after upgrade = %+v, %v", page, err)
 	}
@@ -770,10 +894,11 @@ func TestTasksView(t *testing.T) {
 }
 
 func TestTrash(t *testing.T) {
-	posts, files := openTest(t)
+	posts, tags, files := openTestWithTags(t)
+	list, _ := tags.List()
 	att, _ := files.Add("a.txt", "text/plain", []byte("hi"))
 	kept, _ := posts.Create(NewPost{Body: "kept"})
-	gone, _ := posts.Create(NewPost{Body: "gone", Attachments: []string{att.ID}})
+	gone, _ := posts.Create(NewPost{Body: "gone", Tags: []string{list[0].ID}, Attachments: []string{att.ID}})
 	reply, _ := posts.Create(NewPost{Body: "reply", ReplyTo: gone.ID})
 	posts.Delete(gone.ID)
 
@@ -809,7 +934,10 @@ func TestTrash(t *testing.T) {
 	if body != "" || !purgedAt.Valid || syncState != 1 {
 		t.Fatalf("purged post = (%q, %+v, %d)", body, purgedAt, syncState)
 	}
-	var attDel sql.NullInt64
+	var ptDel, attDel sql.NullInt64
+	if err := posts.s.db.QueryRow(`SELECT deleted_at FROM post_tags WHERE post_id = ?`, gone.ID).Scan(&ptDel); err != nil || !ptDel.Valid {
+		t.Fatalf("purged post_tags should be tombstoned: err=%v del=%+v", err, ptDel)
+	}
 	if err := posts.s.db.QueryRow(`SELECT deleted_at FROM attachments WHERE id = ?`, att.ID).Scan(&attDel); err != nil || !attDel.Valid {
 		t.Fatalf("purged attachment should be tombstoned: err=%v del=%+v", err, attDel)
 	}

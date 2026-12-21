@@ -465,7 +465,8 @@ func (a *Agents) start(post Post, agent AgentConfig) {
 	}()
 }
 
-// reply posts what an agent wrote, under the post it answers. A reply too long for a post comes whole as a text attachment.
+// reply posts what an agent wrote, under the post it answers and with its
+// tags. A reply too long for a post comes whole as a text attachment.
 func (a *Agents) reply(ctx context.Context, r *agentRun, to Post, text string) error {
 	defer a.s.read()()
 	tx, err := a.s.db.BeginTx(ctx, nil)
@@ -474,7 +475,7 @@ func (a *Agents) reply(ctx context.Context, r *agentRun, to Post, text string) e
 	}
 	defer tx.Rollback()
 	text = strings.TrimSpace(text)
-	in := NewPost{Body: text, ReplyTo: to.ID}
+	in := NewPost{Body: text, Tags: to.Tags, ReplyTo: to.ID}
 	if utf8.RuneCountInString(text) > maxBody {
 		att, err := insertText(tx, "Full reply", text)
 		if err != nil {
@@ -1010,7 +1011,7 @@ func agentSystem(agent AgentConfig, exe string, now time.Time) string {
 	fmt.Fprintf(&b, "It is %s.\n", now.Format("Monday, 2 January 2006, 15:04 MST"))
 	if agent.Tools != "" && exe != "" {
 		q := shellQuote(exe)
-		fmt.Fprintf(&b, "\nYou can look through their posts with Tori's command line tool, which prints JSON: `%[1]s search \"words\"`, `%[1]s post list --limit 20`, `%[1]s post thread <id>`; `%[1]s schema` describes every command. Read freely, but don't create, change or delete posts unless they ask you to.\n", q)
+		fmt.Fprintf(&b, "\nYou can look through their posts with Tori's command line tool, which prints JSON: `%[1]s search \"words\"`, `%[1]s post list --limit 20`, `%[1]s post thread <id>`, `%[1]s tag list`; `%[1]s schema` describes every command. Read freely, but don't create, change or delete posts unless they ask you to.\n", q)
 	}
 	if agent.Prompt != "" {
 		b.WriteString("\n" + agent.Prompt + "\n")
