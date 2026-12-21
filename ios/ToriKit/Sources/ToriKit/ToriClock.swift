@@ -61,8 +61,16 @@ public enum ToriClock {
     }
 
     public static func validPostID(_ s: String) -> Bool {
-        guard s.hasPrefix("p_"), s.utf8.count >= 4, s.utf8.count <= 64 else { return false }
-        return s.utf8.dropFirst(2).allSatisfy { c in
+        validPrefixedID(s, prefix: "p_")
+    }
+
+    public static func validTagID(_ s: String) -> Bool {
+        validPrefixedID(s, prefix: "t_")
+    }
+
+    private static func validPrefixedID(_ s: String, prefix: String) -> Bool {
+        guard s.hasPrefix(prefix), s.utf8.count >= 4, s.utf8.count <= 64 else { return false }
+        return s.utf8.dropFirst(prefix.utf8.count).allSatisfy { c in
             (c >= 48 && c <= 57) || (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c == 95 || c == 45
         }
     }

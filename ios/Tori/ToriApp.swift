@@ -38,10 +38,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         return true
     }
 
-    /// Another device changed the Tori zone: sync now, in the background too.
+    /// Another device changed the Tori or ToriTags zone: sync now, in the background too.
     func application(_ application: UIApplication,
                      didReceiveRemoteNotification userInfo: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
-        guard CKNotification(fromRemoteNotificationDictionary: userInfo)?.subscriptionID == SyncModel.subscriptionID else {
+        let subID = CKNotification(fromRemoteNotificationDictionary: userInfo)?.subscriptionID
+        guard subID == SyncModel.subscriptionID || subID == SyncModel.tagsSubscriptionID else {
             return .noData
         }
         return await model.sync.refresh() ? .newData : .noData
@@ -55,7 +56,7 @@ enum Route: Hashable {
 /// What the composer is for.
 struct Draft: Identifiable {
     enum Mode {
-        case new(article: Bool)
+        case new(article: Bool, tagID: String? = nil)
         case edit(Post)
     }
 
@@ -63,14 +64,22 @@ struct Draft: Identifiable {
     var mode: Mode
 }
 
+struct TagEditorRequest: Identifiable {
+    let id = UUID()
+    var tag: Tag?
+    var parent: Tag?
+}
+
 /// Where the detail column is, the composer and Quick Look, so any row can
-/// open a thread, a reply or an attachment.
+/// open a thread, a reply, a tag or an attachment.
 @MainActor @Observable
 final class Navigator {
     var path: [Route] = []
     var draft: Draft?
+    var tagEditor: TagEditorRequest?
     var preview: URL?
     var previewItems: [URL] = []
+    var openTag: (String) -> Void = { _ in }
 
     func open(_ id: String, replying: Bool = false) { path.append(.thread(id, replying: replying)) }
 
@@ -86,21 +95,21 @@ final class Navigator {
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
-    @State private var library: Library? = .activities
-    /// The library on screen. Going back to the sidebar on iPhone clears the
+    @State private var selection: FeedSource? = .library(.activities)
+    /// The feed on screen. Going back to the sidebar on iPhone clears the
     /// selection; the list stays as it was, so picking it again shows the
     /// same live view rather than one SwiftUI left behind.
-    @State private var shown = Library.activities
+    @State private var shown: FeedSource = .library(.activities)
     @State private var column = NavigationSplitViewColumn.detail
     @State private var showSettings = false
 
     var body: some View {
         @Bindable var navigator = navigator
         NavigationSplitView(preferredCompactColumn: $column) {
-            Sidebar(selection: $library, showSettings: $showSettings)
+            Sidebar(selection: $selection, showSettings: $showSettings)
         } detail: {
             NavigationStack(path: $navigator.path) {
-                FeedView(library: shown)
+                FeedView(source: shown)
                     .id(shown)
                     .navigationDestination(for: Route.self) { route in
                         switch route {
@@ -109,13 +118,33 @@ struct RootView: View {
                     }
             }
         }
-        .onChange(of: library) {
-            guard let library, library != shown else { return }
-            shown = library
+        .onAppear {
+            navigator.openTag = { id in
+                selection = .tag(id)
+                shown = .tag(id)
+                navigator.path = []
+                column = .detail
+            }
+        }
+        .onChange(of: selection) {
+            guard let selection, selection != shown else { return }
+            shown = selection
             navigator.path = []
+        }
+        .onChange(of: model.revision) {
+            if case .tag(let id) = shown, model.tagsByID[id] == nil {
+                shown = .library(.activities)
+                if selection == .tag(id) {
+                    selection = .library(.activities)
+                }
+                navigator.path = []
+            }
         }
         .sheet(item: $navigator.draft) { draft in
             ComposeView(draft: draft)
+        }
+        .sheet(item: $navigator.tagEditor) { request in
+            TagEditorSheet(request: request)
         }
         .sheet(isPresented: $showSettings) {
             SettingsView()

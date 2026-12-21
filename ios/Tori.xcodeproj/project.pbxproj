@@ -11,6 +11,7 @@
 		41B5C67104C9205FF600AFC4 /* Entitlements.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DF4E03059D426D10C8793B4 /* Entitlements.swift */; };
 		42243ED80C2653A8870C20BE /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C74F6FBA5F9D71C59F6B9D5C /* Assets.xcassets */; };
 		6DD2EE8B1F36BA02D434EFBD /* Formatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DD2616A541B44C0A19A534C /* Formatting.swift */; };
+		9B27F90DB69DF785996092BF /* TagsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2959A7DADA40D750EDB0ADA0 /* TagsView.swift */; };
 		A82487F2B72E360381D53146 /* ToriApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A1CA3A7CA5C5A6184D522B3 /* ToriApp.swift */; };
 		BC26849722167FADCFBFAABD /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC6966337167A84C365339C0 /* SettingsView.swift */; };
 		C204BCBDCA78EC221AC3F21E /* AttachmentsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51D485643FA064EC6644B8D5 /* AttachmentsView.swift */; };
@@ -28,6 +29,7 @@
 		14915ECBD0F7DC5B5FDA5436 /* ToriKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ToriKit; path = ToriKit; sourceTree = SOURCE_ROOT; };
 		1518ADBDFC8D53896273D4F3 /* Tori.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Tori.entitlements; sourceTree = "<group>"; };
 		1C4E76300F41EB116900A53D /* Sidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sidebar.swift; sourceTree = "<group>"; };
+		2959A7DADA40D750EDB0ADA0 /* TagsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagsView.swift; sourceTree = "<group>"; };
 		2A1CA3A7CA5C5A6184D522B3 /* ToriApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToriApp.swift; sourceTree = "<group>"; };
 		3DD2616A541B44C0A19A534C /* Formatting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Formatting.swift; sourceTree = "<group>"; };
 		3DF4E03059D426D10C8793B4 /* Entitlements.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Entitlements.swift; sourceTree = "<group>"; };
@@ -73,6 +75,7 @@
 				EC4ED80B37D3EA857C89F325 /* PostRow.swift */,
 				EC6966337167A84C365339C0 /* SettingsView.swift */,
 				1C4E76300F41EB116900A53D /* Sidebar.swift */,
+				2959A7DADA40D750EDB0ADA0 /* TagsView.swift */,
 				FF068D2BEA110B4E8A12D636 /* ThreadView.swift */,
 				1518ADBDFC8D53896273D4F3 /* Tori.entitlements */,
 				2A1CA3A7CA5C5A6184D522B3 /* ToriApp.swift */,
@@ -192,6 +195,7 @@
 				C940E52C53D8AF454D301B4C /* PostRow.swift in Sources */,
 				BC26849722167FADCFBFAABD /* SettingsView.swift in Sources */,
 				EAFEF1DF0329DD90CEC4A6C2 /* Sidebar.swift in Sources */,
+				9B27F90DB69DF785996092BF /* TagsView.swift in Sources */,
 				C5531F62BE45FA1B367D3481 /* ThreadView.swift in Sources */,
 				A82487F2B72E360381D53146 /* ToriApp.swift in Sources */,
 			);

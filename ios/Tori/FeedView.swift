@@ -1,9 +1,9 @@
 import SwiftUI
 import ToriKit
 
-/// A library's posts, newest first.
+/// A library's or tag's posts, newest first.
 struct FeedView: View {
-    let library: Library
+    let source: FeedSource
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
     @State private var posts: [Post] = []
@@ -12,6 +12,18 @@ struct FeedView: View {
     @State private var search = ""
     @State private var confirmEmpty = false
     @State private var purging: Post?
+
+    private var library: Library? {
+        if case .library(let lib) = source { return lib }
+        return nil
+    }
+
+    private var activeTag: Tag? {
+        if case .tag(let id) = source { return model.tagsByID[id] }
+        return nil
+    }
+
+    private var isTrash: Bool { library == .trash }
 
     var body: some View {
         List {
@@ -37,17 +49,25 @@ struct FeedView: View {
         .overlay {
             if loaded && posts.isEmpty {
                 if search.isEmpty {
-                    ContentUnavailableView {
-                        Label(library.empty.title, systemImage: library.symbol)
-                    } description: {
-                        Text(library.empty.message)
+                    if let activeTag {
+                        ContentUnavailableView {
+                            Label("No Posts Tagged “\(activeTag.name)”", systemImage: "tag")
+                        } description: {
+                            Text("Tap \(Image(systemName: "square.and.pencil")) to write a post with this tag.")
+                        }
+                    } else if let library {
+                        ContentUnavailableView {
+                            Label(library.empty.title, systemImage: library.symbol)
+                        } description: {
+                            Text(library.empty.message)
+                        }
                     }
                 } else {
                     ContentUnavailableView.search(text: search)
                 }
             }
         }
-        .navigationTitle(library.title)
+        .navigationTitle(activeTag.map { Text($0.name) } ?? Text(library?.title ?? "Activities"))
         .searchable(text: $search, prompt: library == .activities ? "Posts, Comments and Replies" : "Search")
         .refreshable { await model.sync.refresh() }
         .task(id: "\(model.revision)|\(search)") { load() }
@@ -67,12 +87,19 @@ struct FeedView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        if library == .trash {
+        if isTrash {
             ToolbarItem(placement: .primaryAction) {
                 Button("Empty", role: .destructive) { confirmEmpty = true }
                     .disabled(posts.isEmpty)
             }
         } else {
+            if let activeTag {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Edit") {
+                        navigator.tagEditor = TagEditorRequest(tag: activeTag)
+                    }
+                }
+            }
             if #available(iOS 26, *) {
                 // Bare text, as Mail's status; no glass bubble around it
                 // when there's nothing to say.
@@ -85,14 +112,14 @@ struct FeedView: View {
                 Spacer()
                 Menu {
                     Button {
-                        navigator.compose(.new(article: true))
+                        navigator.compose(.new(article: true, tagID: activeTag?.id))
                     } label: {
                         Label("New Article", systemImage: "doc.richtext")
                     }
                 } label: {
                     Label("New Post", systemImage: "square.and.pencil")
                 } primaryAction: {
-                    navigator.compose(.new(article: library == .articles))
+                    navigator.compose(.new(article: library == .articles, tagID: activeTag?.id))
                 }
             }
         }
@@ -101,9 +128,9 @@ struct FeedView: View {
     @ViewBuilder
     private func row(_ post: Post) -> some View {
         let store = model.store
-        PostRow(post: post, style: library == .trash ? .trash : .feed)
+        PostRow(post: post, style: isTrash ? .trash : .feed)
             .swipeActions(edge: .leading) {
-                if library == .trash {
+                if isTrash {
                     Button {
                         model.perform { try store.restore(post.id) }
                     } label: {
@@ -128,7 +155,7 @@ struct FeedView: View {
                 }
             }
             .swipeActions(edge: .trailing) {
-                if library == .trash {
+                if isTrash {
                     Button(role: .destructive) {
                         purging = post
                     } label: {
@@ -151,7 +178,7 @@ struct FeedView: View {
                 }
             }
             .contextMenu {
-                if library == .trash {
+                if isTrash {
                     Button { model.perform { try store.restore(post.id) } } label: {
                         Label("Restore", systemImage: "arrow.uturn.backward")
                     }
@@ -166,7 +193,7 @@ struct FeedView: View {
 
     private func load() {
         do {
-            let page = try model.store.list(library, search: search, limit: max(50, posts.count))
+            let page = try model.store.list(source, search: search, limit: max(50, posts.count))
             posts = page.posts
             hasMore = page.hasMore
         } catch {
@@ -177,7 +204,7 @@ struct FeedView: View {
 
     private func loadMore() {
         guard let last = posts.last,
-              let page = try? model.store.list(library, search: search, before: last) else { return }
+              let page = try? model.store.list(source, search: search, before: last) else { return }
         posts += page.posts
         hasMore = page.hasMore
     }

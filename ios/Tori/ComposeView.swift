@@ -8,9 +8,12 @@ struct ComposeView: View {
     let draft: Draft
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    private let initialTags: [String]
     @State private var title: String
     @State private var text: String
     @State private var article: Bool
+    @State private var selectedTags: [String]
+    @State private var pickingTags = false
     @State private var attachments: ComposerAttachments
     @State private var confirmDiscard = false
     @State private var failure: String?
@@ -22,15 +25,20 @@ struct ComposeView: View {
     init(draft: Draft) {
         self.draft = draft
         switch draft.mode {
-        case .new(let article):
+        case .new(let article, let tagID):
+            let tags = tagID.map { [$0] } ?? []
+            initialTags = tags
             _title = State(initialValue: "")
             _text = State(initialValue: "")
             _article = State(initialValue: article)
+            _selectedTags = State(initialValue: tags)
             _attachments = State(initialValue: ComposerAttachments())
         case .edit(let post):
+            initialTags = post.tags
             _title = State(initialValue: post.title)
             _text = State(initialValue: post.body)
             _article = State(initialValue: post.isArticle)
+            _selectedTags = State(initialValue: post.tags)
             _attachments = State(initialValue: ComposerAttachments(kept: post.attachments))
         }
     }
@@ -57,9 +65,10 @@ struct ComposeView: View {
 
     private var dirty: Bool {
         if case .edit(let post) = draft.mode {
-            return text != post.body || title != post.title || attachments.kept.count != post.attachments.count || !attachments.added.isEmpty
+            return text != post.body || title != post.title || selectedTags != initialTags ||
+                attachments.kept.count != post.attachments.count || !attachments.added.isEmpty
         }
-        return !trimmed.isEmpty || !title.isEmpty || !attachments.added.isEmpty
+        return !trimmed.isEmpty || !title.isEmpty || selectedTags != initialTags || !attachments.added.isEmpty
     }
 
     var body: some View {
@@ -88,11 +97,27 @@ struct ComposeView: View {
                 }
                 .font(article ? model.postFont(offset: 2) : model.postFont())
                 .padding(.horizontal, 11)
+                if let hash = InlineHashTagBar.activeMatch(in: text, selection: selection) {
+                    InlineHashTagBar(match: hash, selected: selectedTags) { tag in
+                        applyHash(hash, tagID: tag.id)
+                    } onCreate: { name in
+                        createAndApplyHash(hash, name: name)
+                    }
+                }
+                TagChipBar(selected: $selectedTags) {
+                    pickingTags = true
+                }
                 AttachmentStrip(draft: attachments)
             }
             .navigationTitle(navigationTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
+            .sheet(isPresented: $pickingTags) {
+                TagPickerSheet(selected: $selectedTags)
+            }
+            .onChange(of: model.revision) {
+                selectedTags.removeAll { model.tagsByID[$0] == nil }
+            }
             .onChange(of: text) { old, new in
                 if let continued = ListContinuation.apply(old: old, new: new) { insert(continued) }
             }
@@ -129,6 +154,11 @@ struct ComposeView: View {
             AttachmentButtons(draft: attachments) {
                 insert(ListContinuation.addTask(to: text))
             }
+            Button {
+                pickingTags = true
+            } label: {
+                Label("Tag", systemImage: "tag")
+            }
             if isNew {
                 Button {
                     withAnimation(.snappy) { article.toggle() }
@@ -154,14 +184,37 @@ struct ComposeView: View {
         selection = TextSelection(insertionPoint: next.endIndex)
     }
 
+    private func applyHash(_ match: InlineHashTagBar.Match, tagID: String) {
+        let updated = InlineHashTagBar.removing(match, in: text)
+        text = updated.text
+        selection = TextSelection(insertionPoint: updated.cursor)
+        if !selectedTags.contains(tagID) {
+            selectedTags.append(tagID)
+        }
+        field = .text
+    }
+
+    private func createAndApplyHash(_ match: InlineHashTagBar.Match, name: String) {
+        do {
+            let created = try model.store.createTag(TagInput(
+                name: name,
+                icon: TagLimits.defaultIcon,
+                color: TagLimits.colors[model.tags.count % TagLimits.colors.count]
+            ))
+            applyHash(match, tagID: created.id)
+        } catch {
+            failure = error.localizedDescription
+        }
+    }
+
     private func submit() {
         let store = model.store
         do {
             switch draft.mode {
             case .new:
-                try store.create(title: article ? title : "", body: text, attachments: attachments.added)
+                try store.create(title: article ? title : "", body: text, tags: selectedTags, attachments: attachments.added)
             case .edit(let post):
-                try store.update(post.id, title: title, body: text, keep: attachments.kept.map(\.id), add: attachments.added)
+                try store.update(post.id, title: title, body: text, keep: attachments.kept.map(\.id), add: attachments.added, tags: selectedTags)
             }
             dismiss()
         } catch {

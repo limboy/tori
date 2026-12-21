@@ -12,6 +12,7 @@ public final class ToriCloud {
     /// the post record type, so the schema needs nothing new.
     private let profileZone = CKRecordZone(zoneName: "ToriProfile")
     private let profileName = "profile"
+    private let tagsZone = CKRecordZone(zoneName: "ToriTags")
     private let type = "ToriPost"
 
     public init(identifier: String, environment: String) {
@@ -58,6 +59,11 @@ public final class ToriCloud {
         try await changes(in: profileZone, account: account, token: token, directory: directory)
     }
 
+    /// Tag records changed since `token`; an expired token returns nil.
+    public func fetchTags(account: String, token: Data) async throws -> Page? {
+        try await changes(in: tagsZone, account: account, token: token, directory: nil)
+    }
+
     /// Replaces the profile record: the Mac is its only writer, so the last
     /// save wins and needs no record metadata.
     public func saveProfile(account: String, payload: Data, assets: [URL]) async throws {
@@ -70,7 +76,7 @@ public final class ToriCloud {
         _ = try result.saveResults[record.recordID]?.get()
     }
 
-    private func changes(in zone: CKRecordZone, account: String, token: Data, directory: URL) async throws -> Page? {
+    private func changes(in zone: CKRecordZone, account: String, token: Data, directory: URL?) async throws -> Page? {
         let db = try await database(account)
         var cursor: CKServerChangeToken?
         if token.isEmpty {
@@ -90,11 +96,19 @@ public final class ToriCloud {
                 guard record.recordType == type, let payload = record["payload"] as? Data else {
                     throw failure("Unrecognized Tori record. Check for an app update.")
                 }
-                let files = try (record["files"] as? [CKAsset] ?? []).map { asset in
-                    guard let source = asset.fileURL else { throw failure("Missing iCloud attachment.") }
-                    let target = directory.appendingPathComponent(UUID().uuidString)
-                    try FileManager.default.copyItem(at: source, to: target)
-                    return target
+                let rawAssets = record["files"] as? [CKAsset] ?? []
+                let files: [URL]
+                if let directory {
+                    files = try rawAssets.map { asset in
+                        guard let source = asset.fileURL else { throw failure("Missing iCloud attachment.") }
+                        let target = directory.appendingPathComponent(UUID().uuidString)
+                        try FileManager.default.copyItem(at: source, to: target)
+                        return target
+                    }
+                } else if !rawAssets.isEmpty {
+                    throw failure("Unexpected attachment in record.")
+                } else {
+                    files = []
                 }
                 entries.append(Entry(name: record.recordID.recordName, payload: payload,
                                      assets: files, system: fields(record)))
@@ -108,7 +122,18 @@ public final class ToriCloud {
     }
 
     public func save(account: String, name: String, payload: Data, assets: [URL], system: Data) async throws -> Data {
+        try await save(in: zone, account: account, name: name, payload: payload, assets: assets, system: system)
+    }
+
+    public func saveTag(account: String, name: String, payload: Data, system: Data) async throws -> Data {
+        try await save(in: tagsZone, account: account, name: name, payload: payload, assets: [], system: system)
+    }
+
+    private func save(in zone: CKRecordZone, account: String, name: String, payload: Data, assets: [URL], system: Data) async throws -> Data {
         let db = try await database(account)
+        if system.isEmpty && zone != self.zone {
+            _ = try await db.save(zone)
+        }
         let id = CKRecord.ID(recordName: name, zoneID: zone.zoneID)
         let record: CKRecord
         if system.isEmpty {

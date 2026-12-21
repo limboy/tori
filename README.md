@@ -30,9 +30,9 @@ The built-in `@pi` uses your default model with tools off. In **Settings → Age
 
 Tori stores `tori.db` (SQLite) and `attachments/` in `~/Library/Application Support/Tori/` by default. Open **Settings** (⌘,) to move your library or open an existing one.
 
-In builds with iCloud support, **Settings → Library → iCloud Sync** lets you merge posts, replies, articles, favorites, pinned posts, attachments and Trash with your private iCloud library. Sync is off by default. Turning it off keeps both copies. The native iPhone and iPad app in [ios/](ios) syncs with the Mac this way. [CloudKit setup and the iPhone app](docs/cloudkit.md).
+In builds with iCloud support, **Settings → Library → iCloud Sync** lets you merge posts, replies, articles, tags, favorites, pinned posts, attachments and Trash with your private iCloud library. Sync is off by default. Turning it off keeps both copies. The native iPhone and iPad app in [ios/](ios) syncs with the Mac this way, including nested tags. [CloudKit setup and the iPhone app](docs/cloudkit.md).
 
-Tags stay in your local Mac library. **File → Export** (⌘E) saves your posts and tags in a JSON file and copies attachments into a folder. You can restore deleted posts from **Trash** for 30 days unless you empty it sooner.
+**File → Export** (⌘E) saves your posts and tags in a JSON file and copies attachments into a folder. You can restore deleted posts from **Trash** for 30 days unless you empty it sooner.
 
 ## CLI
 

@@ -43,7 +43,7 @@ struct SettingsView: View {
                         Label(error, systemImage: "exclamationmark.triangle.fill")
                             .foregroundStyle(.red)
                     } else {
-                        Text("Posts, articles, replies, favorites, pinned posts, tasks, attachments and the Trash sync with Tori on your Mac through your private iCloud database. Turning sync on merges this library with the one in iCloud.")
+                        Text("Posts, articles, replies, tags, favorites, pinned posts, tasks, attachments and the Trash sync with Tori on your Mac through your private iCloud database. Turning sync on merges this library with the one in iCloud.")
                     }
                 }
 
@@ -95,6 +95,7 @@ struct SettingsView: View {
 
                 Section("Library") {
                     LabeledContent("All Posts", value: model.counts.all, format: .number)
+                    LabeledContent("Tags", value: model.tags.count, format: .number)
                     LabeledContent("Open Tasks", value: model.counts.tasks, format: .number)
                     LabeledContent("Attachments", value: byteCount(bytes))
                 }

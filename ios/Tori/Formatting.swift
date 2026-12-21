@@ -9,6 +9,7 @@ extension Library {
         case .articles: "Articles"
         case .favorites: "Favorites"
         case .tasks: "Tasks"
+        case .untagged: "Untagged"
         case .trash: "Trash"
         }
     }
@@ -20,6 +21,7 @@ extension Library {
         case .articles: "doc.richtext"
         case .favorites: "star"
         case .tasks: "checklist"
+        case .untagged: "tag"
         case .trash: "trash"
         }
     }
@@ -30,6 +32,7 @@ extension Library {
         case .articles: ("No Articles", "Write long-form text with a title as an article.")
         case .favorites: ("No Favorites", "Swipe right on a post to add it to Favorites.")
         case .tasks: ("No Open Tasks", "Start a line with “- [ ]” to add a task to a post.")
+        case .untagged: ("No Untagged Posts", "Every post has at least one tag.")
         case .trash: ("Trash Is Empty", "Deleted posts stay here for 30 days.")
         }
     }

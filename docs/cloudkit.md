@@ -7,7 +7,7 @@ sync service.
 
 Turning sync on merges the selected library into the signed-in user's **one
 private Tori library** in this container and environment. This includes posts,
-articles, replies (including agent replies), favorites, pinned posts, tasks,
+articles, replies (including agent replies), tags, favorites, pinned posts, tasks,
 attachments and Trash. Unpublished attachments, settings, profiles, agents and
 credentials stay local. Incoming posts never start an agent. A second local library that you
 explicitly enable will also merge into that same cloud library.
@@ -98,10 +98,10 @@ same private zone:
   and the IDs and clocks of [sync_util.go](../sync_util.go). It sends records
   through the same **ToriCloud** transport as the Mac, so both sides write the
   same payloads and resolve conflicts the same way.
-- The app has Activities, Posts, Articles, Favorites, Tasks and Trash; threads
-  and replies; articles with placed media; photos, videos and files; tasks you
-  tick; search; swipe actions and context menus. Agents, the CLI and choosing
-  a library location stay on the Mac.
+- The app has Activities, Posts, Articles, Favorites, Tasks, Untagged, Tags and
+  Trash; threads and replies; articles with placed media; photos, videos and
+  files; tasks you tick; search; swipe actions and context menus. Agents, the
+  CLI and choosing a library location stay on the Mac.
 - With sync on, it syncs when another device changes the zone (a silent
   CloudKit notification from a zone subscription, also while it is in the
   background), when it opens or comes back, once a minute while open, a
@@ -186,11 +186,22 @@ The example asset is the three bytes `abc`. Other attachment kinds are
 `image` and `file`. Optional `width` and `height` are pixels. Post fields
 `title`, `author` and `replyTo` are strings. Optional `pinned` marks a post or
 article shown first in the timeline and is omitted when false; older records
-without it read as false. The special reply target `deleted` means the parent
-was purged. Set `deletedAt` for Trash and clear it to restore. For permanent
-removal retain `deletedAt`, add `purgedAt`, clear title, body, favorite, pinned
-and assets, and update affected replies. Never hard-delete CloudKit records.
-A purge is terminal for that ID.
+without it read as false. Optional `tags` lists active tag IDs (`t_…`) on the
+post; an empty array `[]` means the post is explicitly untagged, while omitting
+the key (older clients or purged records) leaves local tags untouched. The
+special reply target `deleted` means the parent was purged. Set `deletedAt` for
+Trash and clear it to restore. For permanent removal retain `deletedAt`, add
+`purgedAt`, clear title, body, favorite, pinned, tags and assets, and update
+affected replies. Never hard-delete CloudKit records. A purge is terminal for
+that ID.
+
+Tags sync in a separate private custom zone, `ToriTags`, reusing the `ToriPost`
+record type with record name equal to the tag ID (`t_…`) and no `files` assets.
+Its payload is
+`{"version":1,"id":"t_…","hlc":"…","name":"Reading/Books","icon":"📚","color":"#3f9b5c","position":"a","createdAt":…,"updatedAt":…}`
+plus optional `deletedAt` when tombstoned. Deletions are terminal for a tag ID;
+concurrent duplicate active names resolve deterministically (starter tags win,
+then the lexicographically smaller ID) while remapping post assignments.
 
 ### Sync loop
 

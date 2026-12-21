@@ -53,4 +53,18 @@ final class Bridge: Cloud {
         try await client.save(account: account, name: record.name, payload: record.payload,
                               assets: record.assets.map { URL(fileURLWithPath: $0) }, system: record.system)
     }
+
+    func fetchTags(account: String, token: Data) async throws -> Page {
+        guard let page = try await client.fetchTags(account: account, token: token) else {
+            return Page(more: false, expired: true)
+        }
+        let records = page.entries.map {
+            Record(name: $0.name, payload: $0.payload, assets: [], system: $0.system)
+        }
+        return Page(records: records, token: page.token, more: page.more, expired: false)
+    }
+
+    func saveTag(account: String, record: Record) async throws -> Data {
+        try await client.saveTag(account: account, name: record.name, payload: record.payload, system: record.system)
+    }
 }

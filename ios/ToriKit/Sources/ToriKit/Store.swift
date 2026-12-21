@@ -36,6 +36,7 @@ public struct Post: Identifiable, Hashable, Sendable {
     /// The post it replies to: empty for none, "deleted" for one purged.
     public var replyTo: String
     public var deleted: Bool
+    public var tags: [String] = []
     public var attachments: [Attachment] = []
     public var replies: Int = 0
     var refs: [Post] = []
@@ -49,17 +50,23 @@ public struct Post: Identifiable, Hashable, Sendable {
 }
 
 public enum Library: String, CaseIterable, Identifiable, Sendable {
-    case activities, posts, articles, favorites, tasks, trash
+    case activities, posts, articles, favorites, tasks, untagged, trash
     public var id: String { rawValue }
 }
 
+public enum FeedSource: Hashable, Sendable {
+    case library(Library)
+    case tag(String)
+}
+
 public struct Counts: Equatable, Sendable {
-    public var all = 0, activities = 0, posts = 0, articles = 0, favorites = 0, tasks = 0, trash = 0
+    public var all = 0, activities = 0, posts = 0, articles = 0, favorites = 0, tasks = 0, untagged = 0, trash = 0
 
     public init() {}
 
-    init(all: Int, activities: Int, posts: Int, articles: Int, favorites: Int, tasks: Int, trash: Int) {
-        (self.all, self.activities, self.posts, self.articles, self.favorites, self.tasks, self.trash) = (all, activities, posts, articles, favorites, tasks, trash)
+    init(all: Int, activities: Int, posts: Int, articles: Int, favorites: Int, tasks: Int, untagged: Int, trash: Int) {
+        (self.all, self.activities, self.posts, self.articles, self.favorites, self.tasks, self.untagged, self.trash) =
+            (all, activities, posts, articles, favorites, tasks, untagged, trash)
     }
 
     public subscript(_ library: Library) -> Int {
@@ -69,6 +76,7 @@ public struct Counts: Equatable, Sendable {
         case .articles: articles
         case .favorites: favorites
         case .tasks: tasks
+        case .untagged: untagged
         case .trash: trash
         }
     }
@@ -157,6 +165,12 @@ public final class Store: @unchecked Sendable {
     private func migrate() throws {
         try db.exec("""
         CREATE TABLE IF NOT EXISTS sync_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS tags (
+            id TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT NOT NULL, color TEXT NOT NULL,
+            position TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+            deleted_at INTEGER, hlc TEXT NOT NULL DEFAULT '', sync_state INTEGER NOT NULL DEFAULT 1);
+        CREATE UNIQUE INDEX IF NOT EXISTS tags_name ON tags(name COLLATE NOCASE) WHERE deleted_at IS NULL;
+        CREATE INDEX IF NOT EXISTS tags_dirty ON tags(sync_state) WHERE sync_state != 0;
         CREATE TABLE IF NOT EXISTS posts (
             id TEXT PRIMARY KEY, body TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
             deleted_at INTEGER, purged_at INTEGER, reply_to TEXT,
@@ -167,6 +181,14 @@ public final class Store: @unchecked Sendable {
         CREATE INDEX IF NOT EXISTS posts_created ON posts(created_at, id);
         CREATE INDEX IF NOT EXISTS posts_reply_to ON posts(reply_to) WHERE reply_to IS NOT NULL;
         CREATE INDEX IF NOT EXISTS posts_dirty ON posts(sync_state) WHERE sync_state != 0;
+        CREATE TABLE IF NOT EXISTS post_tags (
+            post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+            tag_id TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+            updated_at INTEGER NOT NULL, deleted_at INTEGER,
+            hlc TEXT NOT NULL DEFAULT '', sync_state INTEGER NOT NULL DEFAULT 1,
+            PRIMARY KEY (post_id, tag_id));
+        CREATE INDEX IF NOT EXISTS post_tags_tag ON post_tags(tag_id) WHERE deleted_at IS NULL;
+        CREATE INDEX IF NOT EXISTS post_tags_dirty ON post_tags(sync_state) WHERE sync_state != 0;
         CREATE TABLE IF NOT EXISTS attachments (
             id TEXT PRIMARY KEY, post_id TEXT REFERENCES posts(id) ON DELETE CASCADE,
             kind TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL,
@@ -190,6 +212,20 @@ public final class Store: @unchecked Sendable {
             deviceID = ToriClock.newDeviceID()
             try db.run("INSERT INTO sync_meta(key,value) VALUES('device_id',?)", deviceID)
         }
+        let seeded = try db.one("SELECT value FROM sync_meta WHERE key='starter_tags_seeded'", map: { $0.string(0) }) != nil
+        if !seeded {
+            let count = try db.one("SELECT COUNT(*) FROM tags", map: { $0.int(0) }) ?? 0
+            if count == 0 {
+                let now = ToriClock.nowMs()
+                for t in Tags.starterTags {
+                    try db.run("""
+                    INSERT INTO tags (id, name, icon, color, position, created_at, updated_at, hlc, sync_state)
+                    VALUES (?, ?, ?, ?, ?, ?, 0, ?, 1)
+                    """, t.id, t.input.name, t.input.icon, t.input.color, t.position, now, Tags.starterHLC)
+                }
+            }
+            try db.run("INSERT OR IGNORE INTO sync_meta(key,value) VALUES('starter_tags_seeded','1')")
+        }
     }
 
     // MARK: Reading
@@ -198,9 +234,33 @@ public final class Store: @unchecked Sendable {
     static let mayHaveTasks = "p.body LIKE '%[ ]%'"
     static let postCols = "p.id, p.title, p.body, p.created_at, COALESCE(p.reply_to, ''), p.favorite, p.pinned, p.author, p.deleted_at IS NOT NULL"
 
+    static func nestedUnder(_ col: String, _ parent: String) -> String {
+        "\(col) COLLATE NOCASE >= (\(parent) || '/') AND \(col) COLLATE NOCASE < (\(parent) || '0')"
+    }
+
+    static let tagSubtree = """
+    SELECT r.id FROM tags r WHERE r.id = ? AND r.deleted_at IS NULL
+    UNION ALL SELECT tt.id FROM tags tt JOIN tags r ON r.id = ? AND r.deleted_at IS NULL
+    WHERE tt.deleted_at IS NULL AND \(nestedUnder("tt.name", "r.name"))
+    """
+
     static func readPost(_ r: Row) -> Post {
         Post(id: r.string(0), title: r.string(1), author: r.string(7), body: r.string(2), createdAt: r.int64(3),
              favorite: r.bool(5), pinned: r.bool(6), replyTo: r.string(4), deleted: r.bool(8))
+    }
+
+    public func tags() throws -> [Tag] {
+        try locked {
+            try db.query("""
+            SELECT t.id, t.name, t.icon, t.color,
+                (SELECT COUNT(DISTINCT pt.post_id) FROM post_tags pt JOIN posts p ON p.id = pt.post_id
+                 WHERE pt.deleted_at IS NULL AND p.deleted_at IS NULL AND p.purged_at IS NULL
+                   AND pt.tag_id IN (SELECT t.id UNION ALL SELECT tt.id FROM tags tt WHERE tt.deleted_at IS NULL AND \(Store.nestedUnder("tt.name", "t.name"))))
+            FROM tags t WHERE t.deleted_at IS NULL ORDER BY t.position, t.created_at, t.id
+            """) { r in
+                Tag(id: r.string(0), name: r.string(1), icon: r.string(2), color: r.string(3), count: r.int(4))
+            }
+        }
     }
 
     public func counts() throws -> Counts {
@@ -210,26 +270,33 @@ public final class Store: @unchecked Sendable {
                 COALESCE(SUM(title = '' AND reply_to IS NULL), 0), COALESCE(SUM(title != ''), 0),
                 COALESCE(SUM(favorite), 0),
                 COALESCE(SUM(CASE WHEN body LIKE '%[ ]%' THEN open_tasks(body) END), 0),
+                COALESCE(SUM(NOT EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = posts.id AND pt.deleted_at IS NULL)), 0),
                 (SELECT COUNT(*) FROM posts p WHERE \(Store.inTrash))
             FROM posts WHERE deleted_at IS NULL AND purged_at IS NULL
             """) { r in
                 Counts(all: r.int(0), activities: r.int(1), posts: r.int(2), articles: r.int(3),
-                       favorites: r.int(4), tasks: r.int(5), trash: r.int(6))
+                       favorites: r.int(4), tasks: r.int(5), untagged: r.int(6), trash: r.int(7))
             } ?? Counts()
         }
     }
 
-    /// A page of a library's posts, pinned first and then newest first.
+    /// A page of a library's or tag's posts, pinned first and then newest first.
     /// `before` is the last post of the previous page.
     public func list(_ library: Library, search: String = "", before: Post? = nil, limit: Int = 50) throws -> FeedPage {
+        try list(.library(library), search: search, before: before, limit: limit)
+    }
+
+    public func list(_ source: FeedSource, search: String = "", before: Post? = nil, limit: Int = 50) throws -> FeedPage {
         try locked {
             let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-            let pinnedFirst = library != .trash
+            let isTrash = source == .library(.trash)
+            let pinnedFirst = !isTrash
             var conditions: [String]
             var args: [Any?] = []
-            switch library {
-            case .trash: conditions = [Store.inTrash]
-            default:
+            switch source {
+            case .library(.trash):
+                conditions = [Store.inTrash]
+            case .library(let library):
                 conditions = ["p.deleted_at IS NULL", "p.purged_at IS NULL"]
                 switch library {
                 // Searching Activities includes comments and replies.
@@ -238,8 +305,16 @@ public final class Store: @unchecked Sendable {
                 case .articles: conditions.append("p.title != ''")
                 case .favorites: conditions.append("p.favorite = 1")
                 case .tasks: conditions.append("\(Store.mayHaveTasks) AND open_tasks(p.body) > 0")
+                case .untagged: conditions.append("NOT EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id AND pt.deleted_at IS NULL)")
                 default: break
                 }
+            case .tag(let tagID):
+                conditions = [
+                    "p.deleted_at IS NULL",
+                    "p.purged_at IS NULL",
+                    "EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id AND pt.deleted_at IS NULL AND pt.tag_id IN (\(Store.tagSubtree)))",
+                ]
+                args += [tagID, tagID]
             }
             if !query.isEmpty {
                 let esc = query.replacingOccurrences(of: "\\", with: "\\\\")
@@ -337,9 +412,16 @@ public final class Store: @unchecked Sendable {
         let ids = posts.map(\.id)
         var at: [String: Int] = [:]
         for (i, p) in posts.enumerated() { at[p.id] = i }
+        let inList = placeholders(ids.count)
+        let tagRows = try db.query("""
+        SELECT pt.post_id, pt.tag_id FROM post_tags pt JOIN tags t ON t.id = pt.tag_id
+        WHERE pt.deleted_at IS NULL AND t.deleted_at IS NULL AND pt.post_id IN (\(inList))
+        ORDER BY t.position, t.created_at, t.id
+        """, args: ids) { ($0.string(0), $0.string(1)) }
+        for (pid, tid) in tagRows { if let i = at[pid] { posts[i].tags.append(tid) } }
         let rows = try db.query("""
         SELECT post_id, id, kind, name, mime, size, file, text, width, height FROM attachments
-        WHERE deleted_at IS NULL AND post_id IN (\(placeholders(ids.count))) ORDER BY position
+        WHERE deleted_at IS NULL AND post_id IN (\(inList)) ORDER BY position
         """, args: ids) { r in
             (r.string(0), Attachment(id: r.string(1), kind: AttachmentKind(rawValue: r.string(2)) ?? .file, name: r.string(3),
                                      mime: r.string(4), size: r.int64(5),
@@ -349,9 +431,164 @@ public final class Store: @unchecked Sendable {
         for (pid, a) in rows { if let i = at[pid] { posts[i].attachments.append(a) } }
         let counts = try db.query("""
         SELECT reply_to, COUNT(*) FROM posts WHERE deleted_at IS NULL AND purged_at IS NULL
-        AND reply_to IN (\(placeholders(ids.count))) GROUP BY reply_to
+        AND reply_to IN (\(inList)) GROUP BY reply_to
         """, args: ids) { ($0.string(0), $0.int(1)) }
         for (pid, n) in counts { if let i = at[pid] { posts[i].replies = n } }
+    }
+
+    // MARK: Tags
+
+    private static func isUniqueViolation(_ error: Error) -> Bool {
+        error.localizedDescription.contains("UNIQUE")
+    }
+
+    private func nextTagPos() throws -> String {
+        let maxPos = try db.one("SELECT COALESCE(MAX(position), '') FROM tags WHERE deleted_at IS NULL", map: { $0.string(0) }) ?? ""
+        return try TagPosition.between(maxPos, "")
+    }
+
+    private func ensureParents(name: String, icon: String, color: String, now: Int64, hlc: String) throws -> String {
+        let parts = name.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count > 1 else { return name }
+        var prefix = ""
+        for part in parts.dropLast() {
+            let want = prefix.isEmpty ? part : "\(prefix)/\(part)"
+            if let have = try db.one("SELECT name FROM tags WHERE deleted_at IS NULL AND name = ? COLLATE NOCASE", want, map: { $0.string(0) }) {
+                prefix = have
+            } else {
+                let pos = try nextTagPos()
+                let id = ToriClock.newID("t", at: now)
+                try db.run("""
+                INSERT INTO tags (id, name, icon, color, position, created_at, updated_at, hlc, sync_state)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
+                """, id, want, icon, color, pos, now, now, hlc)
+                prefix = want
+            }
+        }
+        return "\(prefix)/\(parts.last!)"
+    }
+
+    func setTags(postID: String, tags: [String], now: Int64, hlc: String) throws {
+        var desired = Set(tags)
+        let current = try db.query("SELECT tag_id FROM post_tags WHERE post_id = ? AND deleted_at IS NULL", postID) { $0.string(0) }
+        var removed: [String] = []
+        for id in current {
+            if !desired.contains(id) {
+                removed.append(id)
+            }
+            desired.remove(id)
+        }
+        for id in removed {
+            try db.run("UPDATE post_tags SET deleted_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE post_id = ? AND tag_id = ?",
+                       now, now, hlc, postID, id)
+        }
+        for id in desired {
+            try db.run("""
+            INSERT INTO post_tags (post_id, tag_id, updated_at, hlc, sync_state)
+            SELECT ?, id, ?, ?, 1 FROM tags WHERE id = ? AND deleted_at IS NULL
+            ON CONFLICT(post_id, tag_id) DO UPDATE SET deleted_at = NULL, updated_at = excluded.updated_at, hlc = excluded.hlc, sync_state = 1
+            """, postID, now, hlc, id)
+        }
+    }
+
+    @discardableResult
+    public func createTag(_ input: TagInput) throws -> Tag {
+        let cleaned = try Tags.clean(input)
+        let created: Tag = try write {
+            let now = ToriClock.nowMs()
+            let hlc = try ToriClock.next(db, device: deviceID, now: now)
+            let name = try ensureParents(name: cleaned.name, icon: cleaned.icon, color: cleaned.color, now: now, hlc: hlc)
+            let pos = try nextTagPos()
+            let id = ToriClock.newID("t", at: now)
+            do {
+                try db.run("""
+                INSERT INTO tags (id, name, icon, color, position, created_at, updated_at, hlc, sync_state)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
+                """, id, name, cleaned.icon, cleaned.color, pos, now, now, hlc)
+            } catch where Store.isUniqueViolation(error) {
+                throw ToriError("There is already a tag named “\(name)”.")
+            }
+            return Tag(id: id, name: name, icon: cleaned.icon, color: cleaned.color)
+        }
+        changed()
+        return created
+    }
+
+    public func updateTag(_ id: String, _ input: TagInput) throws {
+        let cleaned = try Tags.clean(input)
+        try write {
+            guard let old = try db.one("SELECT name FROM tags WHERE id = ? AND deleted_at IS NULL", id, map: { $0.string(0) }) else {
+                throw ToriError("This tag was deleted.")
+            }
+            if Tags.isNested(cleaned.name, under: old) {
+                throw ToriError("A tag can’t go inside itself.")
+            }
+            let now = ToriClock.nowMs()
+            let hlc = try ToriClock.next(db, device: deviceID, now: now)
+            let name = try ensureParents(name: cleaned.name, icon: cleaned.icon, color: cleaned.color, now: now, hlc: hlc)
+            var nested: [(id: String, name: String)] = []
+            if name != old {
+                nested = try db.query("SELECT id, name FROM tags WHERE deleted_at IS NULL AND id != ? AND \(Store.nestedUnder("name", "?"))", id, old, old) {
+                    ($0.string(0), $0.string(1))
+                }
+                for child in nested {
+                    let suffix = child.name.dropFirst(old.count)
+                    let renamed = name + suffix
+                    if renamed.split(separator: "/", omittingEmptySubsequences: false).count > TagLimits.maxDepth {
+                        throw ToriError("Tags nest \(TagLimits.maxDepth) deep at most.")
+                    }
+                }
+            }
+            do {
+                try db.run("UPDATE tags SET name = ?, icon = ?, color = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ?",
+                           name, cleaned.icon, cleaned.color, now, hlc, id)
+            } catch where Store.isUniqueViolation(error) {
+                throw ToriError("There is already a tag named “\(name)”.")
+            }
+            for child in nested {
+                let renamed = name + child.name.dropFirst(old.count)
+                do {
+                    try db.run("UPDATE tags SET name = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ?", renamed, now, hlc, child.id)
+                } catch where Store.isUniqueViolation(error) {
+                    throw ToriError("There is already a tag named “\(renamed)”.")
+                }
+            }
+        }
+        changed()
+    }
+
+    public func deleteTag(_ id: String) throws {
+        try write {
+            let now = ToriClock.nowMs()
+            let hlc = try ToriClock.next(db, device: deviceID, now: now)
+            let ids = try db.query(Store.tagSubtree, id, id) { $0.string(0) }
+            for tid in ids {
+                try db.run("UPDATE tags SET deleted_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ? AND deleted_at IS NULL",
+                           now, now, hlc, tid)
+                try db.run("UPDATE post_tags SET deleted_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE tag_id = ? AND deleted_at IS NULL",
+                           now, now, hlc, tid)
+            }
+        }
+        changed()
+    }
+
+    public func reorderTags(_ ids: [String]) throws {
+        var updated = false
+        try write {
+            let current = try db.query("SELECT id, position FROM tags WHERE deleted_at IS NULL ORDER BY position, created_at, id") {
+                ($0.string(0), $0.string(1))
+            }
+            let updates = try TagPosition.computeReorder(current: current, desiredIDs: ids)
+            guard !updates.isEmpty else { return }
+            let now = ToriClock.nowMs()
+            let hlc = try ToriClock.next(db, device: deviceID, now: now)
+            for (id, pos) in updates {
+                try db.run("UPDATE tags SET position = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ? AND deleted_at IS NULL",
+                           pos, now, hlc, id)
+            }
+            updated = true
+        }
+        if updated { changed() }
     }
 
     // MARK: Writing
@@ -406,7 +643,7 @@ public final class Store: @unchecked Sendable {
     }
 
     @discardableResult
-    public func create(title: String = "", body: String, replyTo: String = "", attachments: [NewAttachment] = []) throws -> String {
+    public func create(title: String = "", body: String, replyTo: String = "", tags: [String] = [], attachments: [NewAttachment] = []) throws -> String {
         let title = Store.cleanTitle(title)
         let body = body.trimmingCharacters(in: .whitespacesAndNewlines)
         try Store.check(title: title, body: body, attachments: attachments.count)
@@ -424,6 +661,7 @@ public final class Store: @unchecked Sendable {
                 let hlc = try ToriClock.next(db, device: deviceID, now: now)
                 try db.run("INSERT INTO posts (id, title, body, created_at, updated_at, reply_to, author, hlc, sync_state) VALUES (?, ?, ?, ?, ?, ?, '', ?, 1)",
                            id, title, body, now, now, replyTo.isEmpty ? nil : replyTo, hlc)
+                try setTags(postID: id, tags: tags, now: now, hlc: hlc)
                 try insert(staged, post: id, from: 0, now: now, hlc: hlc)
                 return id
             }
@@ -437,7 +675,7 @@ public final class Store: @unchecked Sendable {
 
     /// Replaces a post's text, keeps the attachments listed in `keep` in
     /// their order and adds new ones after them.
-    public func update(_ id: String, title: String, body: String, keep: [String], add: [NewAttachment] = []) throws {
+    public func update(_ id: String, title: String, body: String, keep: [String], add: [NewAttachment] = [], tags: [String]? = nil) throws {
         let body = body.trimmingCharacters(in: .whitespacesAndNewlines)
         let now = ToriClock.nowMs()
         let staged = try stage(add, now: now)
@@ -456,6 +694,9 @@ public final class Store: @unchecked Sendable {
                 try Store.check(title: newTitle, body: body, attachments: kept.count + staged.count)
                 let hlc = try ToriClock.next(db, device: deviceID, now: now)
                 try db.run("UPDATE posts SET title = ?, body = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ?", newTitle, body, now, hlc, id)
+                if let tags {
+                    try setTags(postID: id, tags: tags, now: now, hlc: hlc)
+                }
                 for a in current where !kept.contains(a) {
                     // As on the Mac, detached files wait for cleanup.
                     try db.run("UPDATE attachments SET post_id = NULL, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ?", now, hlc, a)
@@ -550,6 +791,7 @@ public final class Store: @unchecked Sendable {
                 let inList = placeholders(chunk.count)
                 files += try db.query("SELECT file FROM attachments WHERE file != '' AND deleted_at IS NULL AND post_id IN (\(inList))", args: chunk) { $0.string(0) }
                 try db.run("UPDATE posts SET body = '', title = '', favorite = 0, pinned = 0, purged_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE id IN (\(inList))", args: [now, now, hlc] + chunk)
+                try db.run("UPDATE post_tags SET deleted_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE deleted_at IS NULL AND post_id IN (\(inList))", args: [now, now, hlc] + chunk)
                 try db.run("UPDATE attachments SET post_id = NULL, file = '', text = '', blob_state = '', deleted_at = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE deleted_at IS NULL AND post_id IN (\(inList))", args: [now, now, hlc] + chunk)
                 try db.run("UPDATE posts SET reply_to = ?, updated_at = ?, hlc = ?, sync_state = 1 WHERE purged_at IS NULL AND reply_to IN (\(inList))", args: [Store.deletedRef, now, hlc] + chunk)
             }

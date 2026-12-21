@@ -12,6 +12,8 @@ type Cloud interface {
 	// SaveProfile replaces the profile record other devices show: Payload
 	// and Assets; Name and System are unused.
 	SaveProfile(ctx context.Context, account string, record Record) error
+	FetchTags(ctx context.Context, account string, token []byte) (Page, error)
+	SaveTag(ctx context.Context, account string, record Record) ([]byte, error)
 }
 
 type Record struct {

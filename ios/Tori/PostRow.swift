@@ -136,6 +136,9 @@ struct PostContent: View {
                     ReferenceCard(post: post.links.first { $0.id == id })
                         .padding(.top, preview ? 3 : 0)
                 }
+                if !post.tags.isEmpty {
+                    PostTagsView(ids: post.tags)
+                }
             }
         }
     }

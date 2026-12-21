@@ -122,10 +122,19 @@ func encode40(dst []byte, src []byte) {
 
 // validPostID reports whether s is a well-formed post ID ("p_<chars>").
 func validPostID(s string) bool {
-	if !strings.HasPrefix(s, "p_") || len(s) < 4 || len(s) > 64 {
+	return validPrefixedID(s, "p_")
+}
+
+// validTagID reports whether s is a well-formed tag ID ("t_<chars>").
+func validTagID(s string) bool {
+	return validPrefixedID(s, "t_")
+}
+
+func validPrefixedID(s, prefix string) bool {
+	if !strings.HasPrefix(s, prefix) || len(s) < 4 || len(s) > 64 {
 		return false
 	}
-	for i := 2; i < len(s); i++ {
+	for i := len(prefix); i < len(s); i++ {
 		c := s[i]
 		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '-') {
 			return false

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"log"
 	"os"
+	"slices"
+	"strings"
 
 	"tori/modules/cloudsync"
 )
@@ -67,8 +69,42 @@ func (r *cloudRun) sync(ctx context.Context, enable func() error) error {
 			if _, err := tx.Exec("UPDATE posts SET sync_state=1"); err != nil {
 				return err
 			}
+			if _, err := tx.Exec("UPDATE tags SET sync_state=1"); err != nil {
+				return err
+			}
+			if err := writeCloudMeta(tx, "tagsMigrated", true); err != nil {
+				return err
+			}
 		} else if previous != account {
 			return errors.New("this library is linked to a different iCloud account or container. Switch back to resume sync")
+		} else {
+			var migrated bool
+			if err := readCloudMeta(tx, "tagsMigrated", &migrated); err != nil {
+				return err
+			}
+			if !migrated {
+				if _, err := tx.Exec("UPDATE tags SET sync_state=1"); err != nil {
+					return err
+				}
+				ids, err := queryStrings(tx, `SELECT DISTINCT pt.post_id FROM post_tags pt JOIN posts p ON p.id = pt.post_id
+ WHERE pt.deleted_at IS NULL AND p.purged_at IS NULL`)
+				if err != nil {
+					return err
+				}
+				now := nowMs()
+				for _, id := range ids {
+					hlc, err := nextHLC(tx, r.s.deviceID, now)
+					if err != nil {
+						return err
+					}
+					if _, err := tx.Exec("UPDATE posts SET hlc=?, sync_state=1 WHERE id=?", hlc, id); err != nil {
+						return err
+					}
+				}
+				if err := writeCloudMeta(tx, "tagsMigrated", true); err != nil {
+					return err
+				}
+			}
 		}
 		return readCloudMeta(tx, "token", &token)
 	})
@@ -79,6 +115,20 @@ func (r *cloudRun) sync(ctx context.Context, enable func() error) error {
 		if err := enable(); err != nil {
 			return err
 		}
+	}
+	if err := r.pullTags(ctx); err != nil {
+		return err
+	}
+	afterTag := ""
+	for {
+		id, err := r.pushTag(ctx, afterTag)
+		if err != nil {
+			return err
+		}
+		if id == "" {
+			break
+		}
+		afterTag = id
 	}
 	for {
 		next, more, err := r.pull(ctx, token)
@@ -111,6 +161,337 @@ func (r *cloudRun) sync(ctx context.Context, enable func() error) error {
 	return nil
 }
 
+func (r *cloudRun) pullTags(ctx context.Context) error {
+	var initialToken []byte
+	if err := r.transaction(ctx, func(tx *sql.Tx) error { return readCloudMeta(tx, "tagsToken", &initialToken) }); err != nil {
+		return err
+	}
+	token := initialToken
+	restarted := false
+	var collected []cloudsync.Record
+	indexByName := map[string]int{}
+	for {
+		page, err := r.client.FetchTags(ctx, r.account, token)
+		if err != nil {
+			return err
+		}
+		if page.Expired && len(token) > 0 && !restarted {
+			restarted = true
+			token = nil
+			collected = nil
+			clear(indexByName)
+			continue
+		}
+		if len(page.Token) == 0 {
+			return errors.New("missing CloudKit change token")
+		}
+		for _, rec := range page.Records {
+			if idx, ok := indexByName[rec.Name]; ok {
+				collected[idx] = rec
+			} else {
+				indexByName[rec.Name] = len(collected)
+				collected = append(collected, rec)
+			}
+		}
+		token = page.Token
+		if !page.More {
+			break
+		}
+	}
+	if len(collected) == 0 && bytes.Equal(initialToken, token) {
+		return nil
+	}
+	return r.applyTags(ctx, collected, token)
+}
+
+func tagWins(aID, bID string) bool {
+	aStarter := strings.HasPrefix(aID, "t_starter_")
+	bStarter := strings.HasPrefix(bID, "t_starter_")
+	if aStarter != bStarter {
+		return aStarter
+	}
+	return aID < bID
+}
+
+func remapTagPosts(tx *sql.Tx, deviceID, fromID, toID string, now int64, hlc string) error {
+	postIDs, err := queryStrings(tx, `SELECT post_id FROM post_tags WHERE tag_id=? AND deleted_at IS NULL`, fromID)
+	if err != nil {
+		return err
+	}
+	for _, postID := range postIDs {
+		postHLC, err := nextHLC(tx, deviceID, now)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO post_tags(post_id,tag_id,updated_at,hlc,sync_state) VALUES(?,?,?,?,1)
+ ON CONFLICT(post_id,tag_id) DO UPDATE SET deleted_at=NULL,updated_at=excluded.updated_at,hlc=excluded.hlc,sync_state=1`,
+			postID, toID, now, postHLC); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE post_tags SET deleted_at=?,updated_at=?,hlc=?,sync_state=1 WHERE post_id=? AND tag_id=? AND deleted_at IS NULL`,
+			now, now, postHLC, postID, fromID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE posts SET hlc=?,sync_state=1 WHERE id=?`, postHLC, postID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *cloudRun) applyTags(ctx context.Context, records []cloudsync.Record, token []byte) error {
+	changed := false
+	err := r.transaction(ctx, func(tx *sql.Tx) error {
+		var tombstones, alives []cloudTag
+		for _, rec := range records {
+			remote, err := decodeCloudTag(rec)
+			if err != nil {
+				return err
+			}
+			var base cloudTagBase
+			if err := readCloudMeta(tx, "tag."+remote.ID, &base); err != nil {
+				return err
+			}
+			if base.HLC == remote.HLC {
+				continue
+			}
+			if _, err := observeHLC(tx, r.s.deviceID, remote.HLC, nowMs()); err != nil {
+				return err
+			}
+			if err := writeCloudMeta(tx, "tag."+remote.ID, cloudTagBase{System: rec.System, HLC: remote.HLC}); err != nil {
+				return err
+			}
+			local, err := readCloudTag(tx, remote.ID)
+			hasLocal := err == nil
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if hasLocal && local.HLC == remote.HLC {
+				if _, err := tx.Exec("UPDATE tags SET sync_state=0 WHERE id=? AND hlc=?", local.ID, local.HLC); err != nil {
+					return err
+				}
+				continue
+			}
+			// Delete is terminal for a tag ID.
+			if hasLocal && local.Deleted != nil && remote.Deleted == nil {
+				hlc, err := nextHLC(tx, r.s.deviceID, nowMs())
+				if err != nil {
+					return err
+				}
+				if _, err := tx.Exec("UPDATE tags SET hlc=?,sync_state=1 WHERE id=?", hlc, local.ID); err != nil {
+					return err
+				}
+				changed = true
+				continue
+			}
+			if remote.Deleted != nil {
+				tombstones = append(tombstones, remote)
+			} else if hasLocal && local.dirty && local.HLC > remote.HLC {
+				hlc, err := nextHLC(tx, r.s.deviceID, nowMs())
+				if err != nil {
+					return err
+				}
+				if _, err := tx.Exec("UPDATE tags SET hlc=?,sync_state=1 WHERE id=?", hlc, local.ID); err != nil {
+					return err
+				}
+				changed = true
+			} else {
+				alives = append(alives, remote)
+			}
+		}
+		for _, t := range tombstones {
+			t.dirty = false
+			if err := putCloudTag(tx, t); err != nil {
+				return err
+			}
+			changed = true
+		}
+		// Park changing active names temporarily so rename chains and swaps never hit UNIQUE errors.
+		for _, t := range alives {
+			var cur string
+			err := tx.QueryRow(`SELECT name FROM tags WHERE id=? AND deleted_at IS NULL`, t.ID).Scan(&cur)
+			if err == nil && cur != t.Name {
+				if _, err := tx.Exec(`UPDATE tags SET name=? WHERE id=?`, "/\x01"+t.ID, t.ID); err != nil {
+					return err
+				}
+			} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+		}
+		for _, remote := range alives {
+			var otherID string
+			err := tx.QueryRow(`SELECT id FROM tags WHERE id!=? AND deleted_at IS NULL AND name=? COLLATE NOCASE`, remote.ID, remote.Name).Scan(&otherID)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if errors.Is(err, sql.ErrNoRows) {
+				remote.dirty = false
+				if err := putCloudTag(tx, remote); err != nil {
+					return err
+				}
+			} else if tagWins(remote.ID, otherID) {
+				now := nowMs()
+				hlc, err := nextHLC(tx, r.s.deviceID, now)
+				if err != nil {
+					return err
+				}
+				if _, err := tx.Exec(`UPDATE tags SET deleted_at=?,updated_at=?,hlc=?,sync_state=1 WHERE id=?`, now, now, hlc, otherID); err != nil {
+					return err
+				}
+				remote.dirty = false
+				if err := putCloudTag(tx, remote); err != nil {
+					return err
+				}
+				if err := remapTagPosts(tx, r.s.deviceID, otherID, remote.ID, now, hlc); err != nil {
+					return err
+				}
+			} else {
+				now := nowMs()
+				hlc, err := nextHLC(tx, r.s.deviceID, now)
+				if err != nil {
+					return err
+				}
+				if err := remapTagPosts(tx, r.s.deviceID, remote.ID, otherID, now, hlc); err != nil {
+					return err
+				}
+				remote.Deleted = &now
+				remote.Updated = now
+				remote.HLC = hlc
+				remote.dirty = true
+				if err := putCloudTag(tx, remote); err != nil {
+					return err
+				}
+			}
+			changed = true
+		}
+		return writeCloudMeta(tx, "tagsToken", token)
+	})
+	if err == nil && changed {
+		r.changed = true
+	}
+	return err
+}
+
+func (r *cloudRun) pushTag(ctx context.Context, after string) (string, error) {
+	var t cloudTag
+	var base cloudTagBase
+	err := r.transaction(ctx, func(tx *sql.Tx) error {
+		var id string
+		err := tx.QueryRow("SELECT id FROM tags WHERE sync_state!=0 AND id>? ORDER BY id LIMIT 1", after).Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		t, err = readCloudTag(tx, id)
+		if err != nil {
+			return err
+		}
+		if t.HLC == "" {
+			t.HLC, err = nextHLC(tx, r.s.deviceID, nowMs())
+			if err != nil {
+				return err
+			}
+			if _, err = tx.Exec("UPDATE tags SET hlc=? WHERE id=?", t.HLC, id); err != nil {
+				return err
+			}
+		}
+		return readCloudMeta(tx, "tag."+id, &base)
+	})
+	if err != nil || t.ID == "" {
+		return "", err
+	}
+	record, err := t.record(base)
+	if err != nil {
+		return "", err
+	}
+	if err = ctx.Err(); err != nil {
+		return "", err
+	}
+	system, err := r.client.SaveTag(ctx, r.account, record)
+	if err != nil {
+		return "", err
+	}
+	if len(system) == 0 {
+		return "", errors.New("missing CloudKit save metadata")
+	}
+	err = r.transaction(ctx, func(tx *sql.Tx) error {
+		if err := writeCloudMeta(tx, "tag."+t.ID, cloudTagBase{System: system, HLC: t.HLC}); err != nil {
+			return err
+		}
+		_, err := tx.Exec("UPDATE tags SET sync_state=0 WHERE id=? AND hlc=?", t.ID, t.HLC)
+		return err
+	})
+	return t.ID, err
+}
+
+func (r *cloudRun) hasMissingTags(ctx context.Context, posts []cloudPost) (bool, error) {
+	missing := false
+	err := r.transaction(ctx, func(tx *sql.Tx) error {
+		seen := map[string]bool{}
+		for _, p := range posts {
+			if p.Purged != nil || p.Tags == nil {
+				continue
+			}
+			for _, tid := range *p.Tags {
+				if seen[tid] {
+					continue
+				}
+				seen[tid] = true
+				var exists int
+				err := tx.QueryRow("SELECT 1 FROM tags WHERE id=?", tid).Scan(&exists)
+				if errors.Is(err, sql.ErrNoRows) {
+					missing = true
+					return nil
+				}
+				if err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	return missing, err
+}
+
+func mergeTags3Way(base, local, incoming []string, baseSynced, localDirty bool) []string {
+	if !baseSynced {
+		return sortedUniqueStrings(append(slices.Clone(local), incoming...))
+	}
+	if !localDirty {
+		return sortedUniqueStrings(incoming)
+	}
+	baseSet := make(map[string]bool, len(base))
+	for _, id := range base {
+		baseSet[id] = true
+	}
+	localSet := make(map[string]bool, len(local))
+	for _, id := range local {
+		localSet[id] = true
+	}
+	out := make(map[string]bool, len(incoming))
+	for _, id := range incoming {
+		out[id] = true
+	}
+	for _, id := range local {
+		if !baseSet[id] {
+			out[id] = true
+		}
+	}
+	for _, id := range base {
+		if !localSet[id] {
+			delete(out, id)
+		}
+	}
+	res := make([]string, 0, len(out))
+	for id := range out {
+		res = append(res, id)
+	}
+	slices.Sort(res)
+	return res
+}
+
 func (r *cloudRun) pull(ctx context.Context, token []byte) ([]byte, bool, error) {
 	dir, err := os.MkdirTemp("", "tori-fetch-*")
 	if err != nil {
@@ -127,12 +508,23 @@ func (r *cloudRun) pull(ctx context.Context, token []byte) ([]byte, bool, error)
 	if len(page.Token) == 0 {
 		return nil, false, errors.New("missing CloudKit change token")
 	}
-	for _, record := range page.Records {
+	decoded := make([]cloudPost, len(page.Records))
+	for i, record := range page.Records {
 		p, err := decodeCloudPost(record)
 		if err != nil {
 			return nil, false, err
 		}
-		if err = r.apply(ctx, p, record.System); err != nil {
+		decoded[i] = p
+	}
+	if missing, err := r.hasMissingTags(ctx, decoded); err != nil {
+		return nil, false, err
+	} else if missing {
+		if err := r.pullTags(ctx); err != nil {
+			return nil, false, err
+		}
+	}
+	for i, p := range decoded {
+		if err = r.apply(ctx, p, page.Records[i].System); err != nil {
 			return nil, false, err
 		}
 	}
@@ -174,6 +566,10 @@ func (r *cloudRun) apply(ctx context.Context, remote cloudPost, system []byte) e
 		return err
 	}
 	incoming := remote.base(system)
+	if remote.Purged == nil && remote.Tags == nil {
+		incoming.TagsSynced = base.TagsSynced
+		incoming.Tags = base.Tags
+	}
 	if err = writeCloudMeta(tx, remote.ID, incoming); err != nil {
 		return err
 	}
@@ -184,10 +580,20 @@ func (r *cloudRun) apply(ctx context.Context, remote cloudPost, system []byte) e
 		return tx.Commit()
 	}
 
-	// Purges are terminal. Otherwise merge favorite, pinned and trash
+	// Purges are terminal. Otherwise merge favorite, pinned, trash and tags
 	// separately from content, using the last acknowledged snapshot as the
 	// common base.
 	keepLocal := local.Purged != nil
+	tagsDiffer := false
+	var mergedTags []string
+	if remote.Purged == nil && remote.Tags != nil {
+		var localTags []string
+		if local.Tags != nil {
+			localTags = *local.Tags
+		}
+		mergedTags = mergeTags3Way(base.Tags, localTags, incoming.Tags, base.TagsSynced, local.dirty && local.Purged == nil)
+		tagsDiffer = !slices.Equal(mergedTags, incoming.Tags)
+	}
 	if local.dirty && local.Purged == nil {
 		content := local.base(nil).Content
 		if content != base.Content && content != incoming.Content {
@@ -209,7 +615,7 @@ func (r *cloudRun) apply(ctx context.Context, remote cloudPost, system []byte) e
 			}
 		}
 	}
-	if keepLocal || remote.Favorite != incoming.Favorite || remote.Pinned != incoming.Pinned || (remote.Deleted != nil) != incoming.Trashed {
+	if keepLocal || remote.Favorite != incoming.Favorite || remote.Pinned != incoming.Pinned || (remote.Deleted != nil) != incoming.Trashed || tagsDiffer {
 		remote.HLC, err = nextHLC(tx, s.deviceID, nowMs())
 		if err != nil {
 			return err
@@ -223,7 +629,13 @@ func (r *cloudRun) apply(ctx context.Context, remote cloudPost, system []byte) e
 			remote.Deleted = local.Deleted
 		}
 		_, err = tx.Exec("UPDATE posts SET hlc=?,favorite=?,pinned=?,deleted_at=?,sync_state=1 WHERE id=?", remote.HLC, remote.Favorite, remote.Pinned, remote.Deleted, local.ID)
+		if err == nil && local.Purged == nil && remote.Purged == nil && remote.Tags != nil {
+			err = setTags(tx, local.ID, mergedTags, nowMs(), remote.HLC)
+		}
 	} else {
+		if remote.Purged == nil && remote.Tags != nil {
+			remote.Tags = &mergedTags
+		}
 		for _, a := range local.Files {
 			if a.path != "" {
 				obsolete = append(obsolete, a.path)
@@ -261,7 +673,10 @@ func markUploaded(tx *sql.Tx, p cloudPost) error {
 		return err
 	}
 	if n, _ := result.RowsAffected(); n != 0 {
-		_, err = tx.Exec("UPDATE attachments SET sync_state=0,blob_state='' WHERE post_id=?", p.ID)
+		if _, err = tx.Exec("UPDATE attachments SET sync_state=0,blob_state='' WHERE post_id=?", p.ID); err != nil {
+			return err
+		}
+		_, err = tx.Exec("UPDATE post_tags SET sync_state=0 WHERE post_id=?", p.ID)
 	}
 	return err
 }

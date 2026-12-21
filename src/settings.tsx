@@ -624,7 +624,7 @@ function CloudSettings({ busy }: { busy: boolean }) {
         {status?.enabled
           ? "Tori syncs while open. Turning sync off keeps existing data on this Mac and in iCloud."
           : status?.available
-            ? "Turning this on merges this library with your private Tori library in iCloud, including attachments and Trash."
+            ? "Turning this on merges this library with your private Tori library in iCloud, including tags, attachments and Trash."
             : "Your library stays on this Mac."}
       </p>
     </>

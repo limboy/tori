@@ -119,6 +119,8 @@ private struct ReplyBar: View {
     let onSent: (String) -> Void
     @Environment(AppModel.self) private var model
     @State private var text = ""
+    @State private var selectedTags: [String] = []
+    @State private var pickingTags = false
     @State private var attachments = ComposerAttachments()
 
     private var isComment: Bool { target?.isReply == false }
@@ -127,12 +129,20 @@ private struct ReplyBar: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if !selectedTags.isEmpty {
+                TagChipBar(selected: $selectedTags, showAddButton: false)
+            }
             AttachmentStrip(draft: attachments)
             HStack(alignment: .bottom, spacing: 10) {
                 Menu {
                     AttachmentButtons(draft: attachments) {
                         text = ListContinuation.addTask(to: text)
                         focused = true
+                    }
+                    Button {
+                        pickingTags = true
+                    } label: {
+                        Label("Add Tag", systemImage: "tag")
                     }
                 } label: {
                     Image(systemName: "plus")
@@ -188,13 +198,20 @@ private struct ReplyBar: View {
         .frame(maxWidth: 716)
         .frame(maxWidth: .infinity)
         .modifier(BarBackground())
+        .sheet(isPresented: $pickingTags) {
+            TagPickerSheet(selected: $selectedTags)
+        }
+        .onChange(of: model.revision) {
+            selectedTags.removeAll { model.tagsByID[$0] == nil }
+        }
     }
 
     private func send() {
         guard let target, hasContent, count <= Limits.body, !attachments.loading else { return }
         model.perform {
-            let newID = try model.store.create(body: text, replyTo: target.id, attachments: attachments.added)
+            let newID = try model.store.create(body: text, replyTo: target.id, tags: selectedTags, attachments: attachments.added)
             text = ""
+            selectedTags = []
             attachments.added = []
             onSent(newID)
         }

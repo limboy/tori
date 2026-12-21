@@ -39,6 +39,9 @@ final class AppModel {
 
     let store: Store
     private(set) var counts = Counts()
+    private(set) var tags: [Tag] = []
+    private(set) var tagsByID: [String: Tag] = [:]
+    private(set) var tagTree: [TagNode] = []
     /// The Mac's name and avatars, for showing who wrote what.
     private(set) var profile = Profile()
     /// The font and text size of posts and the composer, set in Settings.
@@ -74,9 +77,16 @@ final class AppModel {
 
     func reload() {
         counts = (try? store.counts()) ?? counts
+        tags = (try? store.tags()) ?? tags
+        tagsByID = Dictionary(tags.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        tagTree = Tags.tree(tags)
         let fetched = store.profile()
         if fetched != profile { profile = fetched }
         revision += 1
+    }
+
+    func nestedCount(of tag: Tag) -> Int {
+        tags.filter { Tags.isNested($0.name, under: tag.name) }.count
     }
 
     func setFont(_ choice: PostFontChoice) {
@@ -142,6 +152,7 @@ final class SyncModel {
     private static let enabledKey = "iCloudSyncEnabled"
     nonisolated static let container = "iCloud.me.limboy.tori"
     nonisolated static let subscriptionID = "tori-zone-changes"
+    nonisolated static let tagsSubscriptionID = "tori-tags-zone-changes"
     /// Development or Production, as this build is signed. The library
     /// remembers it with the account, so a build signed for the other one
     /// won't mix the two.
@@ -215,19 +226,25 @@ final class SyncModel {
         return remoteChanges != before
     }
 
-    /// Asks CloudKit to wake the app when another device changes the zone,
-    /// once a launch, after a sync has made sure the zone exists.
+    /// Asks CloudKit to wake the app when another device changes either zone,
+    /// once a launch, after a sync has made sure the zones exist.
     private func subscribe() {
         guard !subscribed else { return }
         subscribed = true
-        let subscription = CKRecordZoneSubscription(zoneID: CKRecordZone.ID(zoneName: "Tori"), subscriptionID: SyncModel.subscriptionID)
-        let info = CKSubscription.NotificationInfo()
-        info.shouldSendContentAvailable = true
-        subscription.notificationInfo = info
+        let postsSub = CKRecordZoneSubscription(zoneID: CKRecordZone.ID(zoneName: "Tori"), subscriptionID: SyncModel.subscriptionID)
+        let postsInfo = CKSubscription.NotificationInfo()
+        postsInfo.shouldSendContentAvailable = true
+        postsSub.notificationInfo = postsInfo
+
+        let tagsSub = CKRecordZoneSubscription(zoneID: CKRecordZone.ID(zoneName: "ToriTags"), subscriptionID: SyncModel.tagsSubscriptionID)
+        let tagsInfo = CKSubscription.NotificationInfo()
+        tagsInfo.shouldSendContentAvailable = true
+        tagsSub.notificationInfo = tagsInfo
+
         Task {
             do {
                 _ = try await CKContainer(identifier: SyncModel.container).privateCloudDatabase
-                    .modifySubscriptions(saving: [subscription], deleting: [])
+                    .modifySubscriptions(saving: [postsSub, tagsSub], deleting: [])
             } catch {
                 // The minute timer still syncs; try again next launch.
                 subscribed = false

@@ -169,6 +169,13 @@ func postsChanged() {
 	onLocalChange()
 }
 
+// tagsChanged has every window reload after a tag change made on this Mac, and
+// has iCloud sync upload it soon.
+func tagsChanged() {
+	Changed.Broadcast(Change{What: "tags"})
+	onLocalChange()
+}
+
 const maxBody = 10000
 
 // An article's text can be much longer than a post's, and its title is one line.
@@ -392,7 +399,7 @@ func (t *Tags) create(in TagInput) (Tag, []string, error) {
 	if err := tx.Commit(); err != nil {
 		return Tag{}, nil, err
 	}
-	Changed.Broadcast(Change{What: "tags"})
+	tagsChanged()
 	return g, append(parentIDs, g.ID), nil
 }
 
@@ -474,7 +481,7 @@ func (t *Tags) Update(id string, in TagInput) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	Changed.Broadcast(Change{What: "tags"})
+	tagsChanged()
 	return nil
 }
 
@@ -510,7 +517,7 @@ func (t *Tags) Delete(id string) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	Changed.Broadcast(Change{What: "tags"})
+	tagsChanged()
 	return nil
 }
 
@@ -564,7 +571,7 @@ func (t *Tags) Reorder(ids []string) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	Changed.Broadcast(Change{What: "tags"})
+	tagsChanged()
 	return nil
 }
 
