@@ -24,7 +24,7 @@ type Block =
   | { t: "uploading" };
 
 /** How far a line is indented, with a tab counting as two spaces. */
-const indentWidth = (s: string) =>
+export const indentWidth = (s: string) =>
   [...s].reduce((n, c) => n + (c === "\t" ? 2 : 1), 0);
 
 export function parse(src: string, article = false): Block[] {

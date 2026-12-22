@@ -4,7 +4,7 @@ import { isCallError } from "mygo-runtime";
 import { Files, Posts, type Agent, type Attachment, type Post, type Tag } from "./mygo";
 import { TagPicker, TagOptions, canCreate, matchTags, MAX_TAG_LEN } from "./tags";
 import { composing } from "./keys";
-import { applyEdit, continueLine, markFor } from "./editing";
+import { applyEdit, continueLine, indentFor, markFor } from "./editing";
 import { Avatar } from "./avatar";
 import { ReplyIcon } from "./icons";
 
@@ -427,9 +427,10 @@ export function Composer(props: {
     const edit =
       e.key === "Enter"
         ? el.selectionStart === el.selectionEnd ? continueLine(el.value, el.selectionStart) : null
-        : markFor(e)?.(el.value, el.selectionStart, el.selectionEnd);
+        : (indentFor(e) ?? markFor(e))?.(el.value, el.selectionStart, el.selectionEnd);
     if (!edit) return;
     e.preventDefault();
+    if (edit.text === el.value) return;
     // The caret is set again once the new text is on the page.
     caret.current = [edit.start, edit.end];
     applyEdit(el, edit);

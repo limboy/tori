@@ -21,6 +21,7 @@ const GROUPS: { name: string; keys: [string[], string][] }[] = [
       [["⌘L"], "Write here: a post, or a comment in a thread"],
       [["Return"], "Post"],
       [["⇧Return"], "New line; continues a list"],
+      [["Tab", "⇧Tab"], "Indent or nest a list item, and back"],
       [["⌘B", "⌘I", "⌘K"], "Bold, italic, link"],
       [["#", "@"], "Add a tag, ask an agent"],
     ],

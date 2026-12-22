@@ -6,7 +6,7 @@ import { isCallError } from "mygo-runtime";
 import { Files, Posts, type Attachment, type Post, type Tag } from "./mygo";
 import { TagPicker } from "./tags";
 import { composing } from "./keys";
-import { applyEdit, continueLine, markFor } from "./editing";
+import { applyEdit, continueLine, indentFor, markFor } from "./editing";
 import { around, matches } from "./search";
 import { isVideo, toBase64 } from "./composer";
 import { useSmallCaret } from "./caret";
@@ -377,17 +377,17 @@ export function ArticleEditor(props: {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // ⌘B, ⌘I and ⌘K in the text, as in most editors; Return carries a list on.
+  // ⌘B, ⌘I and ⌘K in the text, as in most editors; Return carries a list on, and Tab indents.
   const onBodyKeyDown = (e: KeyboardEvent) => {
     if (composing(e)) return;
     const el = e.currentTarget as HTMLTextAreaElement;
     const next = e.key === "Enter" && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && el.selectionStart === el.selectionEnd
       ? continueLine(latest.current.body, el.selectionStart)
       : null;
-    const mark = next ? () => next : markFor(e);
-    if (!mark) return;
+    const edit = next ?? (indentFor(e) ?? markFor(e))?.(latest.current.body, el.selectionStart, el.selectionEnd);
+    if (!edit) return;
     e.preventDefault();
-    apply(mark);
+    if (edit.text !== latest.current.body) apply(() => edit);
   };
 
   const toggleTag = (id: string) => {
@@ -437,7 +437,9 @@ export function ArticleEditor(props: {
               changed({ title: e.currentTarget.value });
             }}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.metaKey && !e.ctrlKey && !composing(e)) {
+              if (e.metaKey || e.ctrlKey || e.altKey || composing(e)) return;
+              // Tab goes on to the text too, past the toolbar.
+              if (e.key === "Enter" || (e.key === "Tab" && !e.shiftKey && !preview)) {
                 e.preventDefault();
                 if (!preview) bodyRef.current?.focus();
               }
@@ -468,9 +470,6 @@ export function ArticleEditor(props: {
               </button>
             ))}
           </span>
-          <button class="ghost done-btn" title="Done (Esc)" onClick={done}>
-            Done
-          </button>
         </span>
         <input
           ref={pickRef}
@@ -554,6 +553,9 @@ export function ArticleEditor(props: {
             onCreate={(name) => props.onCreateTag(name).then((t) => toggleTag(t.id), (e) => setError(message(e)))}
           />
         </div>
+        <button class="ghost done-btn" title="Done (Esc)" onClick={done}>
+          Done
+        </button>
       </div>
     </>
   );

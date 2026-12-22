@@ -448,8 +448,8 @@ kbd { min-width: 22px; padding: 1px 6px; border: 1px solid var(--line); border-r
 .writer-head-inner { display: flex; flex-direction: column; gap: 14px; }
 .writer-inner { max-width: var(--column); margin: 0 auto; padding: 20px calc(var(--gutter) + 14px) 28px; display: flex; flex-direction: column; gap: 14px; }
 .writer-title { --app-region: no-drag; width: 100%; padding: 0; border: 0; outline: none; background: transparent; font-family: var(--post-font); font-size: calc(var(--post-size) * 2); line-height: 1.25; font-weight: 700; }
-.writer-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.writer-tags-bar { flex: none; padding: 10px max(calc(var(--gutter) + 14px), calc((100% - var(--column)) / 2 + var(--gutter) + 14px)); border-top: 1px solid var(--line); }
+.writer-tags { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.writer-tags-bar { flex: none; display: flex; align-items: flex-end; gap: 10px; padding: 10px max(calc(var(--gutter) + 14px), calc((100% - var(--column)) / 2 + var(--gutter) + 14px)); border-top: 1px solid var(--line); }
 /* The caret is drawn at the text's height (caret.ts), since WebKit sizes a
    textarea's native caret to the line box, which here is 1.75 tall. */
 .writer-body-wrap { position: relative; }
@@ -492,9 +492,9 @@ kbd { min-width: 22px; padding: 1px 6px; border: 1px solid var(--line); border-r
 /* The editor's toolbar: formatting, media, and Write / Preview. */
 .writer-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px max(calc(var(--gutter) + 14px), calc((100% - var(--column)) / 2 + var(--gutter) + 14px)); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .writer-tools { flex: 1; display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-.writer-bar-end { flex: none; display: flex; align-items: center; gap: 6px; margin-right: -10px; }
+.writer-bar-end { flex: none; display: flex; align-items: center; gap: 6px; }
 .writer-error { max-width: 30vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.done-btn { flex: none; font-weight: 600; color: var(--ink); }
+.done-btn { flex: none; margin-right: -10px; font-weight: 600; color: var(--ink); }
 .tool-btn { flex: none; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--muted); display: grid; place-items: center; }
 .tool-btn:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 .tool-btn:disabled { opacity: 0.35; }
