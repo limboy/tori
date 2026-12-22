@@ -115,6 +115,8 @@
     emit("posts");
     return true;
   };
+  // As in src/search.ts, which a plain script can't import.
+  const searchTerms = (s) => [...s.matchAll(/["“”]([^"“”]*)["“”]?|[^\s"“”]+/g)].map((m) => (m[1] ?? m[0]).trim()).filter(Boolean);
   // Tags nest by name: a tag's view and count take in the tags under it.
   const fold = (s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
   const under = (name, parent) => fold(name).startsWith(fold(parent) + "/");
@@ -192,10 +194,14 @@
       untagged: inView("untagged").length, favorites: inView("favorites").length, trash: trashed().length,
     }),
     "Posts.List": (q) => {
-      let ps = inView(q.view).sort((a, b) => b.createdAt - a.createdAt);
+      const newest = (a, b) => (q.view === "trash" || q.view?.startsWith("thread:") ? 0 : !!b.pinned - !!a.pinned) || b.createdAt - a.createdAt;
+      let ps = inView(q.view).sort(newest);
       let root;
       if (q.view?.startsWith("thread:")) { const ids = threadOf(q.view.slice(7)); ps = ps.filter((p) => ids.has(p.id)); root = [...ids][0]; }
-      if (q.search) ps = ps.filter((p) => p.body.toLowerCase().includes(q.search.toLowerCase()));
+      if (q.search) {
+        const words = searchTerms(q.search).map(fold);
+        ps = (q.view === "activities" ? live() : ps).sort(newest).filter((p) => words.every((w) => [p.body, p.title ?? "", ...p.attachments.map((a) => a.name)].some((t) => fold(t).includes(w))));
+      }
       if (q.from) ps = ps.filter((p) => p.createdAt >= q.from);
       if (q.to) ps = ps.filter((p) => p.createdAt < q.to);
       return { posts: ps.map(shown), hasMore: false, root };
@@ -206,16 +212,7 @@
       const out = [];
       for (const p of ps.slice().sort((a, b) => a.createdAt - b.createdAt)) {
         const d = new Date(p.createdAt);
-        const tags = [
-    { id: "ideas", name: "Ideas", icon: "💡", color: "#7d5bd0" },
-    { id: "reading", name: "Reading", icon: "📖", color: "#5f7fa8" },
-    { id: "questions", name: "Questions", icon: "⁉️", color: "#3f9b5c" },
-    { id: "decisions", name: "Decisions", icon: "🧭", color: "#c4473a" },
-    { id: "garden", name: "Garden", icon: "🌱", color: "#1f8a9e" },
-    { id: "silkies", name: "Garden/Silkies", icon: "🐔", color: "#c9962a" },
-  ];
-
-  const day = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+        const day = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
         if (out.length && out[out.length - 1].day === day) out[out.length - 1].count++;
         else out.push({ day, count: 1 });
       }
@@ -236,6 +233,8 @@
       return shown(p);
     },
     "Posts.Delete": (id) => { posts.filter((p) => p.id === id).forEach((p) => (p.deleted = true)); emit("posts"); },
+    "Posts.DeleteMany": (ids) => { posts.filter((p) => ids.includes(p.id)).forEach((p) => (p.deleted = true)); emit("posts"); },
+    "Posts.SetPinned": (id, pinned) => { live().filter((p) => p.id === id).forEach((p) => (p.pinned = pinned)); emit("posts"); },
     "Posts.Restore": (id) => { posts.filter((p) => p.id === id).forEach((p) => (p.deleted = false)); emit("posts"); },
     "Posts.SetFavorite": (id, favorite) => {
       const p = live().find((p) => p.id === id);

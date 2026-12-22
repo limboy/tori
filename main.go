@@ -100,7 +100,12 @@ func main() {
 			mygo.Separator(),
 			{Role: mygo.RoleQuit},
 		}}
+		command := func(name string) func(*mygo.MenuItem, *mygo.Window) {
+			return func(*mygo.MenuItem, *mygo.Window) { sendCommand(name) }
+		}
 		file := []*mygo.MenuItem{
+			{Label: "New Post", Accelerator: "CmdOrCtrl+N", Click: command("new-post")},
+			{Label: "New Article", Accelerator: "CmdOrCtrl+Alt+N", Click: command("new-article")},
 			{Label: "New Window", Accelerator: "CmdOrCtrl+Shift+N", Click: func(*mygo.MenuItem, *mygo.Window) { openWindow("") }},
 			{Label: "Export…", Accelerator: "CmdOrCtrl+E", Click: func(_ *mygo.MenuItem, w *mygo.Window) { go store.export(w) }},
 			mygo.Separator(),
@@ -117,6 +122,9 @@ func main() {
 			&mygo.MenuItem{Role: mygo.RoleEditMenu},
 			&mygo.MenuItem{Role: mygo.RoleViewMenu},
 			&mygo.MenuItem{Role: mygo.RoleWindowMenu},
+			&mygo.MenuItem{Role: mygo.RoleHelp, Label: "Help", Submenu: []*mygo.MenuItem{
+				{Label: "Keyboard Shortcuts", Accelerator: "CmdOrCtrl+/", Click: command("shortcuts")},
+			}},
 		)))
 		mainsReady()
 	})

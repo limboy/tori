@@ -378,7 +378,9 @@ export function TagEditor(props: {
         role="dialog"
         aria-label={props.tag ? "Edit tag" : "New tag"}
         onKeyDown={(e) => {
-          if (e.key === "Escape") props.onClose();
+          if (e.key !== "Escape") return;
+          e.preventDefault();
+          props.onClose();
         }}
       >
         <div class="tag-preview">

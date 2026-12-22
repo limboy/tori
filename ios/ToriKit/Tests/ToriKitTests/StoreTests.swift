@@ -53,6 +53,17 @@ final class TasksTests: XCTestCase {
 }
 
 final class StoreTests: XCTestCase {
+    func testSearchFindsEveryWordInAnyOrder() throws {
+        let store = try temporaryStore()
+        let bed = try store.create(body: "The strawberry bed. Fence goes up this weekend.")
+        _ = try store.create(body: "Strawberry jam")
+        let article = try store.create(title: "Strawberry notes", body: "On fences")
+        XCTAssertEqual(try store.list(.activities, search: "fence strawberry").posts.map(\.id), [article, bed])
+        XCTAssertEqual(try store.list(.activities, search: "“strawberry bed”").posts.map(\.id), [bed])
+        XCTAssertEqual(try store.list(.activities, search: "fence jam").posts.map(\.id), [])
+        XCTAssertEqual(try store.list(.activities, search: "100%").posts.map(\.id), [])
+    }
+
     func testPostsAndViews() throws {
         let store = try temporaryStore()
         let first = try store.create(body: "hello\n- [ ] task")

@@ -60,7 +60,11 @@ export function timeAgo(created: number, now: number) {
   if (!minutes) return relative.format(0, "second");
   if (minutes < 60) return relative.format(-minutes, "minute");
   if (minutes < 1440) return relative.format(-Math.floor(minutes / 60), "hour");
-  return relative.format(-Math.floor(minutes / 1440), "day");
+  const days = Math.floor(minutes / 1440);
+  if (days < 7) return relative.format(-days, "day");
+  if (days < 30) return relative.format(-Math.floor(days / 7), "week");
+  if (days < 365) return relative.format(-Math.floor(days / 30.44) || -1, "month");
+  return relative.format(-Math.floor(days / 365.25) || -1, "year");
 }
 
 /** The heart that adds a post to Favorites, filled once it is there. */

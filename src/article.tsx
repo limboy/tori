@@ -6,6 +6,8 @@ import { isCallError } from "mygo-runtime";
 import { Files, Posts, type Attachment, type Post, type Tag } from "./mygo";
 import { TagPicker } from "./tags";
 import { composing } from "./keys";
+import { applyEdit, continueLine, markFor } from "./editing";
+import { around, matches } from "./search";
 import { isVideo, toBase64 } from "./composer";
 import { useSmallCaret } from "./caret";
 import { Markdown } from "./markdown";
@@ -28,6 +30,23 @@ const words = (s: string) => withoutMedia(s).match(/\S*[\p{L}\p{N}]\S*/gu)?.leng
 /** Minutes to read a text, at about 220 words a minute. */
 export const readTime = (body: string) => `${Math.max(1, Math.ceil(words(body) / 220))} min read`;
 
+/** What a line of Markdown says: links as their label, no emphasis or code marks. */
+const unmark = (s: string) => s.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*`]/g, "");
+
+/** What starts a list item, and its box if it is a task. */
+const BULLET = /^([-*•]|\d+[.)])\s+(\[[ xX]\]\s*)?/;
+
+/** All an article says on one line, without Markdown marks, to preview a match in. */
+export function plain(body: string) {
+  const lines = withoutMedia(body).split("\n").map((line) => {
+    const t = line.trim();
+    // Fences, rules and links that show as cards say nothing.
+    if (/^(```.*|([-*_])(\s*\2){2,}|tori:\/\/post\/\S+)$/.test(t)) return "";
+    return t.replace(/^(#{1,3}\s+|>\s?)/, "").replace(BULLET, "");
+  });
+  return unmark(lines.join(" ")).replace(/\s+/g, " ").trim();
+}
+
 /** The first paragraph of an article, without Markdown marks, for its card. */
 export function excerpt(body: string, max = 220) {
   let code = false;
@@ -48,18 +67,18 @@ export function excerpt(body: string, max = 220) {
       if (para.length) break;
       continue;
     }
-    para.push(t.replace(/^([-*•]|\d+[.)])\s+(\[[ xX]\]\s*)?/, ""));
+    para.push(t.replace(BULLET, ""));
   }
-  const text = para
-    .join(" ")
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/[*`]/g, "");
+  const text = unmark(para.join(" "));
   return text.length > max ? text.slice(0, max - 1).trimEnd() + "…" : text;
 }
 
 /** An article as it shows in a timeline: open it to read it. */
-export function ArticleCard({ post }: { post: Post }) {
-  const text = excerpt(post.body);
+export function ArticleCard({ post, terms }: { post: Post; terms: string[] }) {
+  const opening = excerpt(post.body);
+  // Found by words further in: show those instead of the opening.
+  const seen = matches(post.title + "\n" + opening, terms).length > 0;
+  const text = (!seen && around(plain(post.body), terms)) || opening;
   const cover = coverOf(post.body, post.attachments);
   return (
     <div class={"article-card" + (cover ? " with-cover" : "")}>
@@ -71,7 +90,7 @@ export function ArticleCard({ post }: { post: Post }) {
         Article · {readTime(post.body)}
       </span>
       <span class="article-title">{post.title}</span>
-      {text ? <span class="article-excerpt">{text}</span> : null}
+      {text ? <span class="article-excerpt"><span>{text}</span></span> : null}
     </div>
   );
 }
@@ -283,8 +302,12 @@ export function ArticleEditor(props: {
   const apply = (edit: (s: string, start: number, end: number) => Edit) => {
     const el = bodyRef.current;
     if (!el || preview) return;
-    const e = edit(latest.current.body, el.selectionStart, el.selectionEnd);
-    write(e.text, [e.start, e.end]);
+    const s = latest.current.body;
+    const e = edit(s, el.selectionStart, el.selectionEnd);
+    // A picture just added may not be on the page yet; then write it all.
+    if (el.value !== s) return write(e.text, [e.start, e.end]);
+    selection.current = [e.start, e.end];
+    applyEdit(el, e);
   };
 
   /**
@@ -337,30 +360,34 @@ export function ArticleEditor(props: {
     props.onClose();
   };
 
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (composing(e)) return;
-    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+  // ⌘Return, Esc or ⌘[ leaves, from the title and the toolbar as well as the text.
+  const leave = useRef(done);
+  leave.current = done;
+  const menuOpen = useRef(menu);
+  menuOpen.current = menu;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || composing(e) || menuOpen.current) return;
+      const mod = e.metaKey || e.ctrlKey;
+      if (e.key !== "Escape" && !(mod && (e.key === "Enter" || e.key === "["))) return;
       e.preventDefault();
-      done();
-    } else if (e.key === "Escape" && !menu) {
-      e.preventDefault();
-      done();
-    }
-  };
-
-  // ⌘B, ⌘I and ⌘K in the text, as in most editors.
-  const onBodyKeyDown = (e: KeyboardEvent) => {
-    if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || composing(e)) return;
-    const k = e.key.toLowerCase();
-    const marks: Record<string, [string, string, string]> = {
-      b: ["**", "**", "bold"],
-      i: ["*", "*", "italic"],
-      k: ["[", "](https://)", "link text"],
+      leave.current();
     };
-    const m = marks[k];
-    if (!m) return;
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // ⌘B, ⌘I and ⌘K in the text, as in most editors; Return carries a list on.
+  const onBodyKeyDown = (e: KeyboardEvent) => {
+    if (composing(e)) return;
+    const el = e.currentTarget as HTMLTextAreaElement;
+    const next = e.key === "Enter" && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && el.selectionStart === el.selectionEnd
+      ? continueLine(latest.current.body, el.selectionStart)
+      : null;
+    const mark = next ? () => next : markFor(e);
+    if (!mark) return;
     e.preventDefault();
-    apply((s, a, b) => wrap(s, a, b, ...m));
+    apply(mark);
   };
 
   const toggleTag = (id: string) => {
@@ -441,6 +468,9 @@ export function ArticleEditor(props: {
               </button>
             ))}
           </span>
+          <button class="ghost done-btn" title="Done (Esc)" onClick={done}>
+            Done
+          </button>
         </span>
         <input
           ref={pickRef}
@@ -458,7 +488,6 @@ export function ArticleEditor(props: {
       <div
         ref={pageRef}
         class={"feed writer" + (dragging ? " dragging" : "")}
-        onKeyDown={onKeyDown}
         onDragEnter={(e) => {
           if (!e.dataTransfer?.types.includes("Files")) return;
           e.preventDefault();

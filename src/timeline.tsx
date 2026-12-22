@@ -61,7 +61,7 @@ export function ReferenceCard({ post, replying, onOpen }: { post?: Post; replyin
           {post.title ? `Article · ${readTime(post.body)} · ` : ""}
           {dayLabel(post.createdAt)} · {clock(post.createdAt)}
         </span>
-        <span class={"ref-text" + (post.title ? " ref-title" : "")}>{snippet(post)}</span>
+        <span class={"ref-text" + (post.title ? " ref-title" : "")}><span>{snippet(post)}</span></span>
       </span>
       {img && <img src={img.url} alt="" loading="lazy" />}
     </button>
@@ -93,20 +93,32 @@ type TimelineProps = {
   onSelect: OpenPost;
   onOpen: OpenPost;
   onOpenImage: (url: string, all: string[]) => void;
+  /** Ticks a task on a line of a post; without it, tasks only show. */
+  onTask?: (post: Post, line: number, done: boolean) => void;
+  /** The words searched for, which an article's card shows in context. */
+  terms: string[];
 };
 
 function Preview(props: Omit<TimelineProps, "posts"> & { post: Post; tabbable: boolean }) {
-  const { post, selected, profile, agents, menuId, onContextMenu, onSelect, onOpen, onOpenImage, tabbable } = props;
+  const { post, selected, profile, agents, menuId, onContextMenu, onSelect, onOpen, onOpenImage, onTask, terms, tabbable } = props;
   const { title, author, replyTo, createdAt, favorite, pinned, replies } = post;
   const checked = props.checked?.has(post.id);
   const who = author || profile.username || "You";
   const avatar = author ? agents.get(author)?.avatar : profile.avatar;
   const images = !title ? post.attachments.filter((a) => a.kind === "image" && a.url) : [];
   const body = useMemo(() => {
-    if (title) return <ArticleCard post={post} />;
+    if (title) return <ArticleCard post={post} terms={terms} />;
     if (!post.body) return snippet(post);
-    return <Markdown text={post.body} inList cards={cardsOf(post)} onOpenPost={onOpen} />;
-  }, [post, onOpen]);
+    return (
+      <Markdown
+        text={post.body}
+        inList
+        cards={cardsOf(post)}
+        onOpenPost={onOpen}
+        onToggle={onTask && ((line, done) => onTask(post, line, done))}
+      />
+    );
+  }, [post, onOpen, onTask, terms]);
   const showMenu = (e: TargetedMouseEvent<HTMLElement>) => {
     if (!onContextMenu) return;
     const selection = getSelection();

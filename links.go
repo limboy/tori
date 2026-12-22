@@ -112,6 +112,47 @@ func mainsReady() {
 	openWindow(post)
 }
 
+// mainWindow is the focused main window, or the newest one, or nil when
+// there is none. The caller holds mains.
+func mainWindow() *mygo.Window {
+	if f := mygo.FocusedWindow(); slices.Contains(mains.list, f) {
+		return f
+	}
+	if n := len(mains.list); n > 0 {
+		return mains.list[n-1]
+	}
+	return nil
+}
+
+// Command asks a window to do what a menu item says.
+type Command struct {
+	Name string `json:"name"` // "new-post", "new-article" or "shortcuts"
+}
+
+// Commanded is sent to the window a menu item is for.
+var Commanded = mygo.NewEvent[Command]("tori:command")
+
+// sendCommand has a main window do what a menu item says. With none open, it
+// opens one, which starts out ready for a new post.
+func sendCommand(name string) {
+	mains.Lock()
+	w := mainWindow()
+	loaded := w != nil && mains.loaded[w]
+	mains.Unlock()
+	if w == nil {
+		openWindow("")
+		return
+	}
+	if w.IsMinimized() {
+		w.Restore()
+	}
+	w.Show()
+	w.Focus()
+	if loaded {
+		Commanded.Emit(w, Command{Name: name})
+	}
+}
+
 // openPostLink shows the post a link names: in the focused main window, or
 // the newest one, or a new one.
 func openPostLink(raw string) {
@@ -125,12 +166,7 @@ func openPostLink(raw string) {
 		mains.Unlock()
 		return
 	}
-	var w *mygo.Window
-	if f := mygo.FocusedWindow(); slices.Contains(mains.list, f) {
-		w = f
-	} else if n := len(mains.list); n > 0 {
-		w = mains.list[n-1]
-	}
+	w := mainWindow()
 	if w == nil {
 		mains.Unlock()
 		openWindow(id)

@@ -280,6 +280,32 @@ public final class Store: @unchecked Sendable {
         }
     }
 
+    /// The words a post must all hold to match a search, in any order. "Words
+    /// in quotes" stay together, as on the Mac (search.go).
+    static func searchTerms(_ search: String) -> [String] {
+        var terms: [String] = []
+        var word = ""
+        var quoted = false
+        func end() {
+            let term = word.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !term.isEmpty { terms.append(term) }
+            word = ""
+        }
+        for character in search {
+            if "\"“”".contains(character) {
+                end()
+                quoted.toggle()
+            } else if !quoted && character.isWhitespace {
+                end()
+            } else {
+                word.append(character)
+            }
+        }
+        end()
+        let whole = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return terms.isEmpty && !whole.isEmpty ? [whole] : terms
+    }
+
     /// A page of a library's or tag's posts, pinned first and then newest first.
     /// `before` is the last post of the previous page.
     public func list(_ library: Library, search: String = "", before: Post? = nil, limit: Int = 50) throws -> FeedPage {
@@ -316,8 +342,8 @@ public final class Store: @unchecked Sendable {
                 ]
                 args += [tagID, tagID]
             }
-            if !query.isEmpty {
-                let esc = query.replacingOccurrences(of: "\\", with: "\\\\")
+            for term in Store.searchTerms(query) {
+                let esc = term.replacingOccurrences(of: "\\", with: "\\\\")
                     .replacingOccurrences(of: "%", with: "\\%").replacingOccurrences(of: "_", with: "\\_")
                 conditions.append(#"(p.body LIKE ? ESCAPE '\' OR p.title LIKE ? ESCAPE '\' OR EXISTS (SELECT 1 FROM attachments a WHERE a.post_id = p.id AND a.deleted_at IS NULL AND a.name LIKE ? ESCAPE '\'))"#)
                 args += Array(repeating: "%" + esc + "%", count: 3)

@@ -156,7 +156,7 @@ func cliRegistry() []*cliCmdDef {
 		{
 			Path:     []string{"search"},
 			Summary:  "Search posts and attachment names",
-			Args:     []cliArgDef{{Name: "query", Required: true, Variadic: true, Description: "Search text"}},
+			Args:     []cliArgDef{{Name: "query", Required: true, Variadic: true, Description: "Words to find, in any order; put a phrase in quotes"}},
 			Flags:    searchFlags(),
 			Examples: []string{`tori search "architecture"`, `tori search "reading" --tag Ideas --limit 10`},
 			Run:      runSearchCmd,
@@ -1999,11 +1999,8 @@ func runTaskListCmd(ctx *cliCtx, p *parsedArgs) (any, error) {
 		where = append(where, "EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id AND pt.deleted_at IS NULL AND pt.tag_id IN ("+tagSubtree+"))")
 		args = append(args, tag.ID, tag.ID)
 	}
-	if s := strings.TrimSpace(p.str("search")); s != "" {
-		esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
-		where = append(where, `(p.body LIKE ? ESCAPE '\' OR EXISTS (SELECT 1 FROM attachments a WHERE a.post_id = p.id AND a.deleted_at IS NULL AND a.name LIKE ? ESCAPE '\'))`)
-		args = append(args, "%"+esc+"%", "%"+esc+"%")
-	}
+	searched, terms := searchWhere(p.str("search"))
+	where, args = append(where, searched...), append(args, terms...)
 	if fromMs > 0 {
 		where = append(where, "p.created_at >= ?")
 		args = append(args, fromMs)

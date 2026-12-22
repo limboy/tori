@@ -123,6 +123,12 @@ export interface CloudStatus {
   error: string;
 }
 
+/** Command asks a window to do what a menu item says. */
+export interface Command {
+  /** "new-post", "new-article" or "shortcuts" */
+  name: string;
+}
+
 /** Counts are the numbers beside the built-in views. */
 export interface Counts {
   /**
@@ -280,6 +286,10 @@ export interface Query {
    * "articles", "favorites", "tasks", "untagged", a tag ID, "trash", or "thread:<post ID>" for that post's conversation.
    */
   view: string;
+  /**
+   * Search keeps posts that hold every one of its words, in any order;
+   * words in quotes stay together.
+   */
   search: string;
   /**
    * From and To, in milliseconds since the Unix epoch, keep posts written
@@ -542,6 +552,8 @@ export const events = {
   toriCli: event<CLIStatus>("tori:cli"),
   /** OpenPost is sent to the window that shows a post link. */
   toriOpenPost: event<PostLink>("tori:open-post"),
+  /** Commanded is sent to the window a menu item is for. */
+  toriCommand: event<Command>("tori:command"),
   toriProfile: event<Profile>("tori:profile"),
   /** Changed is broadcast after every change to the data. */
   toriChanged: event<Change>("tori:changed"),

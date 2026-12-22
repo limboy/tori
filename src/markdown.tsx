@@ -303,7 +303,7 @@ export function Markdown({
   onOpenPost?: (id: string) => void;
   cards?: string[];
   article?: boolean;
-  /** The list leaves task editing and external links to the reader. */
+  /** The list leaves external links to the reader. */
   inList?: boolean;
   /** An article's attachments, which its text places. */
   host?: MediaHost;
@@ -318,10 +318,12 @@ export function Markdown({
         {b.items.map((it) => (
           <li key={it.line} class={it.done === undefined ? undefined : "task" + (it.done ? " done" : "")}>
             {it.done === undefined ? (
-              inline(it.text)
+              // Beside a nested list the text needs its own box: WebKit
+              // doesn't paint search highlights in text next to a block.
+              it.children.length ? <div>{inline(it.text)}</div> : inline(it.text)
             ) : (
               <div class="task-row">
-                {inList ? (
+                {inList && !onToggle ? (
                   <span>{it.done ? "☑" : "☐"}</span>
                 ) : (
                   <input

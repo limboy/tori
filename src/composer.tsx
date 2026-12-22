@@ -4,11 +4,31 @@ import { isCallError } from "mygo-runtime";
 import { Files, Posts, type Agent, type Attachment, type Post, type Tag } from "./mygo";
 import { TagPicker, TagOptions, canCreate, matchTags, MAX_TAG_LEN } from "./tags";
 import { composing } from "./keys";
+import { applyEdit, continueLine, markFor } from "./editing";
 import { Avatar } from "./avatar";
 import { ReplyIcon } from "./icons";
 
 const MAX = 10000;
 const LONG_PASTE = 2000;
+
+/** The unsent post, kept across restarts, and the last one sent, for other windows. */
+const DRAFT_KEY = "tori.draft";
+const SENT_KEY = "tori.draft.sent";
+const savedDraft = () => {
+  try {
+    return localStorage.getItem(DRAFT_KEY) ?? "";
+  } catch {
+    return "";
+  }
+};
+const saveDraft = (text: string) => {
+  try {
+    if (text) localStorage.setItem(DRAFT_KEY, text);
+    else localStorage.removeItem(DRAFT_KEY);
+  } catch {
+    // The draft is still in the box.
+  }
+};
 
 type Pending = { key: string; name: string; preview?: string; video?: boolean; att?: Attachment; error?: string };
 type Hash = { start: number; q: string; hi: number };
@@ -125,7 +145,9 @@ export function Composer(props: {
   const inputID = editing ? `edit-${editing.id}` : context ? `reply-${id}` : "draft";
   const comment = context && !context.post.replyTo;
   const action = comment ? "Comment" : context ? "Reply" : "Post";
-  const [draft, setDraft] = useState(editing?.body ?? "");
+  // New posts, unlike edits and replies, have one draft, which is kept.
+  const kept = !editing && !context;
+  const [draft, setDraft] = useState(() => editing?.body ?? (kept ? savedDraft() : ""));
   const [chosen, setChosen] = useState<string[]>(editing ? editing.tags : viewTag ? [viewTag.id] : []);
   const [files, setFiles] = useState<Pending[]>(() =>
     (editing?.attachments ?? []).map((a) => {
@@ -142,11 +164,26 @@ export function Composer(props: {
   const [drop, setDrop] = useState(false);
   const ta = useRef<HTMLTextAreaElement | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const caret = useRef<[number, number] | null>(null);
 
   const dirty = !!(draft || chosen.length || files.length);
   useLayoutEffect(() => {
     props.onDraftChange?.(dirty);
   }, [dirty, context?.post.id]);
+
+  // Before the page paints, so quitting right after a key press loses nothing.
+  useLayoutEffect(() => {
+    if (kept) saveDraft(draft);
+  }, [kept, draft]);
+  // A window opened with the same draft lets go of it once another posts it.
+  useEffect(() => {
+    if (!kept) return;
+    const sent = (e: StorageEvent) => {
+      if (e.key === SENT_KEY && e.newValue) setDraft((d) => (d === e.newValue ? "" : d));
+    };
+    window.addEventListener("storage", sent);
+    return () => window.removeEventListener("storage", sent);
+  }, [kept]);
 
   // Writing in a tag's view files the post there.
   useEffect(() => {
@@ -168,6 +205,8 @@ export function Composer(props: {
     if (!el) return;
     el.style.height = "auto";
     el.style.height = el.scrollHeight + "px";
+    if (caret.current) el.setSelectionRange(...caret.current);
+    caret.current = null;
   }, [draft]);
 
   const hashItems = hash ? matchTags(tags, hash.q).slice(0, 8) : [];
@@ -304,6 +343,14 @@ export function Composer(props: {
         return;
       }
       const post = await Posts.create(input);
+      if (kept && draft) {
+        try {
+          localStorage.setItem(SENT_KEY, draft);
+          localStorage.removeItem(SENT_KEY);
+        } catch {
+          // Only other windows miss out.
+        }
+      }
       files.forEach((f) => f.preview?.startsWith("blob:") && URL.revokeObjectURL(f.preview));
       setDraft("");
       setFiles([]);
@@ -374,7 +421,18 @@ export function Composer(props: {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       send();
+      return;
     }
+    const el = e.currentTarget as HTMLTextAreaElement;
+    const edit =
+      e.key === "Enter"
+        ? el.selectionStart === el.selectionEnd ? continueLine(el.value, el.selectionStart) : null
+        : markFor(e)?.(el.value, el.selectionStart, el.selectionEnd);
+    if (!edit) return;
+    e.preventDefault();
+    // The caret is set again once the new text is on the page.
+    caret.current = [edit.start, edit.end];
+    applyEdit(el, edit);
   };
 
   const onPaste = (e: ClipboardEvent) => {

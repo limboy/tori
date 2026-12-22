@@ -110,7 +110,9 @@ type NewPost struct {
 type Query struct {
 	// View is "all", "activities" (no replies), "posts" (top-level posts only),
 	// "articles", "favorites", "tasks", "untagged", a tag ID, "trash", or "thread:<post ID>" for that post's conversation.
-	View   string `json:"view"`
+	View string `json:"view"`
+	// Search keeps posts that hold every one of its words, in any order;
+	// words in quotes stay together.
 	Search string `json:"search"`
 	// From and To, in milliseconds since the Unix epoch, keep posts written
 	// at or after From and before To; zero leaves that end open.
@@ -615,11 +617,8 @@ func (p *Posts) List(q Query) (FeedPage, error) {
 	if err != nil {
 		return FeedPage{}, err
 	}
-	if s := strings.TrimSpace(q.Search); s != "" {
-		esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
-		where = append(where, `(p.body LIKE ? ESCAPE '\' OR p.title LIKE ? ESCAPE '\' OR EXISTS (SELECT 1 FROM attachments a WHERE a.post_id = p.id AND a.deleted_at IS NULL AND a.name LIKE ? ESCAPE '\'))`)
-		args = append(args, "%"+esc+"%", "%"+esc+"%", "%"+esc+"%")
-	}
+	searched, terms := searchWhere(q.Search)
+	where, args = append(where, searched...), append(args, terms...)
 	if q.From > 0 {
 		where = append(where, "p.created_at >= ?")
 		args = append(args, q.From)

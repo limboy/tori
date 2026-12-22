@@ -15,6 +15,10 @@ import { ImageStrip, Timeline, POSTS_ICON, ReferenceCard, LinkedPosts, cardsOf, 
 import { TagList } from "./taglist";
 import { COLORS, PostTags, TagContextMenu, TagEditor, Tile, isNestedUnder, siblingsOf, tagTree, treeOrder } from "./tags";
 import { Menu } from "./menu";
+import { composing } from "./keys";
+import { Lightbox, type Pictures } from "./lightbox";
+import { Shortcuts } from "./shortcuts";
+import { highlight, searchTerms } from "./search";
 import { ANY_TIME, Heatmap, bounds, inRange, isAnyTime, rangeLabel, rangePhrase, type Range } from "./dates";
 
 const PAGE = 50;
@@ -93,6 +97,7 @@ export function App() {
   const viewTag = byId.get(view);
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
+  const terms = useMemo(() => searchTerms(query), [query]);
   const [range, setRange] = useState<Range>(ANY_TIME);
   const [days, setDays] = useState<DayCount[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
@@ -126,7 +131,8 @@ export function App() {
   const writingText = useRef<ArticleText | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   // The picture in the viewer, among the others it can step to.
-  const [lightbox, setLightbox] = useState<{ list: string[]; at: number } | null>(null);
+  const [lightbox, setLightbox] = useState<Pictures | null>(null);
+  const [shortcuts, setShortcuts] = useState(false);
   const openImage = (url: string, all: string[] = [url]) => setLightbox({ list: all.includes(url) ? all : [url], at: Math.max(0, all.indexOf(url)) });
   const [openText, setOpenText] = useState<Set<string>>(new Set());
   const [badVideos, setBadVideos] = useState<Set<string>>(new Set());
@@ -228,6 +234,8 @@ export function App() {
       if (my !== seq.current) return;
       setPosts((p) => [...p, ...page.posts]);
       setHasMore(page.hasMore);
+    } catch (e) {
+      showToast(message(e));
     } finally {
       loadingOlder.current = false;
     }
@@ -236,6 +244,7 @@ export function App() {
   // First load, and reload whenever any window changes the data.
   useEffect(() => {
     loadSidebar().catch((e) => showToast(message(e)));
+    const reload = (keep?: number) => loadFeedRef.current(keep).catch((e) => showToast(message(e)));
     return events.toriChanged.on((c) => {
       loadSidebar().catch((e) => showToast(message(e)));
       if (c.what === "library") {
@@ -254,8 +263,8 @@ export function App() {
         setWriting(null);
         kept.current.clear();
         listToTop();
-        loadFeedRef.current();
-      } else loadFeedRef.current(postsRef.current.length);
+        reload();
+      } else reload(postsRef.current.length);
     });
   }, []);
   const loadFeedRef = useRef(loadFeed);
@@ -264,8 +273,9 @@ export function App() {
   useEffect(() => {
     let current = true;
     const loadDays = async () => {
-      const days = await Posts.days(view);
-      if (current) setDays(days);
+      // The heatmap keeps what it shows when the count fails; the list reports it.
+      const days = await Posts.days(view).catch(() => null);
+      if (current && days) setDays(days);
     };
     loadDays();
     const off = events.toriChanged.on(loadDays);
@@ -279,7 +289,7 @@ export function App() {
     listToTop();
     setSelection(null);
     kept.current.clear();
-    loadFeed();
+    loadFeed().catch((e) => showToast(message(e)));
   }, [loadFeed]);
 
   // Search as you type, a beat behind.
@@ -303,11 +313,52 @@ export function App() {
     return () => overlay.removeEventListener("change", sidebarChanged);
   }, []);
 
-  // Shortcuts: ⌘F search, ⌘\ sidebar, ⌘0 Activities, ⌘1–9 tags, ⌘L the composer.
+  const back = () => (linked ? setLinked("") : select(""));
+  const composerHidden = trash || articles || favorites || tasks;
+
+  // The new-post box, from wherever you are; views without one give way to Activities.
+  const newPost = () => {
+    if (active || writing || selection) select("");
+    if (composerHidden) go("activities");
+    requestAnimationFrame(() => draftRef.current?.focus());
+  };
+
+  // What the menu bar's items ask for.
+  const command = useRef((_: string) => {});
+  command.current = (name) => {
+    if (editor || lightbox) return;
+    if (name === "shortcuts") setShortcuts(true);
+    else {
+      setShortcuts(false);
+      if (name === "new-post") newPost();
+      else if (name === "new-article" && !writing) startArticle();
+    }
+  };
+  useEffect(() => events.toriCommand.on((c) => command.current(c.name)), []);
+
+  // The keys listed in shortcuts.tsx, for the whole window.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (editor || !(e.metaKey || e.ctrlKey) || e.altKey) return;
-      if (e.key === "f") {
+      if (editor || lightbox || shortcuts || e.defaultPrevented || composing(e)) return;
+      const mod = (e.metaKey || e.ctrlKey) && !e.altKey;
+      if ((e.key === "Escape" || (mod && e.key === "[")) && active && !writing) {
+        // An open edit isn't kept, so Esc outside it doesn't throw it away.
+        if (e.key === "Escape" && editing) return;
+        e.preventDefault();
+        // With something written, Esc only leaves the text; press it again to go back.
+        const field = document.activeElement;
+        if (e.key === "Escape" && field instanceof HTMLTextAreaElement && field.value) field.blur();
+        else back();
+        return;
+      }
+      if (!mod) return;
+      if (e.key === "n" && !e.shiftKey) {
+        e.preventDefault();
+        newPost();
+      } else if (e.key === "/") {
+        e.preventDefault();
+        setShortcuts(true);
+      } else if (e.key === "f") {
         e.preventDefault();
         setSide(true);
         requestAnimationFrame(() => searchRef.current?.focus());
@@ -316,7 +367,8 @@ export function App() {
         setSide((s) => !s);
       } else if (e.key === "l") {
         e.preventDefault();
-        (active || articles ? replyRef : draftRef).current?.focus();
+        if (active && !writing && replyRef.current) replyRef.current.focus();
+        else if (!writing) newPost();
       } else if (/^[0-9]$/.test(e.key)) {
         const next = e.key === "0" ? "activities" : tree[Number(e.key) - 1]?.tag.id;
         if (next) {
@@ -327,7 +379,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [view, active, writing, narrow, tree, editor]);
+  }, [view, active, linked, selection, writing, narrow, tree, editor, editing, lightbox, shortcuts]);
 
   // An untitled article closed before it can publish can be brought back once.
   const closeWriting = () => {
@@ -515,6 +567,8 @@ export function App() {
 
   // Deleted items are only available in the Trash page, never in a live thread.
   const thread = useThread(deleted ? "" : active);
+  // The list and a thread take turns: picking a row opens it in the list's place.
+  const listOnly = !active && !writing;
   const trashed = deleted ? posts.find((p) => p.id === selected) : undefined;
   const visible = trashed ? [trashed] : thread?.page?.posts ?? [];
   const root = trashed?.id ?? thread?.page?.root ?? "";
@@ -567,6 +621,14 @@ export function App() {
       loadFeedRef.current(postsRef.current.length);
     });
   };
+
+  // A stable handler, as openThread is, for the tasks ticked in the list.
+  const taskHandler = useRef(toggleTask);
+  taskHandler.current = toggleTask;
+  const tickTask = useCallback((p: Post, line: number, done: boolean) => void taskHandler.current(p, line, done), []);
+
+  // Mark what was searched for, in the list and in the thread opened from it.
+  useEffect(() => highlight(terms), [terms, posts, thread, trashed, shownView, openText, editing, writing, listOnly]);
 
   const content = (p: Post, author: string) => {
     // An article's text places its files; those it doesn't show after it, as a post's do.
@@ -729,8 +791,6 @@ export function App() {
     else setEditing(post.id);
   };
 
-  // The list and a thread take turns: picking a row opens it in the list's place.
-  const listOnly = !active && !writing;
   const headInset = !side || narrow;
 
   const focusRow = (id: string) => {
@@ -778,12 +838,23 @@ export function App() {
               aria-label="Search posts, comments and replies"
               value={search}
               onInput={(e) => setSearch(e.currentTarget.value)}
-              onKeyDown={(e) => e.key === "Escape" && setSearch("")}
+              onKeyDown={(e) => {
+                if (composing(e)) return;
+                if (e.key === "Escape") {
+                  // Clears the search, then leaves the field.
+                  e.preventDefault();
+                  if (search) setSearch("");
+                  else e.currentTarget.blur();
+                } else if (e.key === "ArrowDown" && listOnly) {
+                  e.preventDefault();
+                  feed.current?.querySelector<HTMLElement>(".preview-head")?.focus();
+                }
+              }}
             />
           </div>
           <div class="list">
-            <FixedRow name={VIEW_NAMES.activities} path={ALL_ICON} color="#2b2b30" count={counts.activities} current={view === "activities"} onClick={() => go("activities")} />
-            <FixedRow name={VIEW_NAMES.posts} path={POSTS_ICON} color="#5a5a60" count={counts.posts} current={view === "posts"} onClick={() => go("posts")} />
+            <FixedRow name={VIEW_NAMES.activities} path={ALL_ICON} color="light-dark(#2b2b30, #5b5b66)" count={counts.activities} current={view === "activities"} onClick={() => go("activities")} />
+            <FixedRow name={VIEW_NAMES.posts} path={POSTS_ICON} color="light-dark(#5a5a60, #6c6c74)" count={counts.posts} current={view === "posts"} onClick={() => go("posts")} />
             <FixedRow name={VIEW_NAMES.articles} path={ARTICLE_ICON} color="#b5532f" count={counts.articles} current={articles} onClick={() => go("articles")} />
             <FixedRow name={VIEW_NAMES.favorites} path={FAVORITE_ICON} color="#93601b" count={counts.favorites} current={favorites} onClick={() => go("favorites")} />
             <FixedRow name={VIEW_NAMES.tasks} path={TASKS_ICON} color="#3a7d5c" count={counts.tasks} current={tasks} onClick={() => go("tasks")} />
@@ -901,7 +972,7 @@ export function App() {
                 </>
               ) : tasks ? (
                 <>
-                  <strong>Nothing to do</strong>Write a line like “- [ ] call the bank” in a post, and it waits here until you tick it.
+                  <strong>Nothing to do</strong>Write a line like “- [ ] call the bank” in a post, and tick it here when it’s done.
                 </>
               ) : articles ? (
                 <>
@@ -937,6 +1008,8 @@ export function App() {
               onSelect={select}
               onOpen={openThread}
               onOpenImage={openImage}
+              onTask={trash ? undefined : tickTask}
+              terms={terms}
               menuId={feedMenu ? postMenu.id : undefined}
               onContextMenu={trash || selection ? undefined : (id, at) => setPostMenu({ id, at })}
             />
@@ -950,7 +1023,7 @@ export function App() {
           ) : null}
         </div>
         {listOnly && <div class="toast-anchor">{notice}</div>}
-        <div class="composer-slot" hidden={!!selection || trash || articles || favorites || tasks}>
+        <div class="composer-slot" hidden={!!selection || composerHidden}>
           <Composer tags={tags} viewTag={viewTag} onCreateTag={createTag} agents={agents} inputRef={draftRef} onPosted={posted} />
         </div>
       </section>
@@ -988,7 +1061,7 @@ export function App() {
             <SidebarIcon />
           </button>
           {active ? (
-            <button class="icon-btn" aria-label="Back" title="Back" onClick={() => linked ? setLinked("") : select("")}>
+            <button class="icon-btn" aria-label="Back" title="Back (Esc)" onClick={back}>
               <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
@@ -1224,29 +1297,10 @@ export function App() {
       ) : null}
 
       {lightbox ? (
-        <button
-          class="lightbox"
-          aria-label="Close image"
-          ref={(el) => el?.focus()}
-          onClick={() => setLightbox(null)}
-          onKeyDown={(e) => {
-            // The arrow keys step through the pictures it was opened among.
-            const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-            if (e.key === "Escape") setLightbox(null);
-            else if (step) {
-              e.preventDefault();
-              setLightbox((l) => l && { ...l, at: (l.at + step + l.list.length) % l.list.length });
-            }
-          }}
-        >
-          <img src={lightbox.list[lightbox.at]} alt="" />
-          {lightbox.list.length > 1 ? (
-            <span class="lightbox-count">
-              {lightbox.at + 1} / {lightbox.list.length} · ← →
-            </span>
-          ) : null}
-        </button>
+        <Lightbox {...lightbox} onMove={(at) => setLightbox((l) => l && { ...l, at })} onClose={() => setLightbox(null)} />
       ) : null}
+
+      {shortcuts ? <Shortcuts onClose={() => setShortcuts(false)} /> : null}
     </div>
   );
 }
