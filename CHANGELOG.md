@@ -3,6 +3,17 @@
 Each version's section is what Tori's update window shows when that version
 is out. Add one, under a `## <version>` heading, before tagging a release.
 
+## 0.9.0
+
+- Search now finds every word you type, in any order. Put a phrase in quotes to match it exactly. Matches are highlighted, and `tori search` and `tori task list --search` work the same way.
+- New keyboard shortcuts: ⌘N for a new post, ⌥⌘N for a new article, Esc or ⌘[ to go back. Press ⌘/ or choose Help → Keyboard Shortcuts to see them all.
+- A post you haven't sent is still there when you reopen Tori (its attachments and tags aren't kept).
+- Tick tasks right in the list, without opening the post.
+- While writing, Return continues a list or quote, Tab and Shift-Tab indent or nest list items, and ⌘B, ⌘I and ⌘K now work in posts and comments too.
+- The article editor has a Done button.
+- The image viewer has Close, Previous and Next buttons.
+- Older posts show their age in weeks, months or years.
+
 ## 0.8.5
 
 - Nested lists in posts and articles now show with their indentation, and nested tasks count and tick correctly.
