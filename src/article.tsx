@@ -1,6 +1,7 @@
 // Articles: posts with a title, for writing at length, with pictures and
 // videos placed in the text. The editor publishes both new articles and
 // edits as you type, and deletes an article once its title and text are clear.
+import type { TargetedMouseEvent } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { isCallError } from "mygo-runtime";
 import { Files, Posts, type Attachment, type Post, type Tag } from "./mygo";
@@ -74,14 +75,22 @@ export function excerpt(body: string, max = 220) {
 }
 
 /** An article as it shows in a timeline: open it to read it. */
-export function ArticleCard({ post, terms }: { post: Post; terms: string[] }) {
+export function ArticleCard({
+  post,
+  terms,
+  onClick,
+}: {
+  post: Post;
+  terms: string[];
+  onClick: (e: TargetedMouseEvent<HTMLAnchorElement>) => void;
+}) {
   const opening = excerpt(post.body);
   // Found by words further in: show those instead of the opening.
   const seen = matches(post.title + "\n" + opening, terms).length > 0;
   const text = (!seen && around(plain(post.body), terms)) || opening;
   const cover = coverOf(post.body, post.attachments);
   return (
-    <div class={"article-card" + (cover ? " with-cover" : "")}>
+    <a class={"article-card" + (cover ? " with-cover" : "")} href={`tori://post/${post.id}`} onClick={onClick}>
       {cover ? <img class="article-cover" src={cover.url} alt="" loading="lazy" decoding="async" /> : null}
       <span class="article-kind">
         <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true">
@@ -91,7 +100,7 @@ export function ArticleCard({ post, terms }: { post: Post; terms: string[] }) {
       </span>
       <span class="article-title">{post.title}</span>
       {text ? <span class="article-excerpt"><span>{text}</span></span> : null}
-    </div>
+    </a>
   );
 }
 

@@ -107,7 +107,7 @@ function Preview(props: Omit<TimelineProps, "posts"> & { post: Post; tabbable: b
   const avatar = author ? agents.get(author)?.avatar : profile.avatar;
   const images = !title ? post.attachments.filter((a) => a.kind === "image" && a.url) : [];
   const body = useMemo(() => {
-    if (title) return <ArticleCard post={post} terms={terms} />;
+    if (title) return null;
     if (!post.body) return snippet(post);
     return (
       <Markdown
@@ -118,7 +118,7 @@ function Preview(props: Omit<TimelineProps, "posts"> & { post: Post; tabbable: b
         onToggle={onTask && ((line, done) => onTask(post, line, done))}
       />
     );
-  }, [post, onOpen, onTask, terms]);
+  }, [title, post, onOpen, onTask]);
   const showMenu = (e: TargetedMouseEvent<HTMLElement>) => {
     if (!onContextMenu) return;
     const selection = getSelection();
@@ -137,32 +137,61 @@ function Preview(props: Omit<TimelineProps, "posts"> & { post: Post; tabbable: b
         // Control-click can arrive as a primary click. Catch it before the row or its links open.
         if (e.ctrlKey) showMenu(e);
       }}
+      onClick={checked !== undefined && props.onToggle ? (e) => {
+        e.currentTarget.querySelector<HTMLElement>(".preview-date")?.focus({ preventScroll: true });
+        props.onToggle!(post.id, e.shiftKey);
+      } : undefined}
     >
-      <button
-        class="preview-head"
-        aria-pressed={checked}
-        aria-describedby={`preview-${post.id}`}
-        tabIndex={tabbable ? 0 : -1}
-        onClick={(e) => {
-          e.currentTarget.focus({ preventScroll: true });
-          if (props.onToggle && (checked !== undefined || e.metaKey)) props.onToggle(post.id, e.shiftKey);
-          else onSelect(post.id);
-        }}
-      >
+      <div class="preview-head">
         {checked !== undefined && <span class="preview-check" aria-hidden="true" />}
         <Avatar agent={!!author} name={who} avatar={avatar} size={18} />
         <strong>{author ? `@${author}` : replyTo ? "Reply" : profile.username || "You"}</strong>
         {pinned && <span class="preview-pin" aria-label="Pinned" title="Pinned"><PinIcon size={12} /></span>}
         {favorite && <span class="preview-heart" aria-label="Favorite"><LikeIcon filled size={12} /></span>}
         {!!replies && <span class="preview-count"><ReplyIcon size={12} />{replies}</span>}
-        <time dateTime={new Date(createdAt).toISOString()} title={new Date(createdAt).toLocaleString()}>
-          {dayLabel(createdAt)} · {clock(createdAt)}
-        </time>
-      </button>
+        <a
+          class="preview-date"
+          href={`tori://post/${post.id}`}
+          aria-pressed={checked}
+          aria-describedby={`preview-${post.id}`}
+          tabIndex={tabbable ? 0 : -1}
+          title={new Date(createdAt).toLocaleString()}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            e.currentTarget.focus({ preventScroll: true });
+            if (props.onToggle && (checked !== undefined || e.metaKey)) props.onToggle(post.id, e.shiftKey);
+            else onSelect(post.id);
+          }}
+          onKeyDown={checked !== undefined && props.onToggle ? (e) => {
+            if (e.key === " ") {
+              e.preventDefault();
+              props.onToggle!(post.id, e.shiftKey);
+            }
+          } : undefined}
+        >
+          <time dateTime={new Date(createdAt).toISOString()}>
+            {dayLabel(createdAt)} · {clock(createdAt)}
+          </time>
+        </a>
+      </div>
       <div class="preview-details" inert={checked !== undefined}>
         {replyTo && <ReferenceCard post={post.ref} replying onOpen={onOpen} />}
         <div class="preview-body" id={`preview-${post.id}`}>
-          <div class="preview-copy">{body}</div>
+          <div class="preview-copy">
+            {title ? (
+              <ArticleCard
+                post={post}
+                terms={terms}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (props.onToggle && e.metaKey) props.onToggle(post.id, e.shiftKey);
+                  else onSelect(post.id);
+                }}
+              />
+            ) : body}
+          </div>
         </div>
         <ImageStrip images={images} onOpen={onOpenImage} />
         <LinkedPosts post={post} onOpen={onOpen} />
@@ -176,11 +205,11 @@ export function Timeline({ posts, ...props }: TimelineProps) {
   return (
     <div onKeyDown={(e) => {
       const row = e.target as HTMLElement;
-      if (!row.matches(".preview-head")) return;
+      if (!row.matches(".preview-date")) return;
       const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
       if (!step || e.metaKey || e.ctrlKey || e.altKey) return;
       e.preventDefault();
-      const rows = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(".preview-head"));
+      const rows = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(".preview-date"));
       const next = rows[rows.indexOf(row) + step];
       // Arrows move between rows; Enter or a click opens one.
       next?.closest(".preview")?.scrollIntoView({ block: "nearest" });

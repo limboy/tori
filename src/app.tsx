@@ -120,8 +120,10 @@ export function App() {
     setPostMenu(null);
     f();
   };
-  // The post whose edit form shows in its place.
+  // The post whose edit form shows in its place in a thread.
   const [editing, setEditing] = useState<string | null>(null);
+  // The post being edited in a popup over the feed.
+  const [feedEditing, setFeedEditing] = useState<Post | null>(null);
   // The article editor replaces the reader while writing.
   const [writing, setWriting] = useState<Writing>(null);
   // Keeps the editor mounted when a new article is published while it is open.
@@ -260,6 +262,7 @@ export function App() {
         setRange(ANY_TIME);
         setSelected("");
         setLinked("");
+        setFeedEditing(null);
         setWriting(null);
         kept.current.clear();
         listToTop();
@@ -326,7 +329,7 @@ export function App() {
   // What the menu bar's items ask for.
   const command = useRef((_: string) => {});
   command.current = (name) => {
-    if (editor || lightbox) return;
+    if (editor || lightbox || feedEditing) return;
     if (name === "shortcuts") setShortcuts(true);
     else {
       setShortcuts(false);
@@ -339,7 +342,7 @@ export function App() {
   // The keys listed in shortcuts.tsx, for the whole window.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (editor || lightbox || shortcuts || e.defaultPrevented || composing(e)) return;
+      if (editor || lightbox || shortcuts || feedEditing || e.defaultPrevented || composing(e)) return;
       const mod = (e.metaKey || e.ctrlKey) && !e.altKey;
       if ((e.key === "Escape" || (mod && e.key === "[")) && active && !writing) {
         // An open edit isn't kept, so Esc outside it doesn't throw it away.
@@ -379,7 +382,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [view, active, linked, selection, writing, narrow, tree, editor, editing, lightbox, shortcuts]);
+  }, [view, active, linked, selection, writing, narrow, tree, editor, editing, feedEditing, lightbox, shortcuts]);
 
   // An untitled article closed before it can publish can be brought back once.
   const closeWriting = () => {
@@ -403,6 +406,7 @@ export function App() {
 
   const select = (id: string) => {
     if (writing) closeWriting();
+    setFeedEditing(null);
     setSelection(null);
     setLinked("");
     setSelected(id);
@@ -470,6 +474,7 @@ export function App() {
 
   const followLink = (id: string) => {
     if (writing) closeWriting();
+    setFeedEditing(null);
     setSelection(null);
     if (narrow) setSide(false);
     setLinked(id === selected && !trash ? "" : id);
@@ -484,7 +489,6 @@ export function App() {
       || (view === "untagged" && !p.tags.length)
       || p.tags.some((id) => id === view || (viewTag && isNestedUnder(byId.get(id)?.name ?? "", viewTag.name)));
     if (!p.title && !matches) setView("activities");
-    if (!viewTag) select(p.id);
     listToTop();
   };
 
@@ -583,7 +587,6 @@ export function App() {
   if (!deleted && reply) composers.set(root, { post: reply });
 
   useLayoutEffect(() => {
-    // Edit from the feed can select a new thread and start editing in one step.
     setEditing((id) => !deleted && id === active ? id : null);
     setReplyTo(undefined);
     setPostMenu(null);
@@ -782,10 +785,18 @@ export function App() {
             : plural(total, item, item + "s");
 
   const menuPost = postMenu && (feedMenu ? posts : visible).find((p) => p.id === postMenu.id);
+  const closeFeedEdit = () => {
+    const id = feedEditing?.id;
+    setFeedEditing(null);
+    if (id) requestAnimationFrame(() => focusRow(id));
+  };
+
   const editPost = (post: Post) => {
     if (feedMenu) {
       if (writing?.post?.id === post.id) return;
-      select(post.id);
+      if (post.title) setWriting(newWriting({ post }));
+      else setFeedEditing(post);
+      return;
     }
     if (post.title) setWriting(newWriting({ post }));
     else setEditing(post.id);
@@ -794,7 +805,7 @@ export function App() {
   const headInset = !side || narrow;
 
   const focusRow = (id: string) => {
-    feed.current?.querySelector<HTMLElement>(`.preview-head[aria-describedby="preview-${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+    feed.current?.querySelector<HTMLElement>(`.preview-date[aria-describedby="preview-${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
   };
   const toggleRow = (id: string, shift = false) => {
     if (deleting) return;
@@ -847,7 +858,7 @@ export function App() {
                   else e.currentTarget.blur();
                 } else if (e.key === "ArrowDown" && listOnly) {
                   e.preventDefault();
-                  feed.current?.querySelector<HTMLElement>(".preview-head")?.focus();
+                  feed.current?.querySelector<HTMLElement>(".preview-date")?.focus();
                 }
               }}
             />
@@ -1282,6 +1293,37 @@ export function App() {
           onDelete={() => deleteTag(menuTag)}
           onClose={closeMenu}
         />
+      ) : null}
+
+      {feedEditing ? (
+        <div class="scrim" onMouseDown={(e) => e.target === e.currentTarget && closeFeedEdit()}>
+          <div
+            class="edit-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Edit post"
+            onKeyDown={(e) => {
+              if (e.key !== "Escape" || e.defaultPrevented || composing(e)) return;
+              if (e.currentTarget.querySelector(".pop")) return;
+              e.preventDefault();
+              closeFeedEdit();
+            }}
+          >
+            <Composer
+              key={feedEditing.id}
+              tags={tags}
+              onCreateTag={createTag}
+              agents={agents}
+              editing={feedEditing}
+              onSaved={(saved) => {
+                if (kept.current.has(saved.id)) kept.current.set(saved.id, saved);
+                setPosts((ps) => ps.map((x) => (x.id === saved.id ? saved : x)));
+                closeFeedEdit();
+              }}
+              onCancel={closeFeedEdit}
+            />
+          </div>
+        </div>
       ) : null}
 
       {editor ? (
