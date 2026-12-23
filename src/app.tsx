@@ -124,6 +124,8 @@ export function App() {
   const [editing, setEditing] = useState<string | null>(null);
   // The post being edited in a popup over the feed.
   const [feedEditing, setFeedEditing] = useState<Post | null>(null);
+  // The post whose inline reply form is open in the feed.
+  const [feedReply, setFeedReply] = useState<string | null>(null);
   // The article editor replaces the reader while writing.
   const [writing, setWriting] = useState<Writing>(null);
   // Keeps the editor mounted when a new article is published while it is open.
@@ -150,6 +152,7 @@ export function App() {
   const detail = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
+  const feedReplyRef = useRef<HTMLTextAreaElement>(null);
   const replyRef = useRef<HTMLTextAreaElement>(null);
   const atBottom = useRef(false);
   const [focusOn, setFocusOn] = useState("");
@@ -263,6 +266,7 @@ export function App() {
         setSelected("");
         setLinked("");
         setFeedEditing(null);
+        setFeedReply(null);
         setWriting(null);
         kept.current.clear();
         listToTop();
@@ -407,6 +411,7 @@ export function App() {
   const select = (id: string) => {
     if (writing) closeWriting();
     setFeedEditing(null);
+    setFeedReply(null);
     setSelection(null);
     setLinked("");
     setSelected(id);
@@ -475,6 +480,7 @@ export function App() {
   const followLink = (id: string) => {
     if (writing) closeWriting();
     setFeedEditing(null);
+    setFeedReply(null);
     setSelection(null);
     if (narrow) setSide(false);
     setLinked(id === selected && !trash ? "" : id);
@@ -623,6 +629,16 @@ export function App() {
       showToast(message(e));
       loadFeedRef.current(postsRef.current.length);
     });
+  };
+
+  const openFeedReply = (post: Post) => {
+    setFeedReply(post.id);
+    requestAnimationFrame(() => feedReplyRef.current?.focus());
+  };
+  const closeFeedReply = () => {
+    const id = feedReply;
+    setFeedReply(null);
+    if (id) requestAnimationFrame(() => focusRow(id));
   };
 
   // Mark what was searched for, in the list and in the thread opened from it.
@@ -804,6 +820,7 @@ export function App() {
   };
   const toggleRow = (id: string, shift = false) => {
     if (deleting) return;
+    setFeedReply(null);
     setSelection((current) => toggleSelection(current, id, posts, shift));
     focusRow(id);
   };
@@ -1015,11 +1032,23 @@ export function App() {
               onSelect={select}
               onOpen={openThread}
               onFavorite={toggleFavorite}
-              onReply={(p) => select(p.id)}
+              onReply={openFeedReply}
               onRestore={restorePost}
               onDeleteForever={deleteForever}
               renderContent={content}
               renderRuns={(p) => runs.filter((r) => r.post === p.id).map(agentRun)}
+              renderReply={(p) => feedReply === p.id ? (
+                <Composer
+                  key={p.id}
+                  tags={tags}
+                  onCreateTag={createTag}
+                  agents={agents}
+                  inputRef={feedReplyRef}
+                  context={{ post: p }}
+                  onClearContext={closeFeedReply}
+                  onPosted={() => showToast(p.replyTo ? "Reply posted" : "Comment posted")}
+                />
+              ) : null}
               terms={terms}
               menuId={postMenu?.feed ? postMenu.id : undefined}
               onMenu={trash || selection ? undefined : (id, at) => setPostMenu((m) => (m?.at === at ? null : { id, at, feed: true }))}

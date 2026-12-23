@@ -102,12 +102,13 @@ type TimelineProps = {
   onDeleteForever?: (post: Post) => void;
   renderContent: (post: Post, author: string) => ComponentChildren;
   renderRuns?: (post: Post) => ComponentChildren;
+  renderReply?: (post: Post) => ComponentChildren;
   /** The words searched for, which an article's card shows in context. */
   terms: string[];
 };
 
 function Preview(props: Omit<TimelineProps, "posts"> & { post: Post; tabbable: boolean }) {
-  const { post, selected, profile, agents, deleted, menuId, onMenu, onSelect, onOpen, onFavorite, onReply, onRestore, onDeleteForever, renderContent, renderRuns, terms, tabbable } = props;
+  const { post, selected, profile, agents, deleted, menuId, onMenu, onSelect, onOpen, onFavorite, onReply, onRestore, onDeleteForever, renderContent, renderRuns, renderReply, terms, tabbable } = props;
   const { title, author, replyTo, createdAt, pinned } = post;
   const checked = props.checked?.has(post.id);
   const who = author || profile.username || "You";
@@ -230,6 +231,7 @@ function Preview(props: Omit<TimelineProps, "posts"> & { post: Post; tabbable: b
           ) : null}
         </div>
         {deleted ? null : renderRuns?.(post)}
+        {deleted ? null : renderReply?.(post)}
       </div>
     </article>
   );
