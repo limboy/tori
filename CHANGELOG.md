@@ -3,6 +3,14 @@
 Each version's section is what Tori's update window shows when that version
 is out. Add one, under a `## <version>` heading, before tagging a release.
 
+## 0.10.0
+
+- Creating a post now keeps you in the feed instead of opening its detail view.
+- Feed posts now share the same layout, content and actions as the detail view, including full Markdown, videos, attachments, active agent runs, and heart, reply and `···` buttons. The right-click menu has been replaced by the `···` button.
+- Clicking a post body no longer opens its detail view; use the date link (or click an article card) to open it. Text in the feed now uses the normal text cursor.
+- Editing a post from the feed opens in a popup and returns to the feed after saving or canceling; editing an article from the feed returns to the feed when closed.
+- Clicking Reply in the feed opens an inline reply composer right under the post.
+
 ## 0.9.0
 
 - Search now finds every word you type, in any order. Put a phrase in quotes to match it exactly. Matches are highlighted, and `tori search` and `tori task list --search` work the same way.
