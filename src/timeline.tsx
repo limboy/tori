@@ -1,14 +1,17 @@
-import type { TargetedMouseEvent } from "preact";
+import type { ComponentChildren } from "preact";
 import { useMemo } from "preact/hooks";
 import { ArticleCard, readTime } from "./article";
 import { PostTags } from "./tags";
 import { Avatar } from "./avatar";
-import { snippet } from "./composer";
-import { LikeIcon, PinIcon, ReplyIcon } from "./icons";
-import { Markdown, postLinks } from "./markdown";
+import { Glyph, snippet } from "./composer";
+import { MoreIcon, PinIcon, ReplyIcon } from "./icons";
+import { postLinks } from "./markdown";
+import { Heart } from "./thread";
 import type { Agent, Attachment, Post, Profile, Tag } from "./mygo";
 
 export const POSTS_ICON = "M3 4.5h10M3 8h10M3 11.5h6";
+const RESTORE_ICON = "M3 8a5 5 0 1 0 1.5-3.6M3 2.5v2.5h2.5";
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 const pad = (n: number) => String(n).padStart(2, "0");
 export function dayLabel(ms: number) {
@@ -88,67 +91,44 @@ type TimelineProps = {
   onToggle?: (id: string, shift: boolean) => void;
   profile: Profile;
   agents: Map<string, Agent>;
+  deleted?: boolean;
   menuId?: string;
-  onContextMenu?: (id: string, at: { x: number; y: number }) => void;
+  onMenu?: (id: string, at: HTMLElement) => void;
   onSelect: OpenPost;
   onOpen: OpenPost;
-  onOpenImage: (url: string, all: string[]) => void;
-  /** Ticks a task on a line of a post; without it, tasks only show. */
-  onTask?: (post: Post, line: number, done: boolean) => void;
+  onFavorite: (post: Post) => void;
+  onReply: (post: Post) => void;
+  onRestore?: (post: Post) => void;
+  onDeleteForever?: (post: Post) => void;
+  renderContent: (post: Post, author: string) => ComponentChildren;
+  renderRuns?: (post: Post) => ComponentChildren;
   /** The words searched for, which an article's card shows in context. */
   terms: string[];
 };
 
 function Preview(props: Omit<TimelineProps, "posts"> & { post: Post; tabbable: boolean }) {
-  const { post, selected, profile, agents, menuId, onContextMenu, onSelect, onOpen, onOpenImage, onTask, terms, tabbable } = props;
-  const { title, author, replyTo, createdAt, favorite, pinned, replies } = post;
+  const { post, selected, profile, agents, deleted, menuId, onMenu, onSelect, onOpen, onFavorite, onReply, onRestore, onDeleteForever, renderContent, renderRuns, terms, tabbable } = props;
+  const { title, author, replyTo, createdAt, pinned } = post;
   const checked = props.checked?.has(post.id);
   const who = author || profile.username || "You";
   const avatar = author ? agents.get(author)?.avatar : profile.avatar;
-  const images = !title ? post.attachments.filter((a) => a.kind === "image" && a.url) : [];
-  const body = useMemo(() => {
-    if (title) return null;
-    if (!post.body) return snippet(post);
-    return (
-      <Markdown
-        text={post.body}
-        inList
-        cards={cardsOf(post)}
-        onOpenPost={onOpen}
-        onToggle={onTask && ((line, done) => onTask(post, line, done))}
-      />
-    );
-  }, [title, post, onOpen, onTask]);
-  const showMenu = (e: TargetedMouseEvent<HTMLElement>) => {
-    if (!onContextMenu) return;
-    const selection = getSelection();
-    if (selection && !selection.isCollapsed && selection.containsNode(e.currentTarget, true)) return;
-    e.preventDefault();
-    e.stopPropagation();
-    onContextMenu(post.id, { x: e.clientX, y: e.clientY });
-  };
+  const replies = post.replyTo ? plural(post.replies, "reply", "replies") : plural(post.replies, "comment", "comments");
+  const commentLabel = post.replyTo ? "Reply" : "Comment";
   return (
     <article
       class={menuId === post.id ? "preview menu-open" : "preview"}
       aria-current={selected === post.id}
       data-checked={checked}
-      onContextMenu={showMenu}
-      onClickCapture={(e) => {
-        // Control-click can arrive as a primary click. Catch it before the row or its links open.
-        if (e.ctrlKey) showMenu(e);
-      }}
       onClick={checked !== undefined && props.onToggle ? (e) => {
         e.currentTarget.querySelector<HTMLElement>(".preview-date")?.focus({ preventScroll: true });
         props.onToggle!(post.id, e.shiftKey);
       } : undefined}
     >
-      <div class="preview-head">
+      <div class="post-head">
         {checked !== undefined && <span class="preview-check" aria-hidden="true" />}
-        <Avatar agent={!!author} name={who} avatar={avatar} size={18} />
-        <strong>{author ? `@${author}` : replyTo ? "Reply" : profile.username || "You"}</strong>
-        {pinned && <span class="preview-pin" aria-label="Pinned" title="Pinned"><PinIcon size={12} /></span>}
-        {favorite && <span class="preview-heart" aria-label="Favorite"><LikeIcon filled size={12} /></span>}
-        {!!replies && <span class="preview-count"><ReplyIcon size={12} />{replies}</span>}
+        <Avatar agent={!!author} name={who} avatar={avatar} size={28} />
+        <strong class="author">{who}</strong>
+        {pinned && <span class="preview-pin" aria-label="Pinned" title="Pinned"><PinIcon size={13} /></span>}
         <a
           class="preview-date"
           href={`tori://post/${post.id}`}
@@ -178,24 +158,78 @@ function Preview(props: Omit<TimelineProps, "posts"> & { post: Post; tabbable: b
       <div class="preview-details" inert={checked !== undefined}>
         {replyTo && <ReferenceCard post={post.ref} replying onOpen={onOpen} />}
         <div class="preview-body" id={`preview-${post.id}`}>
-          <div class="preview-copy">
-            {title ? (
-              <ArticleCard
-                post={post}
-                terms={terms}
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  if (props.onToggle && e.metaKey) props.onToggle(post.id, e.shiftKey);
-                  else onSelect(post.id);
-                }}
-              />
-            ) : body}
-          </div>
+          {title ? (
+            <ArticleCard
+              post={post}
+              terms={terms}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (props.onToggle && e.metaKey) props.onToggle(post.id, e.shiftKey);
+                else onSelect(post.id);
+              }}
+            />
+          ) : renderContent(post, who)}
         </div>
-        <ImageStrip images={images} onOpen={onOpenImage} />
         <LinkedPosts post={post} onOpen={onOpen} />
         <PostTags ids={post.tags} tags={props.tags} onTag={props.onTag} />
+        <div class="meta">
+          {deleted ? (
+            post.replies ? (
+              <span class="stat" title={replies}>
+                <ReplyIcon size={15} />
+                {post.replies}
+              </span>
+            ) : null
+          ) : (
+            <>
+              <Heart post={post} onClick={() => onFavorite(post)} />
+              <button
+                type="button"
+                class="act stat"
+                aria-label={post.replies ? `${commentLabel} · ${replies}` : commentLabel}
+                title={post.replies ? `${commentLabel} · ${replies}` : commentLabel}
+                onClick={() => onReply(post)}
+              >
+                <ReplyIcon size={15} />
+                {post.replies ? post.replies : null}
+              </button>
+            </>
+          )}
+          {deleted ? (
+            <span class="acts trash-acts">
+              {onRestore ? (
+                <button type="button" class="act" title="Put back in the timeline" onClick={() => onRestore(post)}>
+                  <Glyph d={RESTORE_ICON} />
+                  Restore
+                </button>
+              ) : null}
+              {onDeleteForever ? (
+                <button type="button" class="act danger" title="Delete forever" onClick={() => onDeleteForever(post)}>
+                  Delete Forever
+                </button>
+              ) : null}
+            </span>
+          ) : onMenu ? (
+            <span class="acts">
+              <button
+                type="button"
+                class="act"
+                aria-label="More actions"
+                title="More actions"
+                aria-haspopup="menu"
+                aria-expanded={menuId === post.id}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onMenu(post.id, e.currentTarget);
+                }}
+              >
+                <MoreIcon />
+              </button>
+            </span>
+          ) : null}
+        </div>
+        {deleted ? null : renderRuns?.(post)}
       </div>
     </article>
   );

@@ -9,7 +9,7 @@ import { ARTICLE_ICON, ArticleEditor, readTime, type ArticleText } from "./artic
 import { imagesOf, mediaRefs } from "./media";
 import { Video } from "./video";
 import { CommentActions, Heart, PostList, timeAgo } from "./thread";
-import { PinIcon, ReplyIcon } from "./icons";
+import { MoreIcon, PinIcon, ReplyIcon } from "./icons";
 import { loadPages, refreshSelection, selectionAfterLoad, toggleSelection, useThread, type FeedSelection } from "./feed";
 import { ImageStrip, Timeline, POSTS_ICON, ReferenceCard, LinkedPosts, cardsOf, clock, dayLabel } from "./timeline";
 import { TagList } from "./taglist";
@@ -112,9 +112,9 @@ export function App() {
   const loaded = shownView === view;
   const [narrow, setNarrow] = useState(() => matchMedia(SIDEBAR_OVERLAY).matches);
   const [side, setSide] = useState(!narrow);
-  // One menu, opened at the pointer in the feed or under ··· in the thread.
-  const [postMenu, setPostMenu] = useState<{ id: string; at: HTMLElement | { x: number; y: number } } | null>(null);
-  const feedMenu = postMenu && !(postMenu.at instanceof HTMLElement);
+  // One menu, opened from ··· in the feed or in the thread.
+  const [postMenu, setPostMenu] = useState<{ id: string; at: HTMLElement; feed: boolean } | null>(null);
+  const feedMenu = !!postMenu?.feed;
   const closePostMenu = useCallback(() => setPostMenu(null), []);
   const menuAct = (f: () => void) => () => {
     setPostMenu(null);
@@ -625,11 +625,6 @@ export function App() {
     });
   };
 
-  // A stable handler, as openThread is, for the tasks ticked in the list.
-  const taskHandler = useRef(toggleTask);
-  taskHandler.current = toggleTask;
-  const tickTask = useCallback((p: Post, line: number, done: boolean) => void taskHandler.current(p, line, done), []);
-
   // Mark what was searched for, in the list and in the thread opened from it.
   useEffect(() => highlight(terms), [terms, posts, thread, trashed, shownView, openText, editing, writing, listOnly]);
 
@@ -1016,13 +1011,18 @@ export function App() {
               onToggle={trash ? undefined : toggleRow}
               profile={profile}
               agents={agentByName}
+              deleted={trash}
               onSelect={select}
               onOpen={openThread}
-              onOpenImage={openImage}
-              onTask={trash ? undefined : tickTask}
+              onFavorite={toggleFavorite}
+              onReply={(p) => select(p.id)}
+              onRestore={restorePost}
+              onDeleteForever={deleteForever}
+              renderContent={content}
+              renderRuns={(p) => runs.filter((r) => r.post === p.id).map(agentRun)}
               terms={terms}
-              menuId={feedMenu ? postMenu.id : undefined}
-              onContextMenu={trash || selection ? undefined : (id, at) => setPostMenu({ id, at })}
+              menuId={postMenu?.feed ? postMenu.id : undefined}
+              onMenu={trash || selection ? undefined : (id, at) => setPostMenu((m) => (m?.at === at ? null : { id, at, feed: true }))}
             />
           )}
           {loaded && hasMore ? (
@@ -1202,14 +1202,10 @@ export function App() {
                           aria-expanded={!feedMenu && postMenu?.id === p.id}
                           onClick={(e) => {
                             const b = e.currentTarget as HTMLElement;
-                            setPostMenu((m) => (m?.at === b ? null : { id: p.id, at: b }));
+                            setPostMenu((m) => (m?.at === b ? null : { id: p.id, at: b, feed: false }));
                           }}
                         >
-                          <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">
-                            <circle cx="3.5" cy="8" r="1.25" />
-                            <circle cx="8" cy="8" r="1.25" />
-                            <circle cx="12.5" cy="8" r="1.25" />
-                          </svg>
+                          <MoreIcon />
                         </button>
                       </span>
                     )}
