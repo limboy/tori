@@ -23,6 +23,7 @@ struct TagTile: View {
     let color: String
     var size: CGFloat = 24
     var soft = false
+    @ScaledMetric private var scale = 1.0
 
     init(tag: Tag, size: CGFloat = 24, soft: Bool = false) {
         icon = tag.icon
@@ -40,6 +41,7 @@ struct TagTile: View {
 
     var body: some View {
         let base = Color(hexString: color)
+        let size = size * min(max(scale, 1), 1.6)
         Text(icon)
             .font(.system(size: round(size * 0.57)))
             .frame(width: size, height: size)
@@ -120,7 +122,8 @@ struct PostTagsView: View {
                         }
                         .padding(.leading, 4)
                         .padding(.trailing, 9)
-                        .frame(height: 25)
+                        .padding(.vertical, 3)
+                        .frame(minHeight: 25)
                         .background(Color.tagChip, in: .rect(cornerRadius: 7))
                     }
                     .buttonStyle(.plain)
@@ -465,14 +468,18 @@ struct TagChipBar: View {
                                     .font(.system(size: 9, weight: .bold))
                                     .foregroundStyle(.secondary)
                                     .frame(width: 18, height: 18)
+                                    // Easier to hit, without taking more room.
+                                    .padding(10)
                                     .contentShape(Rectangle())
+                                    .padding(-10)
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Remove tag \(tag.name)")
                         }
                         .padding(.leading, 4)
                         .padding(.trailing, 4)
-                        .frame(height: 26)
+                        .padding(.vertical, 3)
+                        .frame(minHeight: 28)
                         .background(Color.tagChip, in: .rect(cornerRadius: 8))
                     }
                     if showAddButton {
@@ -573,7 +580,8 @@ struct InlineHashTagBar: View {
                             }
                             .padding(.leading, 4)
                             .padding(.trailing, 9)
-                            .frame(height: 28)
+                            .padding(.vertical, 3)
+                            .frame(minHeight: 32)
                             .background(Color.tagChip, in: .rect(cornerRadius: 8))
                         }
                         .buttonStyle(.plain)
@@ -585,7 +593,8 @@ struct InlineHashTagBar: View {
                             Label("Create #\(createName)", systemImage: "plus")
                                 .font(.caption.weight(.medium))
                                 .padding(.horizontal, 10)
-                                .frame(height: 28)
+                                .padding(.vertical, 3)
+                                .frame(minHeight: 32)
                                 .background(Color.accentColor.opacity(0.14), in: .rect(cornerRadius: 8))
                         }
                         .buttonStyle(.plain)

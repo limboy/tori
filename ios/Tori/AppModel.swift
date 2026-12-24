@@ -44,9 +44,15 @@ final class AppModel {
     private(set) var tagTree: [TagNode] = []
     /// The Mac's name and avatars, for showing who wrote what.
     private(set) var profile = Profile()
+    /// The agents a post can mention, as far as this device knows: the
+    /// built-in one, and those with an avatar in the Mac's profile.
+    private(set) var agents: Set<String> = ["pi"]
     /// The font and text size of posts and the composer, set in Settings.
     private(set) var font: PostFontChoice
     private(set) var fontSize: Double
+    /// Dynamic Type's size once it changes while the app is open, so posts on
+    /// screen follow it.
+    private var typeSize: UIContentSizeCategory?
     /// Bumped on every change, so open lists reload.
     private(set) var revision = 0
     var failure: String?
@@ -71,6 +77,10 @@ final class AppModel {
                 self?.reload()
                 self?.sync.soon()
             }
+        }
+        NotificationCenter.default.addObserver(forName: UIContentSizeCategory.didChangeNotification, object: nil, queue: .main) { [weak self] note in
+            let size = note.userInfo?[UIContentSizeCategory.newValueUserInfoKey] as? UIContentSizeCategory
+            MainActor.assumeIsolated { self?.typeSize = size }
         }
         sync.onRemoteChange = { [weak self] in self?.reload() }
         // The share extension runs beside an open app on iPad.
@@ -115,7 +125,10 @@ final class AppModel {
         tagsByID = Dictionary(tags.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         tagTree = Tags.tree(tags)
         let fetched = store.profile()
-        if fetched != profile { profile = fetched }
+        if fetched != profile {
+            profile = fetched
+            agents = Set(fetched.agentAvatars.keys.map { $0.lowercased() }).union(["pi"])
+        }
         revision += 1
     }
 
@@ -140,14 +153,18 @@ final class AppModel {
     /// Dynamic Type. `offset` and `scale` mirror the Mac's CSS sizes.
     func postFont(offset: CGFloat = 0, scale: CGFloat = 1, weight: Font.Weight = .regular, code: Bool = false) -> Font {
         let base = max(1, (CGFloat(fontSize) + offset) * scale)
-        let size = UIFontMetrics(forTextStyle: .body).scaledValue(for: base)
-        return .system(size: size, weight: weight, design: code ? .monospaced : font.design)
+        return .system(size: scaled(base), weight: weight, design: code ? .monospaced : font.design)
     }
 
     /// Extra line spacing proportional to the chosen text size.
     func scaledSpacing(_ value: CGFloat) -> CGFloat {
         let ratio = CGFloat(fontSize) / Self.defaultFontSize
-        return UIFontMetrics(forTextStyle: .body).scaledValue(for: value * ratio)
+        return scaled(value * ratio)
+    }
+
+    private func scaled(_ value: CGFloat) -> CGFloat {
+        UIFontMetrics(forTextStyle: .body)
+            .scaledValue(for: value, compatibleWith: typeSize.map { UITraitCollection(preferredContentSizeCategory: $0) })
     }
 
     /// Runs a change and shows what went wrong, if anything.
@@ -248,7 +265,6 @@ final class SyncModel {
         }
     }
 
-    /// Waits for a full pass, for pull to refresh.
     /// Waits for a full pass, for pull to refresh and change notifications;
     /// says whether it brought in changes.
     @discardableResult

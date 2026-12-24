@@ -10,6 +10,8 @@ struct FeedView: View {
     @State private var posts: [Post] = []
     @State private var hasMore = false
     @State private var loaded = false
+    /// What the posts on screen were loaded for.
+    @State private var shown: Query?
     @State private var search = ""
     @State private var searchPresented = false
     @State private var confirmEmpty = false
@@ -36,6 +38,9 @@ struct FeedView: View {
         let revision: Int
         let search: String
         let range: DateRange?
+
+        /// Whether only the library changed since.
+        func sameList(as other: Query?) -> Bool { search == other?.search && range == other?.range }
     }
 
     /// When the heatmap counts again: only while it is open.
@@ -63,6 +68,7 @@ struct FeedView: View {
                     .onAppear(perform: loadMore)
             }
         }
+        .environment(\.searchTerms, Store.searchTerms(search))
         .environment(\.editMode, .constant(selecting ? .active : .inactive))
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -99,6 +105,13 @@ struct FeedView: View {
         .navigationTitle(activeTag.map { Text($0.name) } ?? Text(library?.title ?? "Activities"))
         .searchable(text: $search, isPresented: $searchPresented)
         .searchToolbarBehavior(.minimize)
+        .background {
+            // Only for ⌘F: search has its own button.
+            Button("Search") { searchPresented = true }
+                .keyboardShortcut("f")
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
         .refreshable { await model.sync.refresh() }
         .task(id: Query(revision: model.revision, search: search, range: navigator.range)) { load() }
         .task(id: Activity(revision: model.revision, picking: pickingDate)) {
@@ -174,6 +187,7 @@ struct FeedView: View {
                     } label: {
                         Label("New Post", systemImage: "square.and.pencil")
                     }
+                    .keyboardShortcut("n")
                 }
             }
         }
@@ -250,8 +264,13 @@ struct FeedView: View {
     private func load() {
         do {
             let page = try model.store.list(source, search: search, range: navigator.range, limit: max(50, posts.count))
-            posts = page.posts
-            hasMore = page.hasMore
+            // Posts that come and go move the others; another list just shows.
+            let query = Query(revision: model.revision, search: search, range: navigator.range)
+            withAnimation(query.sameList(as: shown) ? .snappy : nil) {
+                posts = page.posts
+                hasMore = page.hasMore
+            }
+            shown = query
             if selecting {
                 selectedIDs.formIntersection(posts.map(\.id))
                 if posts.isEmpty { endSelection() }

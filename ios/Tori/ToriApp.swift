@@ -6,15 +6,13 @@ import ToriKit
 @main
 struct ToriApp: App {
     @UIApplicationDelegateAdaptor private var delegate: AppDelegate
-    @State private var navigator = Navigator()
     private var model: AppModel { delegate.model }
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            WindowView()
                 .environment(model)
-                .environment(navigator)
         }
         .onChange(of: phase) { _, phase in
             if phase == .active {
@@ -93,6 +91,15 @@ final class Navigator {
         guard let url = attachment.url else { return }
         previewItems = attachments.compactMap { $0.kind == .text ? nil : $0.url }
         preview = url
+    }
+}
+
+/// Each window on iPad has its own place in the library.
+private struct WindowView: View {
+    @State private var navigator = Navigator()
+
+    var body: some View {
+        RootView().environment(navigator)
     }
 }
 

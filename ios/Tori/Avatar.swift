@@ -34,6 +34,9 @@ struct Identity {
 struct Avatar: View {
     let identity: Identity
     var size: CGFloat = 28
+    /// Grows a little with the text beside it.
+    @ScaledMetric private var scale = 1.0
+    private static let pictures = NSCache<NSData, UIImage>()
 
     private static let colors: [Color] = [0x6b5bd0, 0x2f7f8f, 0xb5532f, 0x93601b, 0x3a7d5c, 0x5f7fa8, 0xa8457a, 0x4b6b2f].map(Color.init(hex:))
 
@@ -46,6 +49,15 @@ struct Avatar: View {
         return Self.colors[Int(h % UInt32(Self.colors.count))]
     }
 
+    /// The picture, decoded once however many posts show it.
+    private var picture: UIImage? {
+        guard let data = identity.image as NSData? else { return nil }
+        if let cached = Self.pictures.object(forKey: data) { return cached }
+        guard let image = UIImage(data: data as Data) else { return nil }
+        Self.pictures.setObject(image, forKey: data)
+        return image
+    }
+
     private var letter: String {
         if identity.agent && identity.name == "pi" { return "π" }
         let trimmed = identity.name.trimmingCharacters(in: .whitespaces)
@@ -53,8 +65,9 @@ struct Avatar: View {
     }
 
     var body: some View {
+        let size = size * min(max(scale, 1), 1.5)
         Group {
-            if let data = identity.image, let image = UIImage(data: data) {
+            if let image = picture {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()

@@ -9,38 +9,52 @@ struct BodyText: View {
     let blocks: [Markdown.Block]
     let preview: Bool
     @Environment(AppModel.self) private var model
+    @Environment(\.searchTerms) private var searchTerms
 
     static func postColor(preview: Bool) -> Color {
         preview ? .previewInk : .primary
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: post.isArticle ? 14 : preview ? 8 : 10) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
                 view(block)
+                    .padding(.top, index == 0 ? 0 : gap(blocks[index - 1], block))
             }
         }
         .font(post.isArticle ? model.postFont(offset: 2) : model.postFont())
         .lineSpacing(model.scaledSpacing(post.isArticle ? 8 : preview ? 3 : 5))
         .foregroundStyle(Self.postColor(preview: preview))
-        .tint(.blue)
+        .tint(Color.postLink)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The items of a list sit closer together than paragraphs do.
+    private func gap(_ above: Markdown.Block, _ below: Markdown.Block) -> CGFloat {
+        if above.isItem && below.isItem { return post.isArticle ? 8 : 6 }
+        return post.isArticle ? 14 : preview ? 8 : 10
+    }
+
+    /// Inline Markdown with the Mac's look for code and mentions, and the
+    /// words searched for marked.
+    private func inline(_ text: String) -> AttributedString {
+        Markdown.inline(text, agents: model.agents).marking(searchTerms)
     }
 
     @ViewBuilder
     private func view(_ block: Markdown.Block) -> some View {
         switch block {
         case .paragraph(let text):
-            Text(Markdown.inline(text))
+            Text(inline(text))
         case .heading(let level, let text):
-            Text(Markdown.inline(text))
+            Text(inline(text))
                 .font(model.postFont(offset: post.isArticle ? 2 : 0,
                                      scale: level == 1 ? 1.35 : level == 2 ? 1.15 : 1,
                                      weight: .bold))
                 .accessibilityAddTraits(.isHeader)
                 .padding(.top, 6)
         case .quote(let text):
-            Text(Markdown.inline(text))
+            Text(inline(text))
                 .foregroundStyle(Color.previewInk)
                 .padding(.leading, 17)
                 .overlay(alignment: .leading) { Rectangle().fill(Color.cardLine).frame(width: 3) }
@@ -49,7 +63,7 @@ struct BodyText: View {
                 Text(marker)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
-                Text(Markdown.inline(text))
+                Text(inline(text))
             }
             .padding(.leading, CGFloat(indent) * 16)
         case .task(let line, let done, let text, let indent):
@@ -60,13 +74,23 @@ struct BodyText: View {
                     Image(systemName: done ? "checkmark.square.fill" : "square")
                         .imageScale(preview ? .medium : .large)
                         .contentTransition(.symbolEffect(.replace))
+                        // Easier to hit, without taking more room.
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                        .contentShape(Rectangle())
+                        .padding(.horizontal, -14)
+                        .padding(.vertical, -6)
                 }
                 .buttonStyle(.plain)
                 .disabled(post.deleted)
-                .accessibilityLabel(done ? "Done" : "Not done")
-                Text(Markdown.inline(text))
+                .accessibilityLabel(text.isEmpty ? String(localized: "Task") : String(Markdown.inline(text).characters))
+                .accessibilityValue(done ? "Done" : "Not done")
+                .accessibilityAddTraits(.isToggle)
+                Text(inline(text))
                     .foregroundStyle(done ? Color.secondary : Self.postColor(preview: preview))
                     .strikethrough(done, color: .secondary)
+                    // The button already says it, unless there is a link to open.
+                    .accessibilityHidden(!text.contains("://"))
             }
             .padding(.leading, CGFloat(indent) * 16)
             .sensoryFeedback(.selection, trigger: done)
@@ -101,6 +125,13 @@ enum Markdown {
         case code(String)
         case rule
         case media([ArticleText.MediaRef], rows: [Int])
+
+        var isItem: Bool {
+            switch self {
+            case .item, .task: true
+            default: false
+            }
+        }
 
         var mediaIDs: [String] {
             if case .media(let refs, _) = self { return refs.map(\.id) }
@@ -209,7 +240,7 @@ enum Markdown {
 
     /// Inline Markdown, with bare web and post links made links. A post
     /// link reads as "Post", as a card below shows which.
-    static func inline(_ text: String) -> AttributedString {
+    static func inline(_ text: String, agents: Set<String> = []) -> AttributedString {
         var out = (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
         let plain = String(out.characters)
         let ns = plain as NSString
@@ -217,13 +248,56 @@ enum Markdown {
             guard let range = Range(m.range, in: plain) else { continue }
             let start = out.index(out.startIndex, offsetByCharacters: plain.distance(from: plain.startIndex, to: range.lowerBound))
             let end = out.index(start, offsetByCharacters: plain.distance(from: range.lowerBound, to: range.upperBound))
-            guard out[start..<end].link == nil, out[start..<end].inlinePresentationIntent?.contains(.code) != true, let url = URL(string: String(plain[range])) else { continue }
+            // The parser already links a bare address; a link with its own words stays.
+            let linked = out[start..<end].link
+            guard linked == nil || linked?.absoluteString == String(plain[range]), out[start..<end].inlinePresentationIntent?.contains(.code) != true, let url = URL(string: String(plain[range])) else { continue }
             if url.scheme == "tori" {
                 var label = AttributedString(String(localized: "Post"))
                 label.link = url
                 out.replaceSubrange(start..<end, with: label)
             } else {
-                out[start..<end].link = url
+                // Shorter, as on the Mac.
+                var shown = String(plain[range]).replacing(/^https?:\/\/(www\.)?/, with: "")
+                if shown.count > 48 { shown = shown.prefix(46) + "…" }
+                var label = AttributedString(shown, attributes: out[start..<end].runs.first?.attributes ?? AttributeContainer())
+                label.link = url
+                out.replaceSubrange(start..<end, with: label)
+            }
+        }
+        for run in out.runs where run.inlinePresentationIntent?.contains(.code) == true {
+            out[run.range].backgroundColor = .inlineCode
+        }
+        guard !agents.isEmpty, text.contains("@") else { return out }
+        let shown = String(out.characters)
+        for m in mention.matches(in: shown, range: NSRange(shown.startIndex..., in: shown)) {
+            guard let range = Range(m.range, in: shown), agents.contains(shown[range].dropFirst().lowercased()),
+                  let there = out.range(of: range, in: shown) else { continue }
+            guard out[there].link == nil, out[there].inlinePresentationIntent?.contains(.code) != true else { continue }
+            out[there].foregroundColor = .postLink
+        }
+        return out
+    }
+
+    private static let mention = regex(#"(?<![\w@./\\-])@[a-zA-Z0-9][a-zA-Z0-9_-]*"#)
+}
+
+extension AttributedString {
+    /// The same place as a range in this text's plain characters.
+    fileprivate func range(of range: Range<String.Index>, in plain: String) -> Range<AttributedString.Index>? {
+        let start = index(startIndex, offsetByCharacters: plain.distance(from: plain.startIndex, to: range.lowerBound))
+        return start..<index(start, offsetByCharacters: plain.distance(from: range.lowerBound, to: range.upperBound))
+    }
+
+    /// Marks each of the words where it appears.
+    func marking(_ terms: [String]) -> AttributedString {
+        guard !terms.isEmpty else { return self }
+        var out = self
+        let plain = String(characters)
+        for term in terms {
+            var from = plain.startIndex
+            while let found = plain.range(of: term, options: .caseInsensitive, range: from..<plain.endIndex) {
+                if let there = out.range(of: found, in: plain) { out[there].backgroundColor = .searchMatch }
+                from = found.upperBound
             }
         }
         return out

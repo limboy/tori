@@ -18,7 +18,11 @@ struct ThreadView: View {
     @State private var targetID: String?
     @State private var sentID: String?
     @State private var scrolled = false
+    /// How much of the screen the composer and keyboard cover, from the bottom.
+    @State private var covered: CGFloat = 0
     @FocusState private var replying: Bool
+
+    fileprivate static let margin: CGFloat = 20
 
     private var root: Post? { posts.first }
     private var focus: Post? { posts.first { $0.id == id } }
@@ -53,13 +57,18 @@ struct ThreadView: View {
                     }
                 }
                 .frame(maxWidth: 716, alignment: .leading)
-                .padding(.horizontal, 20)
+                .padding(.horizontal, Self.margin)
                 .padding(.bottom)
                 .frame(maxWidth: .infinity)
             }
             .contentShape(Rectangle())
             .onTapGesture { replying = false }
             .scrollDismissesKeyboard(.interactively)
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                geometry.containerSize.height > 0 ? geometry.contentInsets.bottom / geometry.containerSize.height : 0
+            } action: { _, new in
+                covered = min(max(new, 0), 0.9)
+            }
             .onChange(of: visibleIDs) { _, new in
                 if !scrolled, new.contains(id) {
                     scrolled = true
@@ -67,7 +76,8 @@ struct ThreadView: View {
                     if id != root?.id { proxy.scrollTo(id, anchor: .top) }
                 } else if let sentID, new.contains(sentID) {
                     self.sentID = nil
-                    withAnimation { proxy.scrollTo(sentID, anchor: .bottom) }
+                    // Scrolling to the bottom would stop behind the composer.
+                    withAnimation { proxy.scrollTo(sentID, anchor: UnitPoint(x: 0.5, y: 1 - covered)) }
                 }
             }
         }
@@ -85,10 +95,11 @@ struct ThreadView: View {
                 }
             }
         }
-        .safeAreaInset(edge: .bottom) {
+        .sensoryFeedback(.success, trigger: sentID) { _, new in new != nil }
+        .safeAreaBar(edge: .bottom) {
             if let root, let targetID {
                 let target = posts.first { $0.id == targetID && !$0.deleted }
-                ReplyBar(target: target, focused: $replying, canReturnToRoot: !root.deleted && targetID != root.id) {
+                ReplyBar(threadID: root.id, target: target, focused: $replying, canReturnToRoot: !root.deleted && targetID != root.id) {
                     respond(to: root)
                 } onSent: { newID in
                     sentID = newID
@@ -112,6 +123,7 @@ struct ThreadView: View {
 
 /// Changing the target leaves the draft and any pending imports intact.
 private struct ReplyBar: View {
+    let threadID: String
     let target: Post?
     @FocusState.Binding var focused: Bool
     let canReturnToRoot: Bool
@@ -123,6 +135,7 @@ private struct ReplyBar: View {
     @State private var pickingTags = false
     @State private var attachments = ComposerAttachments()
 
+    private var draft: DraftStore { .reply(in: threadID) }
     private var isComment: Bool { target?.isReply == false }
     private var count: Int { text.trimmingCharacters(in: .whitespacesAndNewlines).count }
     private var hasContent: Bool { count > 0 || !attachments.isEmpty }
@@ -164,6 +177,7 @@ private struct ReplyBar: View {
                             .padding(.vertical, 10)
                             .padding(.leading, 14)
                             .padding(.trailing, hasContent ? 0 : 14)
+                            .frame(minHeight: 44)
                             .onChange(of: text) { old, new in
                                 if let continued = ListContinuation.apply(old: old, new: new) { text = continued }
                             }
@@ -186,6 +200,7 @@ private struct ReplyBar: View {
                             .foregroundStyle(.tint)
                             .disabled(target == nil || count > Limits.body)
                             .accessibilityLabel("Send")
+                            .keyboardShortcut(.return)
                         }
                     }
                     .frame(minHeight: 44)
@@ -204,6 +219,13 @@ private struct ReplyBar: View {
         .onChange(of: model.revision) {
             selectedTags.removeAll { model.tagsByID[$0] == nil }
         }
+        .onAppear {
+            guard text.isEmpty, let saved = draft.load() else { return }
+            text = saved.text
+            selectedTags = saved.tags.filter { model.tagsByID[$0] != nil }
+        }
+        .onChange(of: text) { draft.save(text, tags: selectedTags) }
+        .onChange(of: selectedTags) { draft.save(text, tags: selectedTags) }
     }
 
     private func send() {
@@ -333,6 +355,7 @@ private struct RootPost: View {
                     .padding(.top, -12)
             }
         }
+        .environment(\.stripBleed, EdgeInsets(top: 0, leading: ThreadView.margin, bottom: 0, trailing: ThreadView.margin))
         .padding(.top, post.isArticle ? 6 : 12)
         .padding(.bottom, post.deleted ? (post.isArticle ? 20 : 12) : 8)
         .contentShape(Rectangle())
@@ -350,10 +373,9 @@ private struct RootPost: View {
                 .foregroundStyle(Color.pin)
                 .accessibilityLabel("Pinned")
         }
-        Text(post.timeLabel)
+        TimeLabel(post: post)
             .font(.footnote)
             .foregroundStyle(.secondary)
-            .monospacedDigit()
     }
 }
 
@@ -386,16 +408,20 @@ private struct CommentRow: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(identity.name)
                         .font(.subheadline.weight(.semibold))
-                    Text(post.shortTimeLabel)
-                        .font(.footnote.monospacedDigit())
+                    TimeLabel(post: post)
+                        .font(.footnote)
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 0)
                     Menu {
                         PostActions(post: post, onReply: onReply)
                     } label: {
-                        Image(systemName: "ellipsis").frame(width: 32, height: 28)
+                        Image(systemName: "ellipsis")
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
                     .foregroundStyle(.primary)
+                    .padding(.vertical, -8)
+                    .padding(.trailing, -6)
                     .accessibilityLabel("More actions")
                 }
                 .frame(minHeight: 28)
@@ -409,6 +435,8 @@ private struct CommentRow: View {
             }
             .padding(.top, 7)
             .padding(.bottom, 8)
+            // Not to the left, over the avatars.
+            .environment(\.stripBleed, EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: ThreadView.margin))
         }
         .background {
             if highlighted {
@@ -429,17 +457,21 @@ private struct PostButtons: View {
     let post: Post
     let onReply: () -> Void
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: -10) {
+        // The space around small icons is in their 44 points; big ones fill it.
+        HStack(spacing: typeSize.isAccessibilitySize ? 12 : -10) {
             Button {
                 model.perform { try model.store.setFavorite(post.id, !post.favorite) }
             } label: {
                 Image(systemName: post.favorite ? "heart.fill" : "heart")
                     .foregroundStyle(post.favorite ? Color.favorite : Color.primary)
-                    .frame(width: 44, height: 44)
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
+            .sensoryFeedback(.impact(weight: .light), trigger: post.favorite) { _, new in new }
             .accessibilityLabel(post.favorite ? "Remove from Favorites" : "Add to Favorites")
             Button(action: onReply) {
                 HStack(spacing: 4) {
@@ -454,7 +486,8 @@ private struct PostButtons: View {
             .accessibilityLabel(post.isReply ? "Reply" : "Comment")
             .accessibilityValue(!post.isReply && post.replies > 0 ? "\(post.replies)" : "")
         }
-        .padding(.leading, -13)
+        .padding(.leading, typeSize.isAccessibilitySize ? 0 : -13)
+        .padding(.top, typeSize.isAccessibilitySize ? 12 : 0)
         .font(.subheadline)
         .buttonStyle(.plain)
     }

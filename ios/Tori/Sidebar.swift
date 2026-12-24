@@ -79,7 +79,11 @@ struct Sidebar: View {
                         navigator.tagEditor = TagEditorRequest()
                     } label: {
                         Image(systemName: "plus")
-                            .font(.caption.weight(.semibold))
+                            .font(.subheadline.weight(.semibold))
+                            // Easier to hit, without making the header taller.
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                            .padding(-12)
                     }
                     .accessibilityLabel("New Tag")
                 }
@@ -120,6 +124,7 @@ struct Sidebar: View {
                 } label: {
                     Label("Settings", systemImage: "gearshape")
                 }
+                .keyboardShortcut(",")
             }
             ToolbarItem(placement: .status) { SyncStatus() }
                 .sharedBackgroundVisibility(.hidden)
@@ -163,7 +168,9 @@ struct Sidebar: View {
                             .foregroundStyle(.secondary)
                             .rotationEffect(.degrees(isExpanded ? 90 : 0))
                             .frame(width: 18, height: 24)
+                            .padding(10)
                             .contentShape(Rectangle())
+                            .padding(-10)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(isExpanded ? "Collapse \(tag.name)" : "Expand \(tag.name)")
@@ -251,7 +258,6 @@ struct Sidebar: View {
     }
 }
 
-/// "Updated Just Now", as Mail says it, at the foot of a list.
 /// A moment's notice when sync stops working. Settings has the rest.
 struct SyncStatus: View {
     @Environment(AppModel.self) private var model

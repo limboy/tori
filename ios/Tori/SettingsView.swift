@@ -82,6 +82,7 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("The best way to have a good idea is to have lots of ideas. Write them down before they get away.")
                             .font(model.postFont())
+                            .lineSpacing(model.scaledSpacing(5))
                         Text("Ideas · 9:41")
                             .font(.caption)
                             .foregroundStyle(.secondary)

@@ -14,8 +14,20 @@ extension Color {
     static let previewInk = adaptive(0x46464b, 0xc7c7cc)
     /// The busiest days of the activity heatmap.
     static let heat = adaptive(0x2563c9, 0x7aa7ff)
+    /// Links and mentions, as on the Mac.
+    static let postLink = heat
+    static let inlineCode = adaptive(0xf1f0ec, 0x35353a)
+    static let searchMatch = adaptive(0xffe58a, 0x6b5517)
     static let cardLine = adaptive(0xe3e2dd, 0x38383c)
     static let cardFill = adaptive(0xffffff, 0x2a2a2d)
+}
+
+extension EnvironmentValues {
+    /// The words a feed is searched for, to mark in its posts.
+    @Entry var searchTerms: [String] = []
+    /// How far a strip of pictures may run past the text on each side, to
+    /// scroll from under the edge of the screen.
+    @Entry var stripBleed = EdgeInsets()
 }
 
 private extension View {
@@ -31,6 +43,7 @@ struct PostRow: View {
     let post: Post
     let navigates: Bool
     @Environment(AppModel.self) private var model
+    @Environment(Navigator.self) private var navigator
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -47,14 +60,19 @@ struct PostRow: View {
             }
             .font(.caption)
             .foregroundStyle(.secondary)
+            // The link that opens the post is invisible: VoiceOver uses this.
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(navigates ? .isButton : [])
+            .accessibilityAction { if navigates { navigator.open(post.id) } }
             if post.isReply {
                 ReferenceCard(post: post.ref, replying: true)
                     .padding(.top, 3)
             }
             PostContent(post: post, preview: true)
         }
+        .environment(\.stripBleed, EdgeInsets(top: 0, leading: Self.margin, bottom: 0, trailing: Self.margin))
         .frame(maxWidth: 716, alignment: .leading)
-        .padding(.horizontal, 14)
+        .padding(.horizontal, Self.margin)
         .padding(.top, 11)
         .padding(.bottom, 13)
         .frame(maxWidth: .infinity)
@@ -67,6 +85,8 @@ struct PostRow: View {
             }
         }
     }
+
+    private static let margin: CGFloat = 14
 
     private var author: some View {
         HStack(spacing: 6) {
@@ -98,8 +118,7 @@ struct PostRow: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(post.isReply ? "\(post.replies) replies" : "\(post.replies) comments")
             }
-            Text(post.timeLabel)
-                .monospacedDigit()
+            TimeLabel(post: post)
                 .padding(.leading, 3)
         }
     }
@@ -149,6 +168,7 @@ private struct ArticleCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.searchTerms) private var searchTerms
 
     var body: some View {
         let article = ArticleText(post)
@@ -161,11 +181,11 @@ private struct ArticleCard: View {
                 }
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.secondary)
-                Text(post.title)
+                Text(AttributedString(post.title).marking(searchTerms))
                     .font(model.postFont(offset: 4, weight: .bold))
                     .accessibilityAddTraits(.isHeader)
                 if !article.excerpt.isEmpty {
-                    Text(article.excerpt)
+                    Text(AttributedString(article.excerpt).marking(searchTerms))
                         .font(model.postFont())
                         .foregroundStyle(Color.previewInk)
                         .lineSpacing(model.scaledSpacing(3))
@@ -197,7 +217,9 @@ private struct ArticleHeader: View {
                 .font(model.postFont(scale: 2, weight: .bold))
                 .accessibilityAddTraits(.isHeader)
             HStack(spacing: 6) {
-                Text("\(Text(name).fontWeight(.medium).foregroundStyle(.primary)) · \(post.timeLabel) · \(ArticleText(post).minutes) min read")
+                TimelineView(.everyMinute) { _ in
+                    Text("\(Text(name).fontWeight(.medium).foregroundStyle(.primary)) · \(post.timeLabel) · \(ArticleText(post).minutes) min read")
+                }
                 if post.pinned {
                     Image(systemName: "pin.fill")
                         .foregroundStyle(Color.pin)

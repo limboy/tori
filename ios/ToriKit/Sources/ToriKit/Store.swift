@@ -282,7 +282,7 @@ public final class Store: @unchecked Sendable {
 
     /// The words a post must all hold to match a search, in any order. "Words
     /// in quotes" stay together, as on the Mac (search.go).
-    static func searchTerms(_ search: String) -> [String] {
+    public static func searchTerms(_ search: String) -> [String] {
         var terms: [String] = []
         var word = ""
         var quoted = false

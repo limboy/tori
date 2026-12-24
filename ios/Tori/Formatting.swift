@@ -1,6 +1,20 @@
 import SwiftUI
 import ToriKit
 
+/// A post's age, kept up to date while it is on screen. VoiceOver reads the
+/// full date and time.
+struct TimeLabel: View {
+    let post: Post
+
+    var body: some View {
+        TimelineView(.everyMinute) { _ in
+            Text(post.timeLabel)
+                .monospacedDigit()
+                .accessibilityLabel(post.date.formatted(date: .abbreviated, time: .shortened))
+        }
+    }
+}
+
 extension Library {
     var title: LocalizedStringKey {
         switch self {
@@ -30,7 +44,7 @@ extension Library {
         switch self {
         case .activities, .posts: ("No Posts Yet", "Tap \(Image(systemName: "square.and.pencil")) to write your first post.")
         case .articles: ("No Articles", "Articles written on your Mac appear here.")
-        case .favorites: ("No Favorites", "Swipe right on a post to add it to Favorites.")
+        case .favorites: ("No Favorites", "Touch and hold a post, then choose Add to Favorites.")
         case .tasks: ("No Open Tasks", "Start a line with “- [ ]” to add a task to a post.")
         case .untagged: ("No Untagged Posts", "Every post has at least one tag.")
         case .trash: ("Trash Is Empty", "Deleted posts stay here for 30 days.")
@@ -55,8 +69,6 @@ extension Post {
         if seconds <= 7 * 86400 { return "\(days)d" }
         return dayLabel
     }
-
-    var shortTimeLabel: String { timeLabel }
 
     /// A line of plain text to stand for the post.
     var snippet: String {

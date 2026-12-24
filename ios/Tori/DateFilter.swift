@@ -27,9 +27,19 @@ struct DateFilterView: View {
             HStack {
                 Text("Activity").font(.headline)
                 Spacer()
-                Button(role: .close) { dismiss() }
-                    .labelStyle(.iconOnly)
-                    .tint(.primary)
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .font(.footnote.weight(.bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 30, height: 30)
+                        .background(.fill.tertiary, in: .circle)
+                        .padding(7)
+                        .contentShape(Rectangle())
+                        .padding(-7)
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .accessibilityLabel("Close")
             }
             Picker("Filter by", selection: Binding(get: { unit }, set: changeUnit)) {
                 Text("Day").tag(DateRange.Unit.day)
@@ -52,6 +62,7 @@ struct DateFilterView: View {
         }
         .padding(20)
         .frame(minWidth: 340)
+        .sensoryFeedback(.selection, trigger: range)
     }
 
     private var heatmap: some View {

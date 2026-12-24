@@ -9,6 +9,7 @@ struct AttachmentsView: View {
     let hidden: Set<String>
     let preview: Bool
     @Environment(Navigator.self) private var navigator
+    @Environment(\.stripBleed) private var bleed
 
     var body: some View {
         let shown = post.attachments.filter { !hidden.contains($0.id) }
@@ -26,6 +27,7 @@ struct AttachmentsView: View {
                 }
                 .scrollTargetLayout()
             }
+            .bleeding(bleed)
             .frame(height: 170)
             .scrollTargetBehavior(.viewAligned)
         }
@@ -44,6 +46,16 @@ struct AttachmentsView: View {
     }
 }
 
+private extension View {
+    /// Lets a scrolling strip run past the text, starting in line with it.
+    func bleeding(_ bleed: EdgeInsets) -> some View {
+        contentMargins(.leading, bleed.leading, for: .scrollContent)
+            .contentMargins(.trailing, bleed.trailing, for: .scrollContent)
+            .padding(.leading, -bleed.leading)
+            .padding(.trailing, -bleed.trailing)
+    }
+}
+
 private struct MediaTile: View {
     let attachment: Attachment
     let all: [Attachment]
@@ -57,7 +69,8 @@ private struct MediaTile: View {
             Button {
                 navigator.show(attachment, in: all)
             } label: {
-                Thumbnail(url: url, video: attachment.isVideo, natural: natural)
+                Thumbnail(url: url, video: attachment.isVideo, natural: natural,
+                          ratio: attachment.width > 0 && attachment.height > 0 ? CGFloat(attachment.width) / CGFloat(attachment.height) : nil)
                     .overlay {
                         if attachment.isVideo {
                             Image(systemName: "play.fill")
@@ -94,11 +107,13 @@ struct Thumbnail: View {
     let url: URL
     let video: Bool
     var natural = false
+    /// The picture's width over its height, to hold its place while it loads.
+    var ratio: CGFloat?
     @State private var image: UIImage?
 
     var body: some View {
         Group {
-            if let image {
+            if let image = image ?? Thumbnails.cached(url) {
                 if natural {
                     Image(uiImage: image)
                         .resizable()
@@ -111,16 +126,21 @@ struct Thumbnail: View {
             } else {
                 Rectangle()
                     .fill(.fill.tertiary)
-                    .frame(height: natural ? 200 : nil)
-                    .clipShape(.rect(cornerRadius: natural ? 12 : 0))
+                    .aspectRatio(natural ? ratio ?? (video ? 16 / 9 : 1.5) : nil, contentMode: .fit)
             }
         }
-        .task(id: url) { image = await Thumbnails.image(url, video: video) }
+        .task(id: url) {
+            guard Thumbnails.cached(url) == nil else { return image = Thumbnails.cached(url) }
+            let loaded = await Thumbnails.image(url, video: video)
+            withAnimation(.easeOut(duration: 0.2)) { image = loaded }
+        }
     }
 }
 
 enum Thumbnails {
     nonisolated(unsafe) private static let cache = NSCache<NSURL, UIImage>()
+
+    static func cached(_ url: URL) -> UIImage? { cache.object(forKey: url as NSURL) }
 
     static func image(_ url: URL, video: Bool, maxPixel: CGFloat = 1200) async -> UIImage? {
         if let cached = cache.object(forKey: url as NSURL) { return cached }
@@ -131,16 +151,22 @@ enum Thumbnails {
                 generator.maximumSize = CGSize(width: maxPixel, height: maxPixel)
                 return (try? await generator.image(at: .zero)).map { UIImage(cgImage: $0.image) }
             }
-            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-                  let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                      kCGImageSourceCreateThumbnailFromImageAlways: true,
-                      kCGImageSourceCreateThumbnailWithTransform: true,
-                      kCGImageSourceThumbnailMaxPixelSize: maxPixel,
-                  ] as CFDictionary) else { return nil }
-            return UIImage(cgImage: cg)
+            return CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { decode($0, maxPixel: maxPixel) }
         }.value
         if let image { cache.setObject(image, forKey: url as NSURL) }
         return image
+    }
+
+    static func decode(_ data: Data, maxPixel: CGFloat) -> UIImage? {
+        CGImageSourceCreateWithData(data as CFData, nil).flatMap { decode($0, maxPixel: maxPixel) }
+    }
+
+    private static func decode(_ source: CGImageSource, maxPixel: CGFloat) -> UIImage? {
+        CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+        ] as CFDictionary).map { UIImage(cgImage: $0) }
     }
 }
 
@@ -225,6 +251,7 @@ struct PlacedMedia: View {
     let refs: [ArticleText.MediaRef]
     let rows: [Int]
     @Environment(Navigator.self) private var navigator
+    @Environment(\.stripBleed) private var bleed
 
     @State private var measured: [URL: CGFloat] = [:]
 
@@ -299,6 +326,7 @@ struct PlacedMedia: View {
                 }
             }
         }
+        .bleeding(bleed)
         .frame(height: height)
     }
 

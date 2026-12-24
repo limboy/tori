@@ -17,6 +17,7 @@ struct ComposeView: View {
     @State private var pickingTags = false
     @State private var attachments: ComposerAttachments
     @State private var confirmDiscard = false
+    @State private var confirmDraft = false
     @State private var failure: String?
     @State private var selection: TextSelection?
     @FocusState private var field: Field?
@@ -27,10 +28,13 @@ struct ComposeView: View {
         self.draft = draft
         switch draft.mode {
         case .new(let tagID):
-            let tags = tagID.map { [$0] } ?? []
+            // What was being written goes on, with the tag it's opened from.
+            let saved = DraftStore.newPost.load()
+            var tags = saved?.tags ?? []
+            if let tagID, !tags.contains(tagID) { tags.append(tagID) }
             initialTags = tags
             _title = State(initialValue: "")
-            _text = State(initialValue: "")
+            _text = State(initialValue: saved?.text ?? "")
             _article = State(initialValue: false)
             _selectedTags = State(initialValue: tags)
             _attachments = State(initialValue: ComposerAttachments())
@@ -64,12 +68,28 @@ struct ComposeView: View {
             (article ? !title.trimmingCharacters(in: .whitespaces).isEmpty : !trimmed.isEmpty || !attachments.isEmpty)
     }
 
+    /// Whether closing would lose something. A new post's text is kept as a
+    /// draft; its attachments aren't.
     private var dirty: Bool {
         if case .edit(let post) = draft.mode {
             return text != post.body || title != post.title || selectedTags != initialTags ||
                 attachments.kept.count != post.attachments.count || !attachments.added.isEmpty
         }
-        return !trimmed.isEmpty || !title.isEmpty || selectedTags != initialTags || !attachments.added.isEmpty
+        return !attachments.added.isEmpty
+    }
+
+    private func cancel() {
+        if isNew && !trimmed.isEmpty {
+            confirmDraft = true
+        } else if dirty {
+            confirmDiscard = true
+        } else {
+            dismiss()
+        }
+    }
+
+    private func saveDraft() {
+        if isNew { DraftStore.newPost.save(text, tags: selectedTags) }
     }
 
     var body: some View {
@@ -95,6 +115,7 @@ struct ComposeView: View {
                     TextEditor(text: $text, selection: $selection)
                         .focused($field, equals: .text)
                         .scrollContentBackground(.hidden)
+                        .lineSpacing(model.scaledSpacing(3))
                 }
                 .font(article ? model.postFont(offset: 2) : model.postFont())
                 .padding(.horizontal, 11)
@@ -125,7 +146,9 @@ struct ComposeView: View {
             }
             .onChange(of: text) { old, new in
                 if let continued = ListContinuation.apply(old: old, new: new) { insert(continued) }
+                saveDraft()
             }
+            .onChange(of: selectedTags) { saveDraft() }
             .alert("Discard this \(article ? "article" : "post")?", isPresented: $confirmDiscard) {
                 Button("Discard Changes", role: .destructive) { dismiss() }
                 Button("Keep Editing", role: .cancel) {}
@@ -147,12 +170,22 @@ struct ComposeView: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
-            Button("Cancel") {
-                if dirty { confirmDiscard = true } else { dismiss() }
-            }
+            Button("Cancel", action: cancel)
+                .keyboardShortcut(.cancelAction)
+                .confirmationDialog("Keep This Draft?", isPresented: $confirmDraft) {
+                    Button("Save Draft") { dismiss() }
+                    Button("Delete Draft", role: .destructive) {
+                        DraftStore.newPost.clear()
+                        dismiss()
+                    }
+                } message: {
+                    if !attachments.added.isEmpty { Text("Attachments aren’t kept with a draft.") }
+                }
         }
         ToolbarItem(placement: .confirmationAction) {
             Button(isNew ? "Post" : "Save", action: submit)
+                .buttonStyle(.glassProminent)
+                .keyboardShortcut(.return)
                 .disabled(!canPost)
         }
     }
@@ -233,6 +266,7 @@ struct ComposeView: View {
             switch draft.mode {
             case .new:
                 try store.create(title: article ? title : "", body: text, tags: selectedTags, attachments: attachments.added)
+                DraftStore.newPost.clear()
                 // Show the new post, as the Mac does.
                 if navigator.range?.contains(Date()) == false { navigator.range = nil }
             case .edit(let post):
@@ -336,8 +370,8 @@ struct AttachmentStrip: View {
     private func chip(name: String, url: URL? = nil, video: Bool = false, image: Bool = false, data: Data? = nil, remove: @escaping () -> Void) -> some View {
         ZStack(alignment: .topTrailing) {
             Group {
-                if let data, let picture = UIImage(data: data) {
-                    Image(uiImage: picture).resizable().scaledToFill()
+                if let data {
+                    DataThumbnail(data: data)
                 } else if let url, image || video {
                     Thumbnail(url: url, video: video)
                 } else {
@@ -368,6 +402,8 @@ struct AttachmentStrip: View {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             do {
+                // Before a huge file is read into memory.
+                if let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize { try check(size, name: url.lastPathComponent) }
                 let data = try Data(contentsOf: url)
                 try add(NewAttachment(name: url.lastPathComponent, mime: NewAttachment.mime(forName: url.lastPathComponent), data: data))
             } catch {
@@ -395,8 +431,29 @@ struct AttachmentStrip: View {
     }
 
     private func add(_ a: NewAttachment) throws {
-        guard a.data.count <= Limits.upload else { throw ToriError("“\(a.name)” is larger than \(Limits.upload >> 20) MB.") }
+        try check(a.data.count, name: a.name)
         withAnimation(.snappy) { draft.added.append(a) }
+    }
+
+    private func check(_ size: Int, name: String) throws {
+        guard size <= Limits.upload else { throw ToriError("“\(name)” is larger than \(Limits.upload >> 20) MB.") }
+    }
+}
+
+/// A picture not saved yet, decoded once at the size its chip shows.
+private struct DataThumbnail: View {
+    let data: Data
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            if let image { Image(uiImage: image).resizable().scaledToFill() }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task {
+            guard image == nil else { return }
+            image = await Task.detached(priority: .userInitiated) { [data] in Thumbnails.decode(data, maxPixel: 320) }.value
+        }
     }
 }
 

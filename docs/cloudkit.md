@@ -102,8 +102,8 @@ same private zone:
 - The app has Activities, Posts, Articles, Favorites, Tasks, Untagged, Tags and
   Trash; threads and replies; articles with placed media; photos, videos and
   files; tasks you tick; search; a filter by day, week or month on the Mac’s
-  activity heatmap; swipe actions and context menus. Agents, the
-  CLI and choosing a library location stay on the Mac.
+  activity heatmap; context menus; drafts of posts and replies not sent yet.
+  Agents, the CLI and choosing a library location stay on the Mac.
 - **ToriShare** ([ios/ToriShare](../ios/ToriShare)) puts Tori in other apps’
   share sheets, for text, links, photos, videos and files. The extension
   can’t open the library, so it leaves each post in an inbox in the app group
