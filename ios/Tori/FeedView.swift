@@ -128,6 +128,8 @@ struct FeedView: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         if selecting {
+            // Cancel takes its usual place at the bottom left.
+            DefaultToolbarItem(kind: .search, placement: .topBarTrailing)
             ToolbarItem(placement: .status) {
                 Text("\(selectedIDs.count) Selected")
                     .font(.subheadline)
@@ -154,7 +156,7 @@ struct FeedView: View {
                 Button("Empty", role: .destructive) { confirmEmpty = true }
                     .disabled(model.counts.trash == 0)
             }
-            dateFilter
+            searchAndDate
         } else {
             if let activeTag {
                 ToolbarItem(placement: .primaryAction) {
@@ -163,7 +165,7 @@ struct FeedView: View {
                     }
                 }
             }
-            dateFilter
+            searchAndDate
             if library != .articles {
                 ToolbarItemGroup(placement: .bottomBar) {
                     Spacer()
@@ -175,7 +177,6 @@ struct FeedView: View {
                 }
             }
         }
-        DefaultToolbarItem(kind: .search, placement: .topBarTrailing)
         // Compact search already supplies its own Close button.
         if sizeClass == .regular && searchPresented {
             ToolbarItem(placement: .topBarTrailing) {
@@ -187,11 +188,13 @@ struct FeedView: View {
         }
     }
 
-    /// At the bottom left, where Mail has its filter; the date picked shows
-    /// beside it, and tapping that clears it.
+    /// Search at the bottom left and the date filter at the top right; the
+    /// date picked shows in the bottom bar, and tapping that clears it.
     @ToolbarContentBuilder
-    private var dateFilter: some ToolbarContent {
-        ToolbarItem(placement: .bottomBar) {
+    private var searchAndDate: some ToolbarContent {
+        // Before New Post, or the bar puts it on the right.
+        DefaultToolbarItem(kind: .search, placement: .bottomBar)
+        ToolbarItem(placement: .topBarTrailing) {
             Button { pickingDate = true } label: {
                 Label("Filter by Date", systemImage: "calendar")
             }
