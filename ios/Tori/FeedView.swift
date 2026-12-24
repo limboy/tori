@@ -121,7 +121,7 @@ struct FeedView: View {
         .sheet(isPresented: $pickingDate) {
             @Bindable var navigator = navigator
             DateFilterView(days: days, range: $navigator.range)
-                .presentationDetents([.height(420)])
+                .presentationDetents([.height(440)])
                 .presentationBackground(Color.paper)
         }
         .toolbar { toolbar }

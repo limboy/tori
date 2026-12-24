@@ -7,14 +7,32 @@ struct DateFilterView: View {
     let days: [Date: Int]
     @Binding var range: DateRange?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.displayScale) private var displayScale
     @State private var unit: DateRange.Unit
     /// The day last tapped, which a new unit is picked around.
     @State private var anchor: Date?
+    @State private var width: CGFloat = 0
 
-    private static let cell: CGFloat = 28
+    private static let minCell: CGFloat = 28
     private static let gap: CGFloat = 4
     /// At least this many weeks, so the heatmap fills the sheet even with few posts.
     private static let minWeeks = 26
+
+    /// A day's size: at least `minCell`, and such that whole weeks fill the
+    /// width, so the heatmap keeps the same margin on both sides.
+    private var cell: CGFloat {
+        let weeks = ((width + Self.gap) / (Self.minCell + Self.gap)).rounded(.down)
+        return weeks < 1 ? Self.minCell : (width + Self.gap) / weeks - Self.gap
+    }
+
+    /// A week's column, a pixel wider in some weeks than in others: the lazy
+    /// stack would round each one up, and the weeks would outgrow the width.
+    private func column(_ index: Int) -> CGSize {
+        func edge(_ index: Int) -> CGFloat {
+            (CGFloat(index) * (cell + Self.gap) * displayScale).rounded() / displayScale
+        }
+        return CGSize(width: edge(index + 1) - edge(index) - Self.gap, height: cell)
+    }
 
     init(days: [Date: Int], range: Binding<DateRange?>) {
         self.days = days
@@ -48,7 +66,6 @@ struct DateFilterView: View {
             }
             .pickerStyle(.segmented)
             heatmap
-                .padding(.horizontal, -20)
             HStack {
                 Text(caption)
                     .foregroundStyle(range == nil ? .secondary : .primary)
@@ -71,29 +88,32 @@ struct DateFilterView: View {
         let busiest = days.values.max() ?? 1
         return ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(alignment: .top, spacing: Self.gap) {
-                ForEach(weeks(calendar, now: now), id: \.self) { week in
+                ForEach(Array(weeks(calendar, now: now).enumerated()), id: \.element) { index, week in
+                    let size = column(index)
                     let dates = (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: week).map(calendar.startOfDay) }
                     VStack(spacing: Self.gap) {
-                        monthName(dates, calendar)
+                        monthName(dates, calendar, size: size)
                         ForEach(dates, id: \.self) { day in
                             if day > now {
-                                Color.clear.frame(width: Self.cell, height: Self.cell)
+                                Color.clear.frame(width: size.width, height: size.height)
                             } else {
-                                cell(day, busiest: busiest, today: calendar.isDate(day, inSameDayAs: now))
+                                cell(day, size: size, busiest: busiest, today: calendar.isDate(day, inSameDayAs: now))
                             }
                         }
                     }
                 }
             }
-            .padding(.horizontal, 20)
+            .scrollTargetLayout()
         }
+        .scrollTargetBehavior(.viewAligned)
         .defaultScrollAnchor(.trailing)
-        .frame(height: 8 * Self.cell + 7 * Self.gap)
+        .frame(height: 8 * cell + 7 * Self.gap)
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
     }
 
     /// The month's name above the first week that starts in it; tapping it picks the month.
     @ViewBuilder
-    private func monthName(_ dates: [Date], _ calendar: Calendar) -> some View {
+    private func monthName(_ dates: [Date], _ calendar: Calendar, size: CGSize) -> some View {
         if let first = dates.first(where: { calendar.component(.day, from: $0) == 1 }), first <= Date() {
             Button {
                 unit = .month
@@ -103,17 +123,17 @@ struct DateFilterView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize()
-                    .frame(width: Self.cell, height: Self.cell)
+                    .frame(width: size.width, height: size.height)
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text(first, format: .dateTime.month(.wide).year()))
         } else {
-            Color.clear.frame(width: Self.cell, height: Self.cell)
+            Color.clear.frame(width: size.width, height: size.height)
         }
     }
 
-    private func cell(_ day: Date, busiest: Int, today: Bool) -> some View {
+    private func cell(_ day: Date, size: CGSize, busiest: Int, today: Bool) -> some View {
         let count = days[day] ?? 0
         let picked = range?.contains(day) == true
         let shape = RoundedRectangle(cornerRadius: 7)
@@ -128,7 +148,7 @@ struct DateFilterView: View {
                     }
                 }
                 .opacity(range == nil || picked ? 1 : 0.35)
-                .frame(width: Self.cell, height: Self.cell)
+                .frame(width: size.width, height: size.height)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(day, format: .dateTime.weekday(.wide).month(.wide).day().year()))
