@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 struct ComposeView: View {
     let draft: Draft
     @Environment(AppModel.self) private var model
+    @Environment(Navigator.self) private var navigator
     @Environment(\.dismiss) private var dismiss
     private let initialTags: [String]
     @State private var title: String
@@ -106,6 +107,7 @@ struct ComposeView: View {
                 }
                 TagChipBar(selected: $selectedTags, showAddButton: false)
                 AttachmentStrip(draft: attachments)
+                    .attachmentBackdrop(!attachments.isEmpty)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if field != nil {
@@ -231,6 +233,8 @@ struct ComposeView: View {
             switch draft.mode {
             case .new:
                 try store.create(title: article ? title : "", body: text, tags: selectedTags, attachments: attachments.added)
+                // Show the new post, as the Mac does.
+                if navigator.range?.contains(Date()) == false { navigator.range = nil }
             case .edit(let post):
                 try store.update(post.id, title: title, body: text, keep: attachments.kept.map(\.id), add: attachments.added, tags: selectedTags)
             }
@@ -273,6 +277,18 @@ struct AttachmentButtons: View {
     }
 }
 
+extension View {
+    /// The gray behind attachments, down to the bottom of the screen: the
+    /// keyboard's corners are round, so it has to go on behind them.
+    func attachmentBackdrop(_ visible: Bool) -> some View {
+        background {
+            if visible {
+                Rectangle().fill(.bar).ignoresSafeArea(.all, edges: .bottom)
+            }
+        }
+    }
+}
+
 struct AttachmentStrip: View {
     @Bindable var draft: ComposerAttachments
     @State private var photos: [PhotosPickerItem] = []
@@ -297,7 +313,6 @@ struct AttachmentStrip: View {
                     .padding(.horizontal)
                     .padding(.vertical, 10)
                 }
-                .background(.bar)
             }
         }
         .photosPicker(isPresented: $draft.pickingPhotos, selection: $photos, maxSelectionCount: 10,
@@ -371,7 +386,7 @@ struct AttachmentStrip: View {
                     let name = movie.url.lastPathComponent.components(separatedBy: "--").last ?? "Video.mov"
                     try add(NewAttachment(name: name, mime: NewAttachment.mime(forName: name), data: try Data(contentsOf: movie.url)))
                 } else if let data = try await item.loadTransferable(type: Data.self) {
-                    try add(photo(data, type: item.supportedContentTypes.first))
+                    try add(.photo(data, type: item.supportedContentTypes.first))
                 }
             } catch {
                 failure = error.localizedDescription
@@ -379,20 +394,33 @@ struct AttachmentStrip: View {
         }
     }
 
-    /// Pictures the Mac's page shows as they are; others, such as HEIC,
-    /// as JPEG.
-    private func photo(_ data: Data, type: UTType?) throws -> NewAttachment {
-        for kept in [UTType.jpeg, .png, .gif, .webP] where type?.conforms(to: kept) == true {
-            let ext = kept.preferredFilenameExtension ?? "jpg"
-            return NewAttachment(name: "Photo." + ext, mime: kept.preferredMIMEType ?? "image/jpeg", data: data)
-        }
-        guard let jpeg = UIImage(data: data)?.jpegData(compressionQuality: 0.9) else { throw ToriError("This photo can’t be read.") }
-        return NewAttachment(name: "Photo.jpg", mime: "image/jpeg", data: jpeg)
-    }
-
     private func add(_ a: NewAttachment) throws {
         guard a.data.count <= Limits.upload else { throw ToriError("“\(a.name)” is larger than \(Limits.upload >> 20) MB.") }
         withAnimation(.snappy) { draft.added.append(a) }
+    }
+}
+
+extension NewAttachment {
+    /// Pictures the Mac's page shows as they are; others, such as HEIC,
+    /// as JPEG.
+    static func photo(_ data: Data, name: String = "Photo", type: UTType?) throws -> NewAttachment {
+        for kept in [UTType.jpeg, .png, .gif, .webP] where type?.conforms(to: kept) == true {
+            let ext = kept.preferredFilenameExtension ?? "jpg"
+            return NewAttachment(name: name + "." + ext, mime: kept.preferredMIMEType ?? "image/jpeg", data: data)
+        }
+        guard let jpeg = UIImage(data: data)?.jpegData(compressionQuality: 0.9) else { throw ToriError("This photo can’t be read.") }
+        return NewAttachment(name: name + ".jpg", mime: "image/jpeg", data: jpeg)
+    }
+
+    /// A file another app shared: pictures as `photo` makes them, anything
+    /// else, and pictures it can't read, as it is.
+    static func shared(name: String, data: Data) -> NewAttachment {
+        let type = UTType(filenameExtension: (name as NSString).pathExtension)
+        if type?.conforms(to: .image) == true, type?.conforms(to: .svg) == false,
+           let photo = try? photo(data, name: (name as NSString).deletingPathExtension, type: type) {
+            return photo
+        }
+        return NewAttachment(name: name, mime: mime(forName: name), data: data)
     }
 }
 

@@ -306,41 +306,65 @@ public final class Store: @unchecked Sendable {
         return terms.isEmpty && !whole.isEmpty ? [whole] : terms
     }
 
-    /// A page of a library's or tag's posts, pinned first and then newest first.
-    /// `before` is the last post of the previous page.
-    public func list(_ library: Library, search: String = "", before: Post? = nil, limit: Int = 50) throws -> FeedPage {
-        try list(.library(library), search: search, before: before, limit: limit)
+    /// The conditions, and their arguments, that keep a library's or tag's posts.
+    private static func conditions(_ source: FeedSource, searching: Bool) -> ([String], [Any?]) {
+        switch source {
+        case .library(.trash):
+            return ([Store.inTrash], [])
+        case .library(let library):
+            var conditions = ["p.deleted_at IS NULL", "p.purged_at IS NULL"]
+            switch library {
+            // Searching Activities includes comments and replies.
+            case .activities where !searching: conditions.append("p.reply_to IS NULL")
+            case .posts: conditions += ["p.title = ''", "p.reply_to IS NULL"]
+            case .articles: conditions.append("p.title != ''")
+            case .favorites: conditions.append("p.favorite = 1")
+            case .tasks: conditions.append("\(Store.mayHaveTasks) AND open_tasks(p.body) > 0")
+            case .untagged: conditions.append("NOT EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id AND pt.deleted_at IS NULL)")
+            default: break
+            }
+            return (conditions, [])
+        case .tag(let tagID):
+            return ([
+                "p.deleted_at IS NULL",
+                "p.purged_at IS NULL",
+                "EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id AND pt.deleted_at IS NULL AND pt.tag_id IN (\(Store.tagSubtree)))",
+            ], [tagID, tagID])
+        }
     }
 
-    public func list(_ source: FeedSource, search: String = "", before: Post? = nil, limit: Int = 50) throws -> FeedPage {
+    /// How many of a library's or tag's posts were written each day, by the
+    /// start of the day, for the activity heatmap.
+    public func days(_ source: FeedSource, calendar: Calendar = .current) throws -> [Date: Int] {
+        let times = try locked {
+            let (conditions, args) = Store.conditions(source, searching: false)
+            return try db.query("SELECT p.created_at FROM posts p WHERE \(conditions.joined(separator: " AND ")) ORDER BY p.created_at", args: args) { $0.int64(0) }
+        }
+        var days: [Date: Int] = [:]
+        var day: DateRange?
+        for ms in times {
+            let date = Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
+            if day?.contains(date) != true { day = DateRange(.day, around: date, calendar: calendar) }
+            if let day { days[day.start, default: 0] += 1 }
+        }
+        return days
+    }
+
+    /// A page of a library's or tag's posts, pinned first and then newest first.
+    /// `range` keeps the posts written in it; `before` is the last post of the
+    /// previous page.
+    public func list(_ library: Library, search: String = "", range: DateRange? = nil, before: Post? = nil, limit: Int = 50) throws -> FeedPage {
+        try list(.library(library), search: search, range: range, before: before, limit: limit)
+    }
+
+    public func list(_ source: FeedSource, search: String = "", range: DateRange? = nil, before: Post? = nil, limit: Int = 50) throws -> FeedPage {
         try locked {
             let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-            let isTrash = source == .library(.trash)
-            let pinnedFirst = !isTrash
-            var conditions: [String]
-            var args: [Any?] = []
-            switch source {
-            case .library(.trash):
-                conditions = [Store.inTrash]
-            case .library(let library):
-                conditions = ["p.deleted_at IS NULL", "p.purged_at IS NULL"]
-                switch library {
-                // Searching Activities includes comments and replies.
-                case .activities where query.isEmpty: conditions.append("p.reply_to IS NULL")
-                case .posts: conditions += ["p.title = ''", "p.reply_to IS NULL"]
-                case .articles: conditions.append("p.title != ''")
-                case .favorites: conditions.append("p.favorite = 1")
-                case .tasks: conditions.append("\(Store.mayHaveTasks) AND open_tasks(p.body) > 0")
-                case .untagged: conditions.append("NOT EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id AND pt.deleted_at IS NULL)")
-                default: break
-                }
-            case .tag(let tagID):
-                conditions = [
-                    "p.deleted_at IS NULL",
-                    "p.purged_at IS NULL",
-                    "EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id AND pt.deleted_at IS NULL AND pt.tag_id IN (\(Store.tagSubtree)))",
-                ]
-                args += [tagID, tagID]
+            let pinnedFirst = source != .library(.trash)
+            var (conditions, args) = Store.conditions(source, searching: !query.isEmpty)
+            if let range {
+                conditions.append("p.created_at >= ? AND p.created_at < ?")
+                args += [ToriClock.ms(range.start), ToriClock.ms(range.end)]
             }
             for term in Store.searchTerms(query) {
                 let esc = term.replacingOccurrences(of: "\\", with: "\\\\")
@@ -670,6 +694,16 @@ public final class Store: @unchecked Sendable {
 
     @discardableResult
     public func create(title: String = "", body: String, replyTo: String = "", tags: [String] = [], attachments: [NewAttachment] = []) throws -> String {
+        let now = ToriClock.nowMs()
+        return try create(id: ToriClock.newID("p", at: now), createdAt: now, title: title, body: body, replyTo: replyTo, tags: tags, attachments: attachments)
+    }
+
+    /// Whether the library has, or had, a post with this ID.
+    func knows(_ id: String) throws -> Bool {
+        try locked { try db.one("SELECT 1 FROM posts WHERE id = ?", id, map: { _ in true }) ?? false }
+    }
+
+    func create(id: String, createdAt: Int64, title: String = "", body: String, replyTo: String = "", tags: [String] = [], attachments: [NewAttachment] = []) throws -> String {
         let title = Store.cleanTitle(title)
         let body = body.trimmingCharacters(in: .whitespacesAndNewlines)
         try Store.check(title: title, body: body, attachments: attachments.count)
@@ -677,19 +711,17 @@ public final class Store: @unchecked Sendable {
         let now = ToriClock.nowMs()
         let staged = try stage(attachments, now: now)
         do {
-            let id: String = try write {
+            try write {
                 if !replyTo.isEmpty {
                     guard try db.one("SELECT 1 FROM posts WHERE id = ? AND deleted_at IS NULL AND purged_at IS NULL", replyTo, map: { _ in 1 }) != nil else {
                         throw ToriError("That post was deleted.")
                     }
                 }
-                let id = ToriClock.newID("p", at: now)
                 let hlc = try ToriClock.next(db, device: deviceID, now: now)
                 try db.run("INSERT INTO posts (id, title, body, created_at, updated_at, reply_to, author, hlc, sync_state) VALUES (?, ?, ?, ?, ?, ?, '', ?, 1)",
-                           id, title, body, now, now, replyTo.isEmpty ? nil : replyTo, hlc)
+                           id, title, body, createdAt, now, replyTo.isEmpty ? nil : replyTo, hlc)
                 try setTags(postID: id, tags: tags, now: now, hlc: hlc)
                 try insert(staged, post: id, from: 0, now: now, hlc: hlc)
-                return id
             }
             changed()
             return id

@@ -101,8 +101,14 @@ same private zone:
   same payloads and resolve conflicts the same way.
 - The app has Activities, Posts, Articles, Favorites, Tasks, Untagged, Tags and
   Trash; threads and replies; articles with placed media; photos, videos and
-  files; tasks you tick; search; swipe actions and context menus. Agents, the
+  files; tasks you tick; search; a filter by day, week or month on the Mac’s
+  activity heatmap; swipe actions and context menus. Agents, the
   CLI and choosing a library location stay on the Mac.
+- **ToriShare** ([ios/ToriShare](../ios/ToriShare)) puts Tori in other apps’
+  share sheets, for text, links, photos, videos and files. The extension
+  can’t open the library, so it leaves each post in an inbox in the app group
+  `group.me.limboy.tori`; the app adds it, dated when it was shared, when it
+  next opens or a sync wakes it.
 - With sync on, it syncs when another device changes the zone (a silent
   CloudKit notification from a zone subscription, also while it is in the
   background), when it opens or comes back, once a minute while open, a
@@ -121,7 +127,9 @@ same private zone:
 To run it, open `ios/Tori.xcodeproj` in Xcode (regenerate it with `xcodegen`
 in `ios/` after changing `project.yml`). Under **Signing & Capabilities**,
 choose your team. With automatic signing Xcode registers the App ID
-`me.limboy.tori.ios` with iCloud and the `iCloud.me.limboy.tori` container.
+`me.limboy.tori.ios` with iCloud and the `iCloud.me.limboy.tori` container,
+and `me.limboy.tori.ios.share` for the share extension, both in the app group
+`group.me.limboy.tori`.
 Until it has, the app runs without sync: Settings says the build isn’t signed
 for iCloud rather than crashing in CloudKit. A newly registered App ID can
 get “Invalid bundle ID for container” from CloudKit for a quarter of an hour

@@ -188,3 +188,103 @@ final class StoreTests: XCTestCase {
         XCTAssertNil(try store.post(id))
     }
 }
+
+final class DateRangeTests: XCTestCase {
+    private var calendar: Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "America/New_York")!
+        c.firstWeekday = 2
+        return c
+    }
+
+    private func date(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 0) -> Date {
+        calendar.date(from: DateComponents(year: y, month: m, day: d, hour: h))!
+    }
+
+    func testUnits() {
+        let day = DateRange(.day, around: date(2026, 3, 8, 15), calendar: calendar)
+        // Clocks go forward: the day is 23 hours long.
+        XCTAssertEqual(day.start, date(2026, 3, 8))
+        XCTAssertEqual(day.end, date(2026, 3, 9))
+        let week = DateRange(.week, around: date(2026, 12, 9), calendar: calendar)
+        XCTAssertEqual(week.start, date(2026, 12, 7))
+        XCTAssertEqual(week.end, date(2026, 12, 14))
+        let month = DateRange(.month, around: date(2026, 12, 9), calendar: calendar)
+        XCTAssertEqual(month.start, date(2026, 12, 1))
+        XCTAssertEqual(month.end, date(2027, 1, 1))
+        XCTAssertFalse(month.contains(month.end))
+    }
+
+    func testLabels() {
+        let now = date(2026, 12, 24, 12)
+        func label(_ unit: DateRange.Unit, _ around: Date) -> String {
+            DateRange(unit, around: around, calendar: calendar).label(now: now, calendar: calendar, locale: Locale(identifier: "en_US"))
+        }
+        XCTAssertEqual(label(.day, now), "Today")
+        XCTAssertEqual(label(.day, date(2026, 12, 23)), "Yesterday")
+        XCTAssertEqual(label(.day, date(2026, 12, 9)), "Wed, Dec 9")
+        XCTAssertEqual(label(.week, date(2026, 12, 21)), "This Week")
+        XCTAssertEqual(label(.week, date(2026, 12, 20)), "Last Week")
+        XCTAssertTrue(label(.week, date(2026, 11, 25)).hasPrefix("Nov 23"))
+        XCTAssertTrue(label(.week, date(2026, 11, 25)).hasSuffix("29"))
+        XCTAssertEqual(label(.month, now), "December")
+        XCTAssertEqual(label(.month, date(2025, 12, 1)), "December 2025")
+    }
+
+    func testListAndDays() throws {
+        let store = try temporaryStore()
+        func add(_ at: Date, _ body: String) throws -> String {
+            let ms = ToriClock.ms(at)
+            return try store.create(id: ToriClock.newID("p", at: ms), createdAt: ms, body: body)
+        }
+        let early = try add(date(2026, 12, 8, 23), "early")
+        let start = try add(date(2026, 12, 9), "first moment")
+        let late = try add(date(2026, 12, 9, 23), "late")
+        let next = try add(date(2026, 12, 10), "next day")
+        try store.setPinned(early, true)
+
+        let day = DateRange(.day, around: date(2026, 12, 9, 12), calendar: calendar)
+        XCTAssertEqual(try store.list(.activities, range: day).posts.map(\.id), [late, start])
+        XCTAssertEqual(try store.list(.activities, search: "late", range: day).posts.map(\.id), [late])
+        let first = try store.list(.activities, range: day, limit: 1)
+        XCTAssertTrue(first.hasMore)
+        XCTAssertEqual(try store.list(.activities, range: day, before: first.posts[0]).posts.map(\.id), [start])
+        let week = DateRange(.week, around: day.start, calendar: calendar)
+        XCTAssertEqual(try store.list(.activities, range: week).posts.map(\.id), [early, next, late, start])
+
+        XCTAssertEqual(try store.days(.library(.activities), calendar: calendar),
+                       [date(2026, 12, 8): 1, date(2026, 12, 9): 2, date(2026, 12, 10): 1])
+        XCTAssertEqual(try store.days(.library(.articles), calendar: calendar), [:])
+    }
+}
+
+final class ShareInboxTests: XCTestCase {
+    func testMovesSharedPostsIntoTheLibraryOnce() throws {
+        let store = try temporaryStore()
+        let inbox = ShareInbox(directory: store.directory.appendingPathComponent("Inbox"))
+        XCTAssertEqual(inbox.pending(), [])
+        let file = store.directory.appendingPathComponent("source.txt")
+        try Data("hello".utf8).write(to: file)
+        try inbox.add(body: " https://example.com ", files: [("notes.txt", file)])
+        XCTAssertThrowsError(try inbox.add(body: " ", files: []))
+        XCTAssertThrowsError(try inbox.add(body: "x", files: [("gone", store.directory.appendingPathComponent("gone"))]))
+        let id = try XCTUnwrap(inbox.pending().first)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: inbox.directory.path), [id])
+
+        let copy = store.directory.appendingPathComponent("copy")
+        try FileManager.default.copyItem(at: inbox.directory.appendingPathComponent(id), to: copy)
+        let make = { (name: String, data: Data) in NewAttachment(name: name, mime: NewAttachment.mime(forName: name), data: data) }
+        try inbox.move(id, to: store, attachment: make)
+        XCTAssertEqual(inbox.pending(), [])
+        let post = try XCTUnwrap(store.post(id))
+        XCTAssertEqual(post.body, "https://example.com")
+        XCTAssertEqual(post.attachments.map(\.name), ["notes.txt"])
+        XCTAssertEqual(try post.attachments.first?.url.map { try Data(contentsOf: $0) }, Data("hello".utf8))
+
+        // Cut short before the folder went away: it isn't added again.
+        try FileManager.default.moveItem(at: copy, to: inbox.directory.appendingPathComponent(id))
+        try inbox.move(id, to: store, attachment: make)
+        XCTAssertEqual(inbox.pending(), [])
+        XCTAssertEqual(try store.list(.activities).posts.count, 1)
+    }
+}

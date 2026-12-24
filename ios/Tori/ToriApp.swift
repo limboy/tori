@@ -18,6 +18,7 @@ struct ToriApp: App {
         }
         .onChange(of: phase) { _, phase in
             if phase == .active {
+                model.importShared()
                 model.sync.activate()
             } else {
                 model.sync.deactivate()
@@ -45,6 +46,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         guard subID == SyncModel.subscriptionID || subID == SyncModel.tagsSubscriptionID else {
             return .noData
         }
+        await model.importShared().value
         return await model.sync.refresh() ? .newData : .noData
     }
 }
@@ -79,6 +81,8 @@ final class Navigator {
     var tagEditor: TagEditorRequest?
     var preview: URL?
     var previewItems: [URL] = []
+    /// The day, week or month every feed is filtered to, as on the Mac.
+    var range: DateRange?
     var openTag: (String) -> Void = { _ in }
 
     func open(_ id: String, replying: Bool = false) { path.append(.thread(id, replying: replying)) }

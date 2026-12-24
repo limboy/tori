@@ -23,6 +23,7 @@ targets:
       - path: Tori
     dependencies:
       - package: ToriKit
+      - target: ToriShare
     entitlements:
       path: Tori/Tori.entitlements
       properties:
@@ -34,6 +35,8 @@ targets:
         # CloudKit tells the app when another device changes the zone. Xcode
         # signs archives for the App Store with "production".
         aps-environment: development
+        # The folder where the share extension leaves posts for the app.
+        com.apple.security.application-groups: [group.me.limboy.tori]
     info:
       path: Tori/Info.plist
       properties:
@@ -68,3 +71,36 @@ targets:
           TORI_CLOUD_ENVIRONMENT: Development
         Release:
           TORI_CLOUD_ENVIRONMENT: Production
+  # Tori in other apps' share sheets.
+  ToriShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ToriShare
+    dependencies:
+      - package: ToriKit
+    entitlements:
+      path: ToriShare/ToriShare.entitlements
+      properties:
+        com.apple.security.application-groups: [group.me.limboy.tori]
+    info:
+      path: ToriShare/Info.plist
+      properties:
+        CFBundleDisplayName: Tori
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 10
+              NSExtensionActivationSupportsImageWithMaxCount: 10
+              NSExtensionActivationSupportsMovieWithMaxCount: 10
+              NSExtensionActivationSupportsFileWithMaxCount: 10
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: me.limboy.tori.ios.share
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: NO

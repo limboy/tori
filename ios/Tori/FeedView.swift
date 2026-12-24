@@ -16,6 +16,8 @@ struct FeedView: View {
     @State private var purging: Post?
     @State private var selecting = false
     @State private var selectedIDs: Set<String> = []
+    @State private var pickingDate = false
+    @State private var days: [Date: Int] = [:]
 
     private var library: Library? {
         if case .library(let lib) = source { return lib }
@@ -28,6 +30,19 @@ struct FeedView: View {
     }
 
     private var isTrash: Bool { library == .trash }
+
+    /// What the list shows; it loads again when any of it changes.
+    private struct Query: Hashable {
+        let revision: Int
+        let search: String
+        let range: DateRange?
+    }
+
+    /// When the heatmap counts again: only while it is open.
+    private struct Activity: Hashable {
+        let revision: Int
+        let picking: Bool
+    }
 
     var body: some View {
         List(selection: selecting ? $selectedIDs : nil) {
@@ -55,7 +70,15 @@ struct FeedView: View {
         .overlay {
             if loaded && posts.isEmpty {
                 if search.isEmpty {
-                    if let activeTag {
+                    if let range = navigator.range {
+                        ContentUnavailableView {
+                            Label("Nothing Written", systemImage: "calendar")
+                        } description: {
+                            Text("\(range.label()) has no posts here. Pick another date, or clear it.")
+                        } actions: {
+                            Button("Clear Date") { navigator.range = nil }
+                        }
+                    } else if let activeTag {
                         ContentUnavailableView {
                             Label("No Posts Tagged “\(activeTag.name)”", systemImage: "tag")
                         } description: {
@@ -77,13 +100,22 @@ struct FeedView: View {
         .searchable(text: $search, isPresented: $searchPresented)
         .searchToolbarBehavior(.minimize)
         .refreshable { await model.sync.refresh() }
-        .task(id: "\(model.revision)|\(search)") { load() }
+        .task(id: Query(revision: model.revision, search: search, range: navigator.range)) { load() }
+        .task(id: Activity(revision: model.revision, picking: pickingDate)) {
+            if pickingDate { days = (try? model.store.days(source)) ?? days }
+        }
         .onDisappear(perform: endSelection)
+        .sheet(isPresented: $pickingDate) {
+            @Bindable var navigator = navigator
+            DateFilterView(days: days, range: $navigator.range)
+                .presentationDetents([.height(420)])
+                .presentationBackground(Color.paper)
+        }
         .toolbar { toolbar }
         .confirmationDialog("Empty the Trash?", isPresented: $confirmEmpty, titleVisibility: .visible) {
             Button("Empty Trash", role: .destructive) { model.perform { try model.store.emptyTrash() } }
         } message: {
-            Text("The posts in the Trash and their attachments are deleted for good. You can’t undo this.")
+            Text("All posts in the Trash and their attachments are deleted for good. You can’t undo this.")
         }
         .confirmationDialog("Delete This Post Forever?", isPresented: Binding(get: { purging != nil }, set: { if !$0 { purging = nil } }),
                             titleVisibility: .visible, presenting: purging) { post in
@@ -120,8 +152,9 @@ struct FeedView: View {
         } else if isTrash {
             ToolbarItem(placement: .primaryAction) {
                 Button("Empty", role: .destructive) { confirmEmpty = true }
-                    .disabled(posts.isEmpty)
+                    .disabled(model.counts.trash == 0)
             }
+            dateFilter
         } else {
             if let activeTag {
                 ToolbarItem(placement: .primaryAction) {
@@ -130,8 +163,7 @@ struct FeedView: View {
                     }
                 }
             }
-            ToolbarItem(placement: .status) { SyncStatus() }
-                .sharedBackgroundVisibility(.hidden)
+            dateFilter
             if library != .articles {
                 ToolbarItemGroup(placement: .bottomBar) {
                     Spacer()
@@ -153,6 +185,35 @@ struct FeedView: View {
                 }
             }
         }
+    }
+
+    /// At the bottom left, where Mail has its filter; the date picked shows
+    /// beside it, and tapping that clears it.
+    @ToolbarContentBuilder
+    private var dateFilter: some ToolbarContent {
+        ToolbarItem(placement: .bottomBar) {
+            Button { pickingDate = true } label: {
+                Label("Filter by Date", systemImage: "calendar")
+            }
+            .tint(navigator.range == nil ? nil : Color("AccentColor"))
+        }
+        ToolbarItem(placement: .status) {
+            if let range = navigator.range, model.sync.notice == nil {
+                Button { navigator.range = nil } label: {
+                    HStack(spacing: 5) {
+                        Text(range.label())
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                    .font(.subheadline)
+                    .lineLimit(1)
+                    .fixedSize()
+                }
+                .accessibilityLabel("Clear Date, \(range.label())")
+            } else {
+                SyncStatus()
+            }
+        }
+        .sharedBackgroundVisibility(.hidden)
     }
 
     @ViewBuilder
@@ -185,7 +246,7 @@ struct FeedView: View {
 
     private func load() {
         do {
-            let page = try model.store.list(source, search: search, limit: max(50, posts.count))
+            let page = try model.store.list(source, search: search, range: navigator.range, limit: max(50, posts.count))
             posts = page.posts
             hasMore = page.hasMore
             if selecting {
@@ -200,7 +261,7 @@ struct FeedView: View {
 
     private func loadMore() {
         guard let last = posts.last,
-              let page = try? model.store.list(source, search: search, before: last) else { return }
+              let page = try? model.store.list(source, search: search, range: navigator.range, before: last) else { return }
         posts += page.posts
         hasMore = page.hasMore
     }

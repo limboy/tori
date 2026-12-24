@@ -197,6 +197,7 @@ private struct ReplyBar: View {
         }
         .frame(maxWidth: 716)
         .frame(maxWidth: .infinity)
+        .attachmentBackdrop(!attachments.isEmpty)
         .sheet(isPresented: $pickingTags) {
             TagPickerSheet(selected: $selectedTags)
         }

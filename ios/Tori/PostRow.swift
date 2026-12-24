@@ -12,6 +12,8 @@ extension Color {
     static let favorite = adaptive(0xd22e51, 0xff6f8d)
     static let pin = adaptive(0xb06a10, 0xe8a33d)
     static let previewInk = adaptive(0x46464b, 0xc7c7cc)
+    /// The busiest days of the activity heatmap.
+    static let heat = adaptive(0x2563c9, 0x7aa7ff)
     static let cardLine = adaptive(0xe3e2dd, 0x38383c)
     static let cardFill = adaptive(0xffffff, 0x2a2a2d)
 }

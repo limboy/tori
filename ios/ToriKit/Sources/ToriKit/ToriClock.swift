@@ -4,7 +4,8 @@ import Security
 /// IDs and Hybrid Logical ToriClock values in the exact formats the Mac app
 /// writes (sync_util.go), so records from either side validate on the other.
 public enum ToriClock {
-    public static func nowMs() -> Int64 { Int64((Date().timeIntervalSince1970 * 1000).rounded(.down)) }
+    public static func nowMs() -> Int64 { ms(Date()) }
+    static func ms(_ date: Date) -> Int64 { Int64((date.timeIntervalSince1970 * 1000).rounded(.down)) }
 
     private static let alphabet = Array("0123456789abcdefghjkmnpqrstvwxyz".utf8)
     private static let lock = NSLock()

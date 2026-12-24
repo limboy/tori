@@ -73,6 +73,40 @@ final class AppModel {
             }
         }
         sync.onRemoteChange = { [weak self] in self?.reload() }
+        // The share extension runs beside an open app on iPad.
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+            NotificationCenter.default.post(name: AppModel.shared, object: nil)
+        }, ShareInbox.notification as CFString, nil, .deliverImmediately)
+        NotificationCenter.default.addObserver(forName: AppModel.shared, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.importShared() }
+        }
+    }
+
+    private nonisolated static let shared = Notification.Name("ToriShared")
+    @ObservationIgnored private var importing: Task<Void, Never>?
+    /// Shared posts that couldn't be added. They stay in the inbox, but are
+    /// reported once a launch.
+    @ObservationIgnored private var failedShares: Set<String> = []
+
+    /// Adds what other apps shared with the extension to the library.
+    @discardableResult
+    func importShared() -> Task<Void, Never> {
+        let before = importing
+        let task = Task { [store] in
+            await before?.value
+            guard let inbox = ShareInbox.standard() else { return }
+            for id in inbox.pending() {
+                do {
+                    try await Task.detached(priority: .userInitiated) {
+                        try inbox.move(id, to: store, attachment: NewAttachment.shared)
+                    }.value
+                } catch {
+                    if failedShares.insert(id).inserted { failure = error.localizedDescription }
+                }
+            }
+        }
+        importing = task
+        return task
     }
 
     func reload() {

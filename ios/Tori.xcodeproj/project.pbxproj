@@ -7,12 +7,17 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0A4B7466ED1B6BEC82DA5122 /* DateFilter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8BD0C27C10A264EF120562F /* DateFilter.swift */; };
+		109E160D303A3E1E314DD39C /* ToriShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 17D28F7A2714DA4F6EE5DB06 /* ToriShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		18BF6EDE13C520D8895A4C97 /* ShareDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1A00FF07D215DDCD35E355D /* ShareDraft.swift */; };
 		3F889134C122C1400F4E477D /* BodyText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5803C2185D853C5C24F8B3C8 /* BodyText.swift */; };
 		41B5C67104C9205FF600AFC4 /* Entitlements.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DF4E03059D426D10C8793B4 /* Entitlements.swift */; };
 		42243ED80C2653A8870C20BE /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C74F6FBA5F9D71C59F6B9D5C /* Assets.xcassets */; };
 		6DD2EE8B1F36BA02D434EFBD /* Formatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DD2616A541B44C0A19A534C /* Formatting.swift */; };
+		7AB422103989D7FF7F8FB628 /* ToriKit in Frameworks */ = {isa = PBXBuildFile; productRef = 2DA004B92E6ADFCAEF836A08 /* ToriKit */; };
 		9B27F90DB69DF785996092BF /* TagsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2959A7DADA40D750EDB0ADA0 /* TagsView.swift */; };
 		A82487F2B72E360381D53146 /* ToriApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A1CA3A7CA5C5A6184D522B3 /* ToriApp.swift */; };
+		B65E7E30C015B5DB9F92A3F0 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 547BF45936CB10955ECAFC60 /* ShareViewController.swift */; };
 		BC26849722167FADCFBFAABD /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC6966337167A84C365339C0 /* SettingsView.swift */; };
 		C204BCBDCA78EC221AC3F21E /* AttachmentsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51D485643FA064EC6644B8D5 /* AttachmentsView.swift */; };
 		C5531F62BE45FA1B367D3481 /* ThreadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF068D2BEA110B4E8A12D636 /* ThreadView.swift */; };
@@ -25,29 +30,67 @@
 		F2139D06B94A7626F39A4C7B /* FeedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB3127959DA5C89741FA2607 /* FeedView.swift */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		CE95926EF6671DAB0056FA98 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E188389952382A153401010B /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = D9AFBFEAA224299A38D7E36B;
+			remoteInfo = ToriShare;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		832A2AA5AE344A3C54A90509 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				109E160D303A3E1E314DD39C /* ToriShare.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
 		14915ECBD0F7DC5B5FDA5436 /* ToriKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ToriKit; path = ToriKit; sourceTree = SOURCE_ROOT; };
 		1518ADBDFC8D53896273D4F3 /* Tori.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Tori.entitlements; sourceTree = "<group>"; };
+		17D28F7A2714DA4F6EE5DB06 /* ToriShare.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = ToriShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		1C4E76300F41EB116900A53D /* Sidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sidebar.swift; sourceTree = "<group>"; };
 		2959A7DADA40D750EDB0ADA0 /* TagsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagsView.swift; sourceTree = "<group>"; };
 		2A1CA3A7CA5C5A6184D522B3 /* ToriApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToriApp.swift; sourceTree = "<group>"; };
 		3DD2616A541B44C0A19A534C /* Formatting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Formatting.swift; sourceTree = "<group>"; };
 		3DF4E03059D426D10C8793B4 /* Entitlements.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Entitlements.swift; sourceTree = "<group>"; };
 		51D485643FA064EC6644B8D5 /* AttachmentsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentsView.swift; sourceTree = "<group>"; };
+		547BF45936CB10955ECAFC60 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
 		5803C2185D853C5C24F8B3C8 /* BodyText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyText.swift; sourceTree = "<group>"; };
 		65A4B63BC83DE485EDF4F73A /* Avatar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Avatar.swift; sourceTree = "<group>"; };
 		66235179AFAFBF9D5FD1D897 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		7A199FA8632548CABC2A1946 /* Tori.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Tori.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		95CF231B66DE3D8A26BB18CB /* ToriShare.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ToriShare.entitlements; sourceTree = "<group>"; };
 		AB3127959DA5C89741FA2607 /* FeedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedView.swift; sourceTree = "<group>"; };
+		B043EB92AC8BDD8ACF711579 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		B1A00FF07D215DDCD35E355D /* ShareDraft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareDraft.swift; sourceTree = "<group>"; };
 		C74F6FBA5F9D71C59F6B9D5C /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		C909646E07841466A980686F /* ComposeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeView.swift; sourceTree = "<group>"; };
 		EC4ED80B37D3EA857C89F325 /* PostRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostRow.swift; sourceTree = "<group>"; };
 		EC6966337167A84C365339C0 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		F8BD0C27C10A264EF120562F /* DateFilter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DateFilter.swift; sourceTree = "<group>"; };
 		FC40DC2733C04891AEDDA0ED /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		FF068D2BEA110B4E8A12D636 /* ThreadView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThreadView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		6629C426242053FDE7B8BD09 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7AB422103989D7FF7F8FB628 /* ToriKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		E7371623DAA85732DCBD23D6 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -59,6 +102,17 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		2833D4FDB67AC522265A9DED /* ToriShare */ = {
+			isa = PBXGroup;
+			children = (
+				B043EB92AC8BDD8ACF711579 /* Info.plist */,
+				B1A00FF07D215DDCD35E355D /* ShareDraft.swift */,
+				547BF45936CB10955ECAFC60 /* ShareViewController.swift */,
+				95CF231B66DE3D8A26BB18CB /* ToriShare.entitlements */,
+			);
+			path = ToriShare;
+			sourceTree = "<group>";
+		};
 		69603C7C5623141F16BEE573 /* Tori */ = {
 			isa = PBXGroup;
 			children = (
@@ -68,6 +122,7 @@
 				65A4B63BC83DE485EDF4F73A /* Avatar.swift */,
 				5803C2185D853C5C24F8B3C8 /* BodyText.swift */,
 				C909646E07841466A980686F /* ComposeView.swift */,
+				F8BD0C27C10A264EF120562F /* DateFilter.swift */,
 				3DF4E03059D426D10C8793B4 /* Entitlements.swift */,
 				AB3127959DA5C89741FA2607 /* FeedView.swift */,
 				3DD2616A541B44C0A19A534C /* Formatting.swift */,
@@ -96,6 +151,7 @@
 			children = (
 				DE25C635D004087AA7A3CFA3 /* Packages */,
 				69603C7C5623141F16BEE573 /* Tori */,
+				2833D4FDB67AC522265A9DED /* ToriShare */,
 				F9249DFA5AB359A35EC8A988 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -104,6 +160,7 @@
 			isa = PBXGroup;
 			children = (
 				7A199FA8632548CABC2A1946 /* Tori.app */,
+				17D28F7A2714DA4F6EE5DB06 /* ToriShare.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -118,10 +175,12 @@
 				EC84ABA73BFD42D740E61B6F /* Sources */,
 				CE12E81E76E36C8222DF0AE8 /* Resources */,
 				E7371623DAA85732DCBD23D6 /* Frameworks */,
+				832A2AA5AE344A3C54A90509 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				C815EB88D2C7CECDB0F67310 /* PBXTargetDependency */,
 			);
 			name = Tori;
 			packageProductDependencies = (
@@ -130,6 +189,25 @@
 			productName = Tori;
 			productReference = 7A199FA8632548CABC2A1946 /* Tori.app */;
 			productType = "com.apple.product-type.application";
+		};
+		D9AFBFEAA224299A38D7E36B /* ToriShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = BC47D1EFB8C0A0BB9A49E267 /* Build configuration list for PBXNativeTarget "ToriShare" */;
+			buildPhases = (
+				510F6B3DBD9F88CC6A481227 /* Sources */,
+				6629C426242053FDE7B8BD09 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ToriShare;
+			packageProductDependencies = (
+				2DA004B92E6ADFCAEF836A08 /* ToriKit */,
+			);
+			productName = ToriShare;
+			productReference = 17D28F7A2714DA4F6EE5DB06 /* ToriShare.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -141,6 +219,10 @@
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					AF6DCDD0E07F83A0AA3B6CEE = {
+						DevelopmentTeam = 5P9ZHW7578;
+						ProvisioningStyle = Automatic;
+					};
+					D9AFBFEAA224299A38D7E36B = {
 						DevelopmentTeam = 5P9ZHW7578;
 						ProvisioningStyle = Automatic;
 					};
@@ -164,6 +246,7 @@
 			projectRoot = "";
 			targets = (
 				AF6DCDD0E07F83A0AA3B6CEE /* Tori */,
+				D9AFBFEAA224299A38D7E36B /* ToriShare */,
 			);
 		};
 /* End PBXProject section */
@@ -180,6 +263,15 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		510F6B3DBD9F88CC6A481227 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				18BF6EDE13C520D8895A4C97 /* ShareDraft.swift in Sources */,
+				B65E7E30C015B5DB9F92A3F0 /* ShareViewController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		EC84ABA73BFD42D740E61B6F /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -189,6 +281,7 @@
 				CAFF3C45EFBC53DE0009F507 /* Avatar.swift in Sources */,
 				3F889134C122C1400F4E477D /* BodyText.swift in Sources */,
 				E2541DA7FFB554C9643DEBB7 /* ComposeView.swift in Sources */,
+				0A4B7466ED1B6BEC82DA5122 /* DateFilter.swift in Sources */,
 				41B5C67104C9205FF600AFC4 /* Entitlements.swift in Sources */,
 				F2139D06B94A7626F39A4C7B /* FeedView.swift in Sources */,
 				6DD2EE8B1F36BA02D434EFBD /* Formatting.swift in Sources */,
@@ -202,6 +295,14 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		C815EB88D2C7CECDB0F67310 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = D9AFBFEAA224299A38D7E36B /* ToriShare */;
+			targetProxy = CE95926EF6671DAB0056FA98 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		08ACDF7659E1F388683A1FBA /* Debug */ = {
@@ -245,6 +346,23 @@
 				TORI_CLOUD_ENVIRONMENT = Production;
 			};
 			name = Release;
+		};
+		6FD1508B9551B17AEBD4AE56 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = ToriShare/ToriShare.entitlements;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = ToriShare/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = me.limboy.tori.ios.share;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
 		};
 		75954E7D5D26B936E45B419A /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -313,6 +431,23 @@
 			};
 			name = Debug;
 		};
+		7A4D5E2B8ACC066FD614700E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = ToriShare/ToriShare.entitlements;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = ToriShare/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = me.limboy.tori.ios.share;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 		BDF291642BD7B53BD710C149 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -376,6 +511,15 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		BC47D1EFB8C0A0BB9A49E267 /* Build configuration list for PBXNativeTarget "ToriShare" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6FD1508B9551B17AEBD4AE56 /* Debug */,
+				7A4D5E2B8ACC066FD614700E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
 		CD9289F206EC972FB89F653E /* Build configuration list for PBXProject "Tori" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -405,6 +549,10 @@
 
 /* Begin XCSwiftPackageProductDependency section */
 		100F11F64BEB26EDC7AA3424 /* ToriKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ToriKit;
+		};
+		2DA004B92E6ADFCAEF836A08 /* ToriKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = ToriKit;
 		};
