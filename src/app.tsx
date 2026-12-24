@@ -155,6 +155,8 @@ export function App() {
   const feedReplyRef = useRef<HTMLTextAreaElement>(null);
   const replyRef = useRef<HTMLTextAreaElement>(null);
   const atBottom = useRef(false);
+  /** Where the open edit form was in the thread, to hold it there. */
+  const formTop = useRef<{ id: string; top: number } | null>(null);
   const [focusOn, setFocusOn] = useState("");
   const seq = useRef(0);
   const loadingOlder = useRef(false);
@@ -600,6 +602,20 @@ export function App() {
     atBottom.current = false;
   }, [active, deleted]);
 
+  // New replies go above older ones. An open edit form stays where it is on
+  // screen when they arrive, or when an agent's reply above it grows.
+  useLayoutEffect(() => {
+    const el = detail.current;
+    const form = editing && el?.querySelector<HTMLElement>(`[data-post="${CSS.escape(editing)}"]`);
+    if (!el || !form) {
+      formTop.current = null;
+      return;
+    }
+    const top = form.offsetTop;
+    if (formTop.current?.id === editing) el.scrollTop += top - formTop.current.top;
+    formTop.current = { id: editing, top };
+  }, [thread, runs, editing]);
+
   // Opening a long article starts at the title. Selecting a reply in
   // search results jumps to that reply, even deep inside the thread.
   useLayoutEffect(() => {
@@ -613,7 +629,7 @@ export function App() {
         setFresh(focusOn);
       } else el.scrollTop = 0;
       setFocusOn("");
-    } else if (atBottom.current) {
+    } else if (atBottom.current && !editing) {
       el.scrollTop = el.scrollHeight;
     }
   }, [thread, trashed, runs, focusOn, writing]);

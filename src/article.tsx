@@ -11,6 +11,7 @@ import { applyEdit, continueLine, indentFor, markFor } from "./editing";
 import { around, matches } from "./search";
 import { isVideo, toBase64 } from "./composer";
 import { useSmallCaret } from "./caret";
+import { growToText } from "./grow";
 import { Markdown } from "./markdown";
 import { FILE_REF, coverOf, insertBlock, measure, mediaRefs, prefix, uploadToken, withoutMedia, wrap, wrapSet, type Edit } from "./media";
 
@@ -206,14 +207,7 @@ export function ArticleEditor(props: {
   useLayoutEffect(() => {
     const el = bodyRef.current;
     if (!el) return;
-    // Measuring collapses the text for a moment. The wrap holds its height
-    // meanwhile, or the page would shrink and lose its scroll, and WebKit
-    // would then scroll back only as far as the caret, hiding the space below.
-    const wrap = bodyWrapRef.current;
-    if (wrap) wrap.style.height = wrap.offsetHeight + "px";
-    el.style.height = "auto";
-    el.style.height = el.scrollHeight + "px";
-    if (wrap) wrap.style.height = "";
+    growToText(el, bodyWrapRef.current);
     const sel = selection.current;
     if (sel) {
       selection.current = null;

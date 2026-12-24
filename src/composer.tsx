@@ -4,6 +4,7 @@ import { isCallError } from "mygo-runtime";
 import { Files, Posts, type Agent, type Attachment, type Post, type Tag } from "./mygo";
 import { TagPicker, TagOptions, canCreate, matchTags, MAX_TAG_LEN } from "./tags";
 import { composing } from "./keys";
+import { growToText } from "./grow";
 import { applyEdit, continueLine, indentFor, markFor } from "./editing";
 import { Avatar } from "./avatar";
 import { ReplyIcon } from "./icons";
@@ -203,8 +204,7 @@ export function Composer(props: {
   useLayoutEffect(() => {
     const el = ta.current;
     if (!el) return;
-    el.style.height = "auto";
-    el.style.height = el.scrollHeight + "px";
+    growToText(el);
     if (caret.current) el.setSelectionRange(...caret.current);
     caret.current = null;
   }, [draft]);
