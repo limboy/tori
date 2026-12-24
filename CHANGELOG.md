@@ -3,6 +3,11 @@
 Each version's section is what Tori's update window shows when that version
 is out. Add one, under a `## <version>` heading, before tagging a release.
 
+## 0.10.1
+
+- Editing a long comment no longer makes the page jump with each key you press. Writing a longer reply or post no longer shifts the list behind it, either.
+- A comment you're editing stays where it is on screen when a new reply arrives.
+
 ## 0.10.0
 
 - Creating a post now keeps you in the feed instead of opening its detail view.
