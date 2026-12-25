@@ -24,7 +24,10 @@ struct AttachmentsView: View {
             strip(images)
         }
         ForEach(shown.filter { $0.kind != .image }) { attachment in
-            if attachment.isVideo {
+            if attachment.isVideo, let ratio = attachment.ratio {
+                tile(attachment, ratio: ratio, maxHeight: 340)
+            } else if attachment.isVideo {
+                // Its shape is known once its first frame is read.
                 MediaTile(attachment: attachment, all: post.attachments, natural: true)
                     .frame(maxWidth: 460, maxHeight: 340, alignment: .leading)
             } else if attachment.kind == .text {
@@ -37,11 +40,20 @@ struct AttachmentsView: View {
 
     /// A very long or wide picture is cropped, rather than shown as a sliver.
     private func single(_ image: Attachment) -> some View {
-        let ratio = min(max(image.ratio ?? 1.5, 0.6), 3)
-        return MediaTile(attachment: image, all: post.attachments)
+        tile(image, ratio: min(max(image.ratio ?? 1.5, 0.6), 3), maxHeight: Self.maxHeight)
+    }
+
+    private func tile(_ attachment: Attachment, ratio: CGFloat, maxHeight: CGFloat) -> some View {
+        // The shape comes from the ratio alone, not from what is loaded.
+        Color.clear
             .aspectRatio(ratio, contentMode: .fit)
-            .frame(maxWidth: min(460, Self.maxHeight * ratio))
+            .overlay { MediaTile(attachment: attachment, all: post.attachments) }
+            .frame(maxWidth: min(460, maxHeight * ratio))
             .frame(maxWidth: .infinity, alignment: .leading)
+            // A list first lays its rows out at a guessed height: squeezed
+            // into that, the picture was a dot, and the text above it moved
+            // once the row had its real height.
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func strip(_ images: [Attachment]) -> some View {
@@ -166,30 +178,58 @@ struct Thumbnail: View {
     /// The picture's width over its height, to hold its place while it loads.
     var ratio: CGFloat?
     @State private var image: UIImage?
+    /// Whether the picture had to be loaded, and so fades in.
+    @State private var fades = false
 
     var body: some View {
         Group {
             if let image = image ?? Thumbnails.cached(url) {
-                if natural {
-                    Image(uiImage: image)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                } else {
-                    Color.clear.overlay {
-                        Image(uiImage: image).resizable().scaledToFill()
+                Group {
+                    if natural {
+                        Image(uiImage: image)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                    } else {
+                        Color.clear.overlay {
+                            Image(uiImage: image).resizable().scaledToFill()
+                        }
                     }
                 }
-            } else {
+                .modifier(FadeIn(enabled: fades))
+            } else if natural {
                 Rectangle()
                     .fill(.fill.tertiary)
-                    .aspectRatio(natural ? ratio ?? (video ? 16 / 9 : 1.5) : nil, contentMode: .fit)
+                    .aspectRatio(ratio ?? (video ? 16 / 9 : 1.5), contentMode: .fit)
+            } else {
+                Rectangle().fill(.fill.tertiary)
             }
         }
         .task(id: url) {
             guard Thumbnails.cached(url) == nil else { return image = Thumbnails.cached(url) }
             let loaded = await Thumbnails.image(url, video: video)
-            withAnimation(.easeOut(duration: 0.2)) { image = loaded }
+            fades = true
+            image = loaded
         }
+    }
+}
+
+/// Fades a picture in over its placeholder. Only the opacity is animated:
+/// `withAnimation` would also catch the list as it settles the heights of its
+/// rows, and slide their text into place.
+private struct FadeIn: ViewModifier {
+    @State private var visible: Bool
+
+    init(enabled: Bool) { _visible = State(initialValue: !enabled) }
+
+    func body(content: Content) -> some View {
+        content
+            .animation(.easeOut(duration: 0.2)) { $0.opacity(visible ? 1 : 0) }
+            .background {
+                Rectangle()
+                    .fill(.fill.tertiary)
+                    .animation(.easeOut(duration: 0.2)) { $0.opacity(visible ? 0 : 1) }
+            }
+            .onAppear { visible = true }
     }
 }
 
