@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isCallError } from "mygo-runtime";
 import { Agents, Files, Links, Posts, Settings, Tags, type Tag, type TagInput, events, type Profile, type AgentRun, type Counts, type DayCount, type Post } from "./mygo";
-import { Markdown, openTasks, setMentionable } from "./markdown";
+import { FoldingMarkdown, Markdown, openTasks, setMentionable } from "./markdown";
 import { Avatar } from "./avatar";
 import { useAgentRuns, useAgents } from "./agents";
-import { Composer, Glyph, isVideo, sizeLabel, type Context } from "./composer";
+import { Composer, Glyph, isVideo, type Context } from "./composer";
 import { ARTICLE_ICON, ArticleEditor, readTime, type ArticleText } from "./article";
-import { imagesOf, mediaRefs } from "./media";
+import { FileRow, PastedText, imagesOf, mediaRefs } from "./media";
 import { Video } from "./video";
 import { CommentActions, Heart, PostList, timeAgo } from "./thread";
-import { MoreIcon, PinIcon, ReplyIcon } from "./icons";
+import { AnswerIcon, MoreIcon, PinIcon, ReplyIcon } from "./icons";
 import { loadPages, refreshSelection, selectionAfterLoad, toggleSelection, useThread, type FeedSelection } from "./feed";
 import { ImageStrip, Timeline, POSTS_ICON, ReferenceCard, LinkedPosts, cardsOf, clock, dayLabel } from "./timeline";
 import { TagList } from "./taglist";
@@ -18,6 +18,7 @@ import { Menu } from "./menu";
 import { composing } from "./keys";
 import { Lightbox, type Pictures } from "./lightbox";
 import { Shortcuts } from "./shortcuts";
+import { Empty } from "./bird";
 import { highlight, searchTerms } from "./search";
 import { ANY_TIME, Heatmap, bounds, inRange, isAnyTime, rangeLabel, rangePhrase, type Range } from "./dates";
 
@@ -42,7 +43,8 @@ type Writing = { key: number; post?: Post; seed?: ArticleText } | null;
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 const ALL_ICON = "M2 8.5h2.5l1.8-4.5 3.4 8 1.8-3.5H14";
-const FAVORITE_ICON = "M8 2l1.8 3.7 4.1.6-3 2.9.7 4.1L8 11.4l-3.6 1.9.7-4.1-3-2.9 4.1-.6z";
+const FAVORITE_ICON = "M8 13.3C4.3 11 2.2 8.8 2.2 6.3 2.2 4.4 3.5 3 5.2 3c1.2 0 2.2.7 2.8 1.8C8.6 3.7 9.6 3 10.8 3c1.7 0 3 1.4 3 3.3 0 2.5-2.1 4.7-5.8 7z";
+const SEARCH_ICON = "M7 2a5 5 0 1 1 0 10A5 5 0 1 1 7 2M11 11l3 3";
 const TASKS_ICON = "M4 2.5h8A1.5 1.5 0 0 1 13.5 4v8a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 12V4A1.5 1.5 0 0 1 4 2.5zM5.5 8.2l1.8 1.8 3.2-3.8";
 const UNTAGGED_ICON = "M3 3h5.5l4.5 4.5-5.5 5.5L3 8.5zM6 6h.01";
 const TRASH_ICON = "M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4";
@@ -73,7 +75,7 @@ function SidebarIcon() {
 function FixedRow(props: { name: string; path: string; color: string; count: number; current: boolean; onClick: () => void }) {
   return (
     <button class="row" aria-current={props.current} onClick={props.onClick}>
-      <span class="tile" style={{ width: "24px", height: "24px", borderRadius: "6px", background: props.color }}>
+      <span class="tile" style={{ width: "22px", height: "22px", borderRadius: "6px", background: props.color }}>
         <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true">
           <path d={props.path} stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
@@ -141,6 +143,9 @@ export function App() {
   const [openText, setOpenText] = useState<Set<string>>(new Set());
   const [badVideos, setBadVideos] = useState<Set<string>>(new Set());
   const [fresh, setFresh] = useState<string | null>(null);
+  // The post just written, while it slides into the list.
+  const [arrived, setArrived] = useState("");
+  const arrivedTimer = useRef<number | undefined>(undefined);
   // Keep only unfinished replies mounted, including any uploads in progress.
   const drafts = useRef(new Map<string, Context>());
   const [replyTo, setReplyTo] = useState<string>();
@@ -194,7 +199,7 @@ export function App() {
   const showToast = (text: string, undo?: () => void) => {
     clearTimeout(toastTimer.current);
     setToast({ text, undo });
-    toastTimer.current = window.setTimeout(() => setToast(null), undo ? 3000 : 2500);
+    toastTimer.current = window.setTimeout(() => setToast(null), undo ? 5000 : 2200);
   };
 
   const sidebarVersion = useRef(0);
@@ -498,6 +503,10 @@ export function App() {
       || p.tags.some((id) => id === view || (viewTag && isNestedUnder(byId.get(id)?.name ?? "", viewTag.name)));
     if (!p.title && !matches) setView("activities");
     listToTop();
+    // Once only: the list plays its animations again whenever it comes back.
+    setArrived(p.id);
+    clearTimeout(arrivedTimer.current);
+    arrivedTimer.current = window.setTimeout(() => setArrived(""), 1500);
   };
 
   // Keep the handler stable so selecting a row doesn't re-render every post's Markdown.
@@ -517,7 +526,18 @@ export function App() {
   };
 
   const toggleFavorite = (p: Post) => Posts.setFavorite(p.id, !p.favorite).catch((e) => showToast(message(e)));
-  const togglePin = (p: Post) => Posts.setPinned(p.id, !p.pinned).catch((e) => showToast(message(e)));
+  // Pinning moves the post, maybe out of sight: say where it went.
+  const togglePin = (p: Post) =>
+    Posts.setPinned(p.id, !p.pinned).then(() => showToast(p.pinned ? "Unpinned" : "Pinned to the top"), (e) => showToast(message(e)));
+
+  const undelete = async (ids: string[]) => {
+    setToast(null);
+    try {
+      for (const id of ids) await Posts.restore(id);
+    } catch (e) {
+      showToast(message(e));
+    }
+  };
 
   const removePosts = async (ids: Set<string>) => {
     if (!ids.size || deleting) return;
@@ -527,6 +547,8 @@ export function App() {
       for (const id of ids) kept.current.delete(id);
       setReplyTo((id) => id && ids.has(id) ? undefined : id);
       setSelection(null);
+      const gone = [...ids];
+      showToast(gone.length > 1 ? `Moved ${gone.length} items to Trash` : "Moved to Trash", () => undelete(gone));
     } catch (e) {
       showToast(message(e));
     } finally {
@@ -660,7 +682,7 @@ export function App() {
   // Mark what was searched for, in the list and in the thread opened from it.
   useEffect(() => highlight(terms), [terms, posts, thread, trashed, shownView, openText, editing, writing, listOnly]);
 
-  const content = (p: Post, author: string) => {
+  const content = (p: Post, author: string, fold?: "wide" | "narrow") => {
     // An article's text places its files; those it doesn't show after it, as a post's do.
     const placed = p.title ? mediaRefs(p.body) : [];
     const loose = placed.length ? p.attachments.filter((a) => !placed.includes(a.id)) : p.attachments;
@@ -679,9 +701,11 @@ export function App() {
           </header>
         ) : null}
         {p.body ? (
-          <Markdown
+          <FoldingMarkdown
             text={p.body}
             article={!!p.title}
+            // A search shows the whole post, as a match can be anywhere in it.
+            fold={terms.length ? undefined : fold}
             host={
               p.title
                 ? {
@@ -717,10 +741,11 @@ export function App() {
           <div class="files">
             {others.map((a) =>
               a.kind === "text" ? (
-                <button
+                <PastedText
                   key={a.id}
-                  class={"file" + (openText.has(a.id) ? " open" : "")}
-                  onClick={() =>
+                  a={a}
+                  open={openText.has(a.id)}
+                  onToggle={() =>
                     setOpenText((s) => {
                       const n = new Set(s);
                       if (n.has(a.id)) n.delete(a.id);
@@ -728,28 +753,9 @@ export function App() {
                       return n;
                     })
                   }
-                >
-                  <span class="file-row">
-                    <span class="file-ext">TXT</span>
-                    <span style={{ minWidth: 0 }}>
-                      <span class="file-name">{a.name}</span>
-                      <span class="file-meta">
-                        {(a.text ?? "").split("\n").length} lines · {openText.has(a.id) ? "click to fold" : "click to read"}
-                      </span>
-                    </span>
-                  </span>
-                  <pre>{openText.has(a.id) ? a.text : (a.text ?? "").split("\n").slice(0, 4).join("\n")}</pre>
-                </button>
+                />
               ) : (
-                <button key={a.id} class="file" title="Open with the default app" onClick={() => Files.open(a.id).catch((e) => showToast(message(e)))}>
-                  <span class="file-row">
-                    <span class="file-ext">{(a.name.split(".").pop() ?? "").slice(0, 4).toUpperCase() || "FILE"}</span>
-                    <span style={{ minWidth: 0 }}>
-                      <span class="file-name">{a.name}</span>
-                      <span class="file-meta">{sizeLabel(a.size)}</span>
-                    </span>
-                  </span>
-                </button>
+                <FileRow key={a.id} a={a} onError={(e) => showToast(message(e))} />
               ),
             )}
           </div>
@@ -864,41 +870,42 @@ export function App() {
             <SidebarIcon />
           </button>
         </div>
+        <div class="search">
+          <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="7" cy="7" r="5" stroke="currentColor" stroke-width="1.6" fill="none" />
+            <path d="M11 11l3.5 3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+          <input
+            ref={searchRef}
+            type="search"
+            placeholder="Search"
+            aria-label="Search posts, comments and replies"
+            value={search}
+            onInput={(e) => setSearch(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (composing(e)) return;
+              if (e.key === "Escape") {
+                // Clears the search, then leaves the field.
+                e.preventDefault();
+                if (search) setSearch("");
+                else e.currentTarget.blur();
+              } else if (e.key === "ArrowDown" && listOnly) {
+                e.preventDefault();
+                feed.current?.querySelector<HTMLElement>(".preview-date")?.focus();
+              }
+            }}
+          />
+          <span class="hint" aria-hidden="true">⌘F</span>
+        </div>
         <div class="side-scroll" ref={sideScroll}>
-          <div class="search">
-            <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
-              <circle cx="7" cy="7" r="5" stroke="currentColor" stroke-width="1.6" fill="none" />
-              <path d="M11 11l3.5 3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-            </svg>
-            <input
-              ref={searchRef}
-              type="search"
-              placeholder="Search"
-              aria-label="Search posts, comments and replies"
-              value={search}
-              onInput={(e) => setSearch(e.currentTarget.value)}
-              onKeyDown={(e) => {
-                if (composing(e)) return;
-                if (e.key === "Escape") {
-                  // Clears the search, then leaves the field.
-                  e.preventDefault();
-                  if (search) setSearch("");
-                  else e.currentTarget.blur();
-                } else if (e.key === "ArrowDown" && listOnly) {
-                  e.preventDefault();
-                  feed.current?.querySelector<HTMLElement>(".preview-date")?.focus();
-                }
-              }}
-            />
-          </div>
           <div class="list">
-            <FixedRow name={VIEW_NAMES.activities} path={ALL_ICON} color="light-dark(#2b2b30, #5b5b66)" count={counts.activities} current={view === "activities"} onClick={() => go("activities")} />
-            <FixedRow name={VIEW_NAMES.posts} path={POSTS_ICON} color="light-dark(#5a5a60, #6c6c74)" count={counts.posts} current={view === "posts"} onClick={() => go("posts")} />
-            <FixedRow name={VIEW_NAMES.articles} path={ARTICLE_ICON} color="#b5532f" count={counts.articles} current={articles} onClick={() => go("articles")} />
-            <FixedRow name={VIEW_NAMES.favorites} path={FAVORITE_ICON} color="#93601b" count={counts.favorites} current={favorites} onClick={() => go("favorites")} />
-            <FixedRow name={VIEW_NAMES.tasks} path={TASKS_ICON} color="#3a7d5c" count={counts.tasks} current={tasks} onClick={() => go("tasks")} />
-            <FixedRow name={VIEW_NAMES.untagged} path={UNTAGGED_ICON} color="#8e8e93" count={counts.untagged} current={view === "untagged"} onClick={() => go("untagged")} />
-            <FixedRow name={VIEW_NAMES.trash} path={TRASH_ICON} color="#636366" count={counts.trash} current={trash} onClick={() => go("trash")} />
+            <FixedRow name={VIEW_NAMES.activities} path={ALL_ICON} color="light-dark(#e05730, #e8683f)" count={counts.activities} current={view === "activities"} onClick={() => go("activities")} />
+            <FixedRow name={VIEW_NAMES.posts} path={POSTS_ICON} color="#5f7fa8" count={counts.posts} current={view === "posts"} onClick={() => go("posts")} />
+            <FixedRow name={VIEW_NAMES.articles} path={ARTICLE_ICON} color="#c08a2c" count={counts.articles} current={articles} onClick={() => go("articles")} />
+            <FixedRow name={VIEW_NAMES.favorites} path={FAVORITE_ICON} color="#d0486a" count={counts.favorites} current={favorites} onClick={() => go("favorites")} />
+            <FixedRow name={VIEW_NAMES.tasks} path={TASKS_ICON} color="#3f9b6c" count={counts.tasks} current={tasks} onClick={() => go("tasks")} />
+            <FixedRow name={VIEW_NAMES.untagged} path={UNTAGGED_ICON} color="light-dark(#9a9aa0, #77777e)" count={counts.untagged} current={view === "untagged"} onClick={() => go("untagged")} />
+            <FixedRow name={VIEW_NAMES.trash} path={TRASH_ICON} color="light-dark(#77777d, #5f5f66)" count={counts.trash} current={trash} onClick={() => go("trash")} />
           </div>
           <div class="list">
             <div class="list-head">
@@ -920,7 +927,7 @@ export function App() {
             />
             {!tags.length ? (
               <button class="row" onClick={() => setEditor({})}>
-                <span class="tile" style={{ width: "28px", height: "28px", borderRadius: "7px", border: "1px dashed var(--faint)", boxShadow: "none", color: "var(--muted)" }}>
+                <span class="tile" style={{ width: "22px", height: "22px", borderRadius: "6px", border: "1px dashed var(--faint)", boxShadow: "none", color: "var(--muted)" }}>
                   +
                 </span>
                 <span class="name" style={{ color: "var(--muted)" }}>
@@ -929,6 +936,8 @@ export function App() {
               </button>
             ) : null}
           </div>
+        </div>
+        <div class="side-foot">
           <Heatmap days={days} range={range} onChange={(next) => {
             setLinked("");
             setSelected("");
@@ -985,54 +994,37 @@ export function App() {
           ref={feed}
           onScroll={(e) => {
             const el = e.currentTarget;
+            el.parentElement!.toggleAttribute("data-scrolled", el.scrollTop > 2);
             if (listOnly) listScroll.current = el.scrollTop;
             if (el.scrollHeight - el.scrollTop - el.clientHeight < 300 && loaded && hasMore) loadOlder();
           }}
         >
           {loaded && !posts.length ? (
-            <div class="empty">
-              {query ? (
-                <>
-                  <strong>No posts match “{query}”</strong>
-                  {dated ? "Try fewer words, or another date." : "Try fewer words, or switch views."}
-                </>
-              ) : trash && !dated ? (
-                <>
-                  <strong>Trash is empty</strong>Deleted posts stay here for 30 days.
-                </>
-              ) : dated ? (
-                <>
-                  <strong>Nothing written {rangePhrase(range)}</strong>
-                  Pick another date, or clear it.
-                </>
-              ) : favorites ? (
-                <>
-                  <strong>No favorites yet</strong>Click the heart on a post to add it here.
-                </>
-              ) : tasks ? (
-                <>
-                  <strong>Nothing to do</strong>Write a line like “- [ ] call the bank” in a post, and tick it here when it’s done.
-                </>
-              ) : articles ? (
-                <>
-                  <strong>No articles yet</strong>Choose Write article to get started.
-                </>
-              ) : viewTag ? (
-                <>
-                  <strong>No posts tagged “{viewTag.name}”</strong>Write below to add one.
-                </>
-              ) : view === "untagged" ? (
-                <strong>No untagged posts</strong>
-              ) : view === "posts" ? (
-                <>
-                  <strong>No posts yet</strong>Write anything below and press Enter.
-                </>
-              ) : (
-                <>
-                  <strong>Your first post goes below</strong>Write anything and press Enter.
-                </>
-              )}
-            </div>
+            query ? (
+              <Empty icon={SEARCH_ICON} title={`No posts match “${query}”`}>
+                {dated ? "Try fewer words, or another date." : "Try fewer words, or switch views."}
+              </Empty>
+            ) : trash && !dated ? (
+              <Empty icon={TRASH_ICON} title="Trash is empty">Deleted posts stay here for 30 days.</Empty>
+            ) : dated ? (
+              <Empty title={`Nothing written ${rangePhrase(range)}`}>Pick another date, or clear it.</Empty>
+            ) : favorites ? (
+              <Empty icon={FAVORITE_ICON} title="No favorites yet">Click the heart on a post to add it here.</Empty>
+            ) : tasks ? (
+              <Empty icon={TASKS_ICON} title="Nothing to do">
+                Write a line like “- [ ] call the bank” in a post, and tick it here when it’s done.
+              </Empty>
+            ) : articles ? (
+              <Empty icon={ARTICLE_ICON} title="No articles yet">Choose Write article to get started.</Empty>
+            ) : viewTag ? (
+              <Empty title={`No posts tagged “${viewTag.name}”`}>Write below to add one.</Empty>
+            ) : view === "untagged" ? (
+              <Empty icon={UNTAGGED_ICON} title="No untagged posts">Everything has its place.</Empty>
+            ) : view === "posts" ? (
+              <Empty title="No posts yet">Write anything below and press Enter.</Empty>
+            ) : (
+              <Empty title="Your first post goes below">Write anything and press Enter.</Empty>
+            )
           ) : null}
           {loaded && (
             <Timeline
@@ -1041,6 +1033,7 @@ export function App() {
               onTag={go}
               selected={selected}
               checked={selection?.ids}
+              fresh={arrived}
               onToggle={trash ? undefined : toggleRow}
               profile={profile}
               agents={agentByName}
@@ -1131,6 +1124,7 @@ export function App() {
           ref={detail}
           onScroll={(e) => {
             const el = e.currentTarget;
+            el.parentElement!.toggleAttribute("data-scrolled", el.scrollTop > 2);
             atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
           }}
         >
@@ -1144,7 +1138,7 @@ export function App() {
               const comment = p.id !== root;
               const name = p.author || profile.username || "You";
               const avatar = p.author ? agentByName.get(p.author)?.avatar : profile.avatar;
-              const portrait = <Avatar name={name} avatar={avatar} agent={!!p.author} size={28} />;
+              const portrait = <Avatar name={name} avatar={avatar} agent={!!p.author} size={comment ? 28 : 36} />;
               if (editing === p.id) {
                 return (
                   <article key={p.id} data-post={p.id} class={comment ? "post comment editing" : "post editing"}>
@@ -1222,7 +1216,7 @@ export function App() {
                           title={p.replies ? `${commentLabel} · ${replies}` : commentLabel}
                           onClick={() => answer(p)}
                         >
-                          <ReplyIcon size={15} />
+                          {p.replyTo ? <AnswerIcon size={16} /> : <ReplyIcon size={15} />}
                           {p.replies ? p.replies : null}
                         </button>
                       </>

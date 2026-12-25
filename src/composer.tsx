@@ -5,6 +5,7 @@ import { Files, Posts, type Agent, type Attachment, type Post, type Tag } from "
 import { TagPicker, TagOptions, canCreate, matchTags, MAX_TAG_LEN } from "./tags";
 import { composing } from "./keys";
 import { growToText } from "./grow";
+import { play } from "./motion";
 import { applyEdit, continueLine, indentFor, markFor } from "./editing";
 import { Avatar } from "./avatar";
 import { ReplyIcon } from "./icons";
@@ -165,6 +166,7 @@ export function Composer(props: {
   const [drop, setDrop] = useState(false);
   const ta = useRef<HTMLTextAreaElement | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const sendIcon = useRef<SVGSVGElement>(null);
   const caret = useRef<[number, number] | null>(null);
 
   const dirty = !!(draft || chosen.length || files.length);
@@ -343,6 +345,13 @@ export function Composer(props: {
         return;
       }
       const post = await Posts.create(input);
+      // The arrow leaves with the post, and the next one comes up from below.
+      play(sendIcon.current, [
+        { transform: "none", opacity: 1 },
+        { transform: "translateY(-22px)", opacity: 0, offset: 0.45 },
+        { transform: "translateY(22px)", opacity: 0, offset: 0.46 },
+        { transform: "none", opacity: 1 },
+      ], 420, "cubic-bezier(0.3, 0.7, 0.3, 1)");
       if (kept && draft) {
         try {
           localStorage.setItem(SENT_KEY, draft);
@@ -544,7 +553,7 @@ export function Composer(props: {
                   <img src={f.preview} alt="" />
                 ) : null}
                 <span style={{ minWidth: 0 }}>
-                  <span class="file-name" style={{ fontSize: "13px" }}>{f.name}</span>
+                  <span class="file-name" style={{ fontSize: "13px" }}><span>{f.name}</span></span>
                   <span class={f.error ? "err" : "file-meta"}>
                     {f.error ? "Couldn’t attach" : f.att ? (f.att.kind === "text" ? `${(f.att.text ?? "").split("\n").length} lines` : sizeLabel(f.att.size)) : "Adding…"}
                   </span>
@@ -643,7 +652,7 @@ export function Composer(props: {
               disabled={empty || over || busy || sending}
               onClick={send}
             >
-              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <svg ref={sendIcon} width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M8 13V3M3.5 7.5L8 3l4.5 4.5" stroke="currentColor" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
             </button>

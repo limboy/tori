@@ -70,7 +70,6 @@ export function TagList(props: {
   scroller: RefObject<HTMLElement | null>;
 }) {
   const { tree } = props;
-  const nests = useMemo(() => tree.some((n) => n.children.length), [tree]);
   const [collapsed, setCollapsed] = useState(loadCollapsed);
   const toggle = (id: string, open?: boolean) =>
     setCollapsed((c) => {
@@ -166,7 +165,7 @@ export function TagList(props: {
     const p = press.current!;
     const blocks = p.siblings.map((id) => list.current?.querySelector<HTMLElement>(`[data-branch="${CSS.escape(id)}"]`)?.getBoundingClientRect());
     p.tops = blocks.map((r) => r?.top ?? 0);
-    p.heights = blocks.map((r) => r?.height ?? 34);
+    p.heights = blocks.map((r) => r?.height ?? 31);
     p.gap = p.tops.length > 1 ? Math.max(0, p.tops[1]! - (p.tops[0]! + p.heights[0]!)) : 2;
     p.dragging = true;
     document.body.classList.add("sorting");
@@ -323,27 +322,24 @@ export function TagList(props: {
             props.onMenu(t, kb ? r.left + 12 : e.clientX, kb ? r.bottom : e.clientY);
           }}
         >
-          {nests ? (
+          <Tile tag={t} size={22} />
+          <span class="name">{node.depth ? leafName(t.name) : t.name}</span>
+          {node.children.length ? (
             <span
-              class={"twisty" + (node.children.length ? (open ? " open" : "") : " none")}
+              class={"twisty" + (open ? " open" : "")}
               aria-hidden="true"
-              title={node.children.length ? (open ? "Collapse" : "Expand") : undefined}
-              onPointerDown={(e) => node.children.length && e.stopPropagation()}
+              title={open ? "Collapse" : "Expand"}
+              onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
-                if (!node.children.length) return;
                 e.stopPropagation();
                 toggle(t.id);
               }}
             >
-              {node.children.length ? (
-                <svg width="10" height="10" viewBox="0 0 10 10">
-                  <path d="M3.5 2l3 3-3 3" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round" />
-                </svg>
-              ) : null}
+              <svg width="10" height="10" viewBox="0 0 10 10">
+                <path d="M3.5 2l3 3-3 3" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
             </span>
           ) : null}
-          <Tile tag={t} />
-          <span class="name">{node.depth ? leafName(t.name) : t.name}</span>
           <span class="count">{t.count || ""}</span>
         </button>
         {open ? <div class="tag-rows nested">{node.children.map((c) => branch(c, t.id, node.children))}</div> : null}

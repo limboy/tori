@@ -6,6 +6,9 @@ import { followLook } from "./look";
 // One page serves both windows: the Settings window opens /#settings.
 const settings = location.hash === "#settings";
 document.documentElement.classList.toggle("settings-page", settings);
+// The main window opens /#material where it has a material to show through
+// the sidebar (main.go); elsewhere the sidebar paints its own background.
+document.documentElement.classList.toggle("material", location.hash === "#material");
 followLook();
 
 // The web view's own right-click menu (Reload, Inspect Element…) isn't

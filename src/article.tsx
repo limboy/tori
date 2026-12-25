@@ -91,16 +91,18 @@ export function ArticleCard({
   const text = (!seen && around(plain(post.body), terms)) || opening;
   const cover = coverOf(post.body, post.attachments);
   return (
-    <a class={"article-card" + (cover ? " with-cover" : "")} href={`tori://post/${post.id}`} onClick={onClick}>
-      {cover ? <img class="article-cover" src={cover.url} alt="" loading="lazy" decoding="async" /> : null}
-      <span class="article-kind">
-        <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true">
-          <path d={ARTICLE_ICON} stroke="currentColor" stroke-width="1.5" fill="none" stroke-linejoin="round" stroke-linecap="round" />
-        </svg>
-        Article · {readTime(post.body)}
+    <a class="article-card" href={`tori://post/${post.id}`} onClick={onClick}>
+      <span class="article-main">
+        <span class="article-title"><span>{post.title}</span></span>
+        {text ? <span class="article-excerpt"><span>{text}</span></span> : null}
+        <span class="article-kind">
+          <svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true">
+            <path d={ARTICLE_ICON} stroke="currentColor" stroke-width="1.5" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+          </svg>
+          Article · {readTime(post.body)}
+        </span>
       </span>
-      <span class="article-title">{post.title}</span>
-      {text ? <span class="article-excerpt"><span>{text}</span></span> : null}
+      {cover ? <img class="article-cover" src={cover.url} alt="" loading="lazy" decoding="async" /> : null}
     </a>
   );
 }

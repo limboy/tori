@@ -142,6 +142,13 @@ func main() {
 
 // openWindow opens a main window, on the thread of a post when post isn't "".
 func openWindow(post string) {
+	// On a Mac the sidebar is translucent, as in the system's own apps: the
+	// window has their material, which the page (told by its hash, see
+	// src/main.tsx) shows there and paints over everywhere else.
+	url, material := "/", mygo.VibrancyNone
+	if runtime.GOOS == "darwin" {
+		url, material = "/#material", mygo.VibrancySidebar
+	}
 	w := mygo.NewWindow(mygo.WindowOptions{
 		Title:          "Tori",
 		Width:          1120,
@@ -154,8 +161,9 @@ func openWindow(post string) {
 		// bar (16-point buttons, 18 above and below), as a unified toolbar's.
 		TrafficLightPosition: &mygo.Point{X: 20, Y: 18},
 		BackgroundColor:      "light-dark(#ffffff, #1c1c1e)", // the page's --bg in src/style.css
+		Vibrancy:             material,
 		StateKey:             "main",
-		URL:                  "/",
+		URL:                  url,
 	})
 	trackMain(w, post)
 }

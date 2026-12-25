@@ -1,11 +1,12 @@
 import type { ComponentChildren } from "preact";
-import { useMemo } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ArticleCard, readTime } from "./article";
 import { PostTags } from "./tags";
 import { Avatar } from "./avatar";
 import { Glyph, snippet } from "./composer";
-import { MoreIcon, PinIcon, ReplyIcon } from "./icons";
+import { AnswerIcon, MoreIcon, PinIcon, ReplyIcon } from "./icons";
 import { postLinks } from "./markdown";
+import { learn, sized, useLearned } from "./media";
 import { Heart } from "./thread";
 import type { Agent, Attachment, Post, Profile, Tag } from "./mygo";
 
@@ -31,18 +32,63 @@ export const clock = (ms: number) => {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
+/** A compact age, as on the iPhone: minutes and hours under a day, 1d through
+ * 7d for the week, then the date itself. */
+export function timeLabel(ms: number, now = Date.now()) {
+  const seconds = Math.max(0, Math.floor((now - ms) / 1000));
+  if (seconds < 60) return "now";
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h`;
+  if (seconds <= 7 * 86400) return `${Math.floor(seconds / 86400)}d`;
+  const d = new Date(ms);
+  return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())}`;
+}
+
+/** What a post in a timeline is headed with: its agent, or for your own
+ * replies what they are, or your name. */
+export function headline(post: Pick<Post, "author" | "replyTo" | "ref">, username: string) {
+  if (post.author) return `@${post.author}`;
+  if (post.replyTo) return post.ref && !post.ref.replyTo ? "Comment" : "Reply";
+  return username || "You";
+}
+
 type OpenPost = (id: string) => void;
 
-// The list and the reader show a post's pictures the same way: one row that
-// scrolls across, with the first click opening the viewer.
+const clamp = (n: number, min: number, max: number) => Math.min(Math.max(n, min), max);
+
+// The list and the reader show a post's pictures the same way: one keeps its
+// own shape; several sit side by side at one height, in a row that scrolls
+// across. The first click opens the viewer.
 export function ImageStrip({ images, onOpen }: { images: Attachment[]; onOpen: (url: string, all: string[]) => void }) {
-  if (!images.length) return null;
-  const urls = images.flatMap((a) => (a.url ? [a.url] : []));
+  useLearned();
+  const shown = images.filter((a) => a.url);
+  if (!shown.length) return null;
+  const urls = shown.map((a) => a.url!);
+  const ratio = (a: Attachment) => {
+    const size = sized(a);
+    return size ? size.w / size.h : 1.5;
+  };
+  const one = shown.length === 1;
+  const height = ratio(shown[0]!) > 1 ? 192 : 256;
+  const box = (a: Attachment) => {
+    // A very long or wide picture is cropped, rather than shown as a sliver.
+    const r = one ? clamp(ratio(a), 0.6, 3) : clamp(ratio(a), 0.5, 2);
+    return one ? { width: `min(100%, ${Math.min(460, 400 * r)}px)`, aspectRatio: String(r) } : { width: `${height * r}px`, height: `${height}px` };
+  };
   return (
-    <div class={"images" + (images.length === 1 ? " one" : "")}>
-      {images.map((a) => (
-        <button key={a.id} onClick={() => a.url && onOpen(a.url, urls)} aria-label={`Open ${a.name}`}>
-          <img src={a.url} alt={a.name} loading="lazy" />
+    <div class={"images" + (one ? " one" : "")}>
+      {shown.map((a) => (
+        <button key={a.id} style={box(a)} onClick={() => onOpen(a.url!, urls)} aria-label={`Open ${a.name}`}>
+          <img
+            src={a.url}
+            alt={a.name}
+            loading="lazy"
+            decoding="async"
+            onLoad={(e) => {
+              const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
+              if (w && h && !a.width) learn(a.id, w, h);
+            }}
+          />
         </button>
       ))}
     </div>
@@ -62,7 +108,7 @@ export function ReferenceCard({ post, replying, onOpen }: { post?: Post; replyin
           {replying && "Replying to · "}
           {post.author ? `@${post.author} · ` : ""}
           {post.title ? `Article · ${readTime(post.body)} · ` : ""}
-          {dayLabel(post.createdAt)} · {clock(post.createdAt)}
+          {timeLabel(post.createdAt)}
         </span>
         <span class={"ref-text" + (post.title ? " ref-title" : "")}><span>{snippet(post)}</span></span>
       </span>
@@ -88,6 +134,8 @@ type TimelineProps = {
   onTag: (id: string) => void;
   selected: string;
   checked?: Set<string>;
+  /** The post just written, which slides in. */
+  fresh?: string;
   onToggle?: (id: string, shift: boolean) => void;
   profile: Profile;
   agents: Map<string, Agent>;
@@ -100,15 +148,16 @@ type TimelineProps = {
   onReply: (post: Post) => void;
   onRestore?: (post: Post) => void;
   onDeleteForever?: (post: Post) => void;
-  renderContent: (post: Post, author: string) => ComponentChildren;
+  /** Fold says how wide the column is, to cut a long post to. */
+  renderContent: (post: Post, author: string, fold: "wide" | "narrow") => ComponentChildren;
   renderRuns?: (post: Post) => ComponentChildren;
   renderReply?: (post: Post) => ComponentChildren;
   /** The words searched for, which an article's card shows in context. */
   terms: string[];
 };
 
-function Preview(props: Omit<TimelineProps, "posts"> & { post: Post; tabbable: boolean }) {
-  const { post, selected, profile, agents, deleted, menuId, onMenu, onSelect, onOpen, onFavorite, onReply, onRestore, onDeleteForever, renderContent, renderRuns, renderReply, terms, tabbable } = props;
+function Preview(props: Omit<TimelineProps, "posts"> & { post: Post; tabbable: boolean; fold: "wide" | "narrow" }) {
+  const { post, selected, profile, agents, deleted, menuId, onMenu, onSelect, onOpen, onFavorite, onReply, onRestore, onDeleteForever, renderContent, renderRuns, renderReply, terms, tabbable, fold } = props;
   const { title, author, replyTo, createdAt, pinned } = post;
   const checked = props.checked?.has(post.id);
   const who = author || profile.username || "You";
@@ -117,7 +166,7 @@ function Preview(props: Omit<TimelineProps, "posts"> & { post: Post; tabbable: b
   const commentLabel = post.replyTo ? "Reply" : "Comment";
   return (
     <article
-      class={menuId === post.id ? "preview menu-open" : "preview"}
+      class={"preview" + (menuId === post.id ? " menu-open" : "") + (props.fresh === post.id ? " fresh" : "")}
       aria-current={selected === post.id}
       data-checked={checked}
       onClick={checked !== undefined && props.onToggle ? (e) => {
@@ -127,9 +176,8 @@ function Preview(props: Omit<TimelineProps, "posts"> & { post: Post; tabbable: b
     >
       <div class="post-head">
         {checked !== undefined && <span class="preview-check" aria-hidden="true" />}
-        <Avatar agent={!!author} name={who} avatar={avatar} size={28} />
-        <strong class="author">{who}</strong>
-        {pinned && <span class="preview-pin" aria-label="Pinned" title="Pinned"><PinIcon size={13} /></span>}
+        <Avatar agent={!!author} name={who} avatar={avatar} size={36} />
+        <strong class="author">{headline(post, profile.username)}</strong>
         <a
           class="preview-date"
           href={`tori://post/${post.id}`}
@@ -152,9 +200,10 @@ function Preview(props: Omit<TimelineProps, "posts"> & { post: Post; tabbable: b
           } : undefined}
         >
           <time dateTime={new Date(createdAt).toISOString()}>
-            {dayLabel(createdAt)} · {clock(createdAt)}
+            {timeLabel(createdAt)}
           </time>
         </a>
+        {pinned && <span class="preview-pin" role="img" aria-label="Pinned" title="Pinned"><PinIcon size={12} /></span>}
       </div>
       <div class="preview-details" inert={checked !== undefined}>
         {replyTo && <ReferenceCard post={post.ref} replying onOpen={onOpen} />}
@@ -170,7 +219,7 @@ function Preview(props: Omit<TimelineProps, "posts"> & { post: Post; tabbable: b
                 else onSelect(post.id);
               }}
             />
-          ) : renderContent(post, who)}
+          ) : renderContent(post, who, fold)}
         </div>
         <LinkedPosts post={post} onOpen={onOpen} />
         <PostTags ids={post.tags} tags={props.tags} onTag={props.onTag} />
@@ -184,7 +233,7 @@ function Preview(props: Omit<TimelineProps, "posts"> & { post: Post; tabbable: b
             ) : null
           ) : (
             <>
-              <Heart post={post} onClick={() => onFavorite(post)} />
+              <Heart post={post} size={16} onClick={() => onFavorite(post)} />
               <button
                 type="button"
                 class="act stat"
@@ -192,7 +241,7 @@ function Preview(props: Omit<TimelineProps, "posts"> & { post: Post; tabbable: b
                 title={post.replies ? `${commentLabel} · ${replies}` : commentLabel}
                 onClick={() => onReply(post)}
               >
-                <ReplyIcon size={15} />
+                {post.replyTo ? <AnswerIcon size={17} /> : <ReplyIcon size={16} />}
                 {post.replies ? post.replies : null}
               </button>
             </>
@@ -225,7 +274,7 @@ function Preview(props: Omit<TimelineProps, "posts"> & { post: Post; tabbable: b
                   onMenu(post.id, e.currentTarget);
                 }}
               >
-                <MoreIcon />
+                <MoreIcon size={18} />
               </button>
             </span>
           ) : null}
@@ -237,9 +286,22 @@ function Preview(props: Omit<TimelineProps, "posts"> & { post: Post; tabbable: b
   );
 }
 
+/** A list this wide, in CSS pixels, holds about twice a phone's text to a line. */
+const WIDE = 600;
+
 export function Timeline({ posts, ...props }: TimelineProps) {
+  const list = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(true);
+  useLayoutEffect(() => {
+    const el = list.current!;
+    const measure = () => el.clientWidth && setWide(el.clientWidth >= WIDE);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
   return (
-    <div onKeyDown={(e) => {
+    <div ref={list} class="rows" onKeyDown={(e) => {
       const row = e.target as HTMLElement;
       if (!row.matches(".preview-date")) return;
       const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
@@ -252,7 +314,7 @@ export function Timeline({ posts, ...props }: TimelineProps) {
       next?.focus({ preventScroll: true });
     }}>
       {posts.map((post) => (
-        <Preview key={post.id} post={post} {...props} tabbable={(props.selected || posts[0]?.id) === post.id} />
+        <Preview key={post.id} post={post} {...props} fold={wide ? "wide" : "narrow"} tabbable={(props.selected || posts[0]?.id) === post.id} />
       ))}
     </div>
   );

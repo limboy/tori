@@ -92,13 +92,13 @@ const TALL = 560;
 // a set lays itself out by them as soon as they are known.
 const learned = new Map<string, { w: number; h: number }>();
 const listeners = new Set<() => void>();
-function learn(id: string, w: number, h: number) {
+export function learn(id: string, w: number, h: number) {
   if (learned.has(id)) return;
   learned.set(id, { w, h });
   listeners.forEach((f) => f());
 }
 /** Renders again when a size is learned. */
-function useLearned() {
+export function useLearned() {
   const [, bump] = useState(0);
   useEffect(() => {
     const f = () => bump((n) => n + 1);
@@ -107,7 +107,7 @@ function useLearned() {
   }, []);
 }
 
-const sized = (a?: Attachment) => (a?.width && a.height ? { w: a.width, h: a.height } : a ? (learned.get(a.id) ?? null) : null);
+export const sized = (a?: Attachment) => (a?.width && a.height ? { w: a.width, h: a.height } : a ? (learned.get(a.id) ?? null) : null);
 
 /** A picture, sized from what is known of it until it loads. */
 function Picture({ a, host, cls, style }: { a: Attachment; host: MediaHost; cls: string; style?: Record<string, string> }) {
@@ -132,18 +132,57 @@ function Picture({ a, host, cls, style }: { a: Attachment; host: MediaHost; cls:
   );
 }
 
+const DOC = "M3.5 1.5h5.3L12.5 5.2v9.3h-9zM8.7 1.7v3.6h3.6";
+const FILE_ICONS: [RegExp, string][] = [
+  [/^audio\//, "M2 6.5v3M5 4v8M8 2v12M11 5v6M14 6.5v3"],
+  [/^application\/pdf$/, "M4.5 1.5h7a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 3 13V3a1.5 1.5 0 0 1 1.5-1.5zM5.3 6.5l1-2.5 1 2.5M9 4.3h1.7M9 6.3h1.7M5.3 12l1.900-2.800 1.400 1.600.8-.8 1.3 2z"],
+  [/zip|compressed/, DOC + "M6.5 3v1M6.5 5.5v1M6.5 8v1M5.7 10.5h1.6v2h-1.6z"],
+  [/^text\//, DOC + "M5.5 8h5M5.5 10h5M5.5 12h3"],
+];
+
 /** A file that is neither picture nor video: a row that opens it elsewhere. */
-function FileRow({ a }: { a: Attachment }) {
-  const ext = (a.name.split(".").pop() ?? "").slice(0, 4).toUpperCase() || "FILE";
+export function FileRow({ a, onError }: { a: Attachment; onError?: (e: unknown) => void }) {
+  const icon = FILE_ICONS.find(([mime]) => mime.test(a.mime))?.[1] ?? DOC;
   return (
-    <button class="file media-file" onClick={() => Files.open(a.id).catch(() => {})}>
-      <span class="file-row">
-        <span class="file-ext">{ext}</span>
-        <span style={{ minWidth: 0 }}>
-          <span class="file-name">{a.name}</span>
-          <span class="file-meta">{sizeLabel(a.size)} · click to open</span>
-        </span>
+    <button class="file" title="Open with the default app" onClick={() => Files.open(a.id).catch((e) => onError?.(e))}>
+      <span class="file-icon">
+        <svg width="24" height="24" viewBox="0 0 16 16" aria-hidden="true">
+          <path d={icon} stroke="currentColor" stroke-width="1.1" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
       </span>
+      <span class="file-text">
+        <FileName name={a.name} />
+        <span class="file-meta">{sizeLabel(a.size)}</span>
+      </span>
+    </button>
+  );
+}
+
+/** A file's name, shortened in the middle so its extension stays in sight. */
+function FileName({ name }: { name: string }) {
+  const at = name.length > 24 ? name.length - 10 : name.length;
+  return (
+    <span class="file-name" title={name}>
+      <span>{name.slice(0, at)}</span>
+      {at < name.length ? <span>{name.slice(at)}</span> : null}
+    </span>
+  );
+}
+
+/** A long pasted text, folded until clicked. */
+export function PastedText({ a, open, onToggle }: { a: Attachment; open: boolean; onToggle: () => void }) {
+  return (
+    <button class={"file pasted" + (open ? " open" : "")} aria-expanded={open} onClick={onToggle}>
+      <span class="pasted-head">
+        <svg width="20" height="18" viewBox="0 0 20 18" aria-hidden="true">
+          <path d="M1 2h18M1 6.7h12M1 11.3h18M1 16h12" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linecap="round" />
+        </svg>
+        <span class="file-name"><span>{a.name}</span></span>
+        <svg class="pasted-chevron" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M3 5.5l5 5 5-5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </span>
+      <span class="pasted-text">{a.text}</span>
     </button>
   );
 }

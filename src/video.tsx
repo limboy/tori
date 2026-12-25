@@ -11,8 +11,8 @@ type FullscreenVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void }
 const MAX_W = 460;
 const MAX_H = 340;
 
-/** A video in a post: its first frame until played, with a round play
- * button at the bottom left, a seek bar while it plays, and a fullscreen
+/** A video in a post: its first frame with a play button over the middle
+ * until played, then a round button at the bottom left, a seek bar while it plays, and a fullscreen
  * button at the bottom right. WebKit's own controls can't be moved or
  * restyled, so these stand in for them; fullscreen uses the system's.
  *
@@ -67,7 +67,7 @@ export function Video(props: {
   const box = size ? { width: `min(100%, ${maxW}px, ${size.w}px, ${(maxH * size.w) / size.h}px)` } : undefined;
 
   return (
-    <div class={"video" + (playing ? " playing" : "") + (size ? " sized" : " sizing")} style={box}>
+    <div class={"video" + (playing ? " playing" : "") + (started ? " started" : "") + (size ? " sized" : " sizing")} style={box}>
       <video
         ref={ref}
         style={size ? { aspectRatio: `${size.w} / ${size.h}` } : undefined}
@@ -91,7 +91,14 @@ export function Video(props: {
         onDurationChange={(e) => setDuration(e.currentTarget.duration || 0)}
         onError={props.onError}
       />
-      <div class="vc">
+      {started ? null : (
+        <button class="video-play" aria-label="Play" title="Play" onClick={toggle}>
+          <svg width="28" height="28" viewBox="0 0 16 16" aria-hidden="true">
+            <path d={PLAY} fill="currentColor" stroke="currentColor" stroke-width="0.6" stroke-linejoin="round" />
+          </svg>
+        </button>
+      )}
+      <div class="vc" hidden={!started}>
         <button aria-label={label} title={label} onClick={toggle}>
           <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
             <path d={playing ? PAUSE : PLAY} fill="currentColor" stroke="currentColor" stroke-width="0.6" stroke-linejoin="round" />

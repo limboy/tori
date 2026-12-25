@@ -35,7 +35,7 @@ export function PostTags({ ids, tags, onTag }: { ids: string[]; tags: Map<string
         const tag = tags.get(id);
         return tag && (
           <button key={id} class="tag-pill" onClick={() => onTag(id)} title={`Show ${tag.name}`}>
-            <Tile tag={tag} size={20} soft />
+            <Tile tag={tag} size={18} soft />
             <span class="tag-name">{tag.name}</span>
           </button>
         );

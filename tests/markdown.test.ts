@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { Markdown, openTasks, parse } from "../src/markdown";
+import { Markdown, foldOf, openTasks, parse } from "../src/markdown";
 
 test("indented list lines nest under the item above, by relative indent", () => {
   const blocks = parse("- one\n  - two\n    - three\n- back\n\n1. first\n    - child");
@@ -43,11 +43,31 @@ test("open tasks includes nested task items", () => {
   expect(openTasks(body)).toBe(3);
 });
 
-test("an item's text has its own element when a list is nested under it", () => {
+test("an item's text has its own element, apart from a list nested under it", () => {
   // WebKit doesn't paint search highlights in text that sits next to a block.
   const root = Markdown({ text: "- 几点感想：\n  - 多注意\n- last" }) as any;
-  const items = root.props.children[0].props.children;
+  const items = root.props.children.flat()[0].props.children;
   expect(items[0].props.children[0].type).toBe("div");
   expect(items[0].props.children[0].props.children).toEqual(["几点感想："]);
-  expect(items[1].props.children[0]).toEqual(["last"]);
+  expect(items[1].props.children[0].props.children).toEqual(["last"]);
+});
+
+test("a numbered list keeps the number it starts at", () => {
+  expect(parse("3. three\n4. four")).toMatchObject([{ t: "ol", start: 3 }]);
+  expect(parse("1. one")[0]).not.toHaveProperty("start");
+});
+
+test("long posts are cut after about twelve lines, short ones never", () => {
+  const cut = (body: string, wide = true) => foldOf(parse(body), wide);
+  const items = (n: number) => Array.from({ length: n }, (_, i) => `- item ${i}`).join("\n");
+  expect(cut(items(17))).toBeNull();
+  expect(cut(items(18))).toEqual({ count: 12, lines: 1 });
+  // Nested items count as they come.
+  expect(cut("- a\n  - b\n" + items(16))).toEqual({ count: 12, lines: 1 });
+  // One long paragraph is cut within it, sooner in a narrow column.
+  expect(cut("x".repeat(84 * 17))).toBeNull();
+  expect(cut("x".repeat(84 * 17), false)).toEqual({ count: 1, lines: 12 });
+  expect(cut("short\n\n" + "x".repeat(84 * 20))).toEqual({ count: 2, lines: 11 });
+  // A Chinese character is as wide as two Latin ones.
+  expect(cut("字".repeat(42 * 18))).toEqual({ count: 1, lines: 12 });
 });

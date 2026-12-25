@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
 import type { Post } from "./mygo";
-import { LikeIcon, ReplyIcon } from "./icons";
+import { AnswerIcon, LikeIcon } from "./icons";
+import { play } from "./motion";
 
 type RenderPost = (post: Post, showRef: boolean) => ComponentChildren;
 
@@ -75,7 +76,11 @@ export function Heart({ post, size = 15, onClick }: { post: Post; size?: number;
       aria-label="Favorite"
       aria-pressed={post.favorite}
       title={post.favorite ? "Remove from Favorites" : "Add to Favorites"}
-      onClick={onClick}
+      onClick={(e) => {
+        const beat = post.favorite ? [1, 0.8, 1] : [1, 0.7, 1.35, 0.95, 1];
+        play(e.currentTarget.querySelector("svg"), beat.map((s) => ({ transform: `scale(${s})` })), post.favorite ? 180 : 380);
+        onClick();
+      }}
     >
       <LikeIcon size={size} filled={post.favorite} />
     </button>
@@ -87,7 +92,7 @@ export function CommentActions({ post, onFavorite, onReply }: { post: Post; onFa
     <>
       <Heart post={post} onClick={onFavorite} />
       <button class="act reply" aria-label="Reply" title="Reply" onClick={onReply}>
-        <ReplyIcon size={15} />
+        <AnswerIcon size={16} />
       </button>
     </>
   );

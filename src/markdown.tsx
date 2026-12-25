@@ -5,12 +5,14 @@
 // post can't inject markup. Articles place their pictures and videos too,
 // alone or in sets (see media.tsx).
 import type { ComponentChildren } from "preact";
+import { useState } from "preact/hooks";
 import { MediaFigure, MediaSet, UPLOADING, Uploading, refOf, setClose, setOpen, type MediaHost, type Ref } from "./media";
 
 /** A list item; a task's has done, and the line of the body it is on. */
 type Item = { text: string; done?: boolean; line: number; children: ListBlock[] };
-/** A list and the items in it, with any lists nested under its items. */
-type ListBlock = { t: "ul" | "ol"; items: Item[] };
+/** A list and the items in it, with any lists nested under its items. A
+ * numbered list that doesn't start at 1 has the number it starts at. */
+type ListBlock = { t: "ul" | "ol"; items: Item[]; start?: number };
 
 type Block =
   | { t: "p"; text: string }
@@ -118,15 +120,19 @@ export function parse(src: string, article = false): Block[] {
       const item: Item = task
         ? { text: task[2] ?? "", done: task[1] !== " ", line: n, children: [] }
         : { text, line: n, children: [] };
+      const newList = (): ListBlock => {
+        const start = Number(li[3] ?? 1);
+        return start === 1 ? { t, items: [item] } : { t, items: [item], start };
+      };
       let top = lists[lists.length - 1];
       if (!top) {
-        const list: ListBlock = { t, items: [item] };
+        const list = newList();
         out.push(list);
         lists.push({ indent, list, owner: null, last: item });
       } else if (indent > top.indent) {
         // A deeper line nests its list under the item just above.
         const owner = top.last!;
-        const list: ListBlock = { t, items: [item] };
+        const list = newList();
         owner.children.push(list);
         lists.push({ indent, list, owner, last: item });
       } else {
@@ -134,12 +140,12 @@ export function parse(src: string, article = false): Block[] {
         top = lists[lists.length - 1]!;
         if (indent > top.indent) {
           const owner = top.last!;
-          const list: ListBlock = { t, items: [item] };
+          const list = newList();
           owner.children.push(list);
           lists.push({ indent, list, owner, last: item });
         } else if (t !== top.list.t) {
           // A different marker starts a new list beside the old one.
-          const list: ListBlock = { t, items: [item] };
+          const list = newList();
           if (top.owner) top.owner.children.push(list);
           else out.push(list);
           lists[lists.length - 1] = { indent: top.indent, list, owner: top.owner, last: item };
@@ -217,7 +223,8 @@ function inlineOf(text: string, onOpenPost?: (id: string) => void, inList = fals
           </a>,
         );
     } else if (s.startsWith("tori:")) {
-      out.push(postLink(s, s, onOpenPost));
+      // The card under the text shows which.
+      out.push(postLink(s, "Post", onOpenPost));
     } else if (inList) {
       out.push(s);
     } else {
@@ -282,12 +289,55 @@ export function openTasks(src: string) {
   return n;
 }
 
+/** Where a long post is cut in a timeline: how many of its paragraphs and
+ * list items show, and how many lines of the last one. */
+export type Fold = { count: number; lines: number };
+
+const FOLD_LINES = 12;
+// Showing this little more isn't worth a click.
+const FOLD_SLACK = 5;
+
+/** About how many lines a text takes, where a Chinese character is as wide as two Latin ones. */
+const linesOf = (text: string, width: number) =>
+  text.split("\n").reduce((sum, line) => {
+    let units = 0;
+    for (const c of line) units += c.codePointAt(0)! >= 0x2e80 ? 2 : 1;
+    return sum + Math.max(1, Math.ceil(units / width));
+  }, 0);
+
+/** Where to cut a post in a timeline, as the iPhone app does (BodyText.swift),
+ * or null when it is short enough to show whole. */
+export function foldOf(blocks: Block[], wide: boolean): Fold | null {
+  const width = wide ? 84 : 42;
+  const heights: number[] = [];
+  const add = (list: ListBlock) => {
+    for (const it of list.items) {
+      heights.push(linesOf(it.text, width));
+      it.children.forEach(add);
+    }
+  };
+  for (const b of blocks) {
+    if (b.t === "ul" || b.t === "ol") add(b);
+    else heights.push("text" in b ? linesOf(b.text, width) : 1);
+  }
+  if (heights.reduce((a, b) => a + b, 0) <= FOLD_LINES + FOLD_SLACK) return null;
+  let left = FOLD_LINES;
+  let count = 0;
+  for (const height of heights) {
+    count++;
+    if (height >= left) break;
+    left -= height;
+  }
+  return { count, lines: Math.max(1, left) };
+}
+
 /**
  * Post text. With onToggle, tasks can be ticked: it gets the line of the
  * body the task is on and whether it is now done. onOpenPost opens the post
  * a post link names. A line that is only a link to one of cards is left
  * out: that post shows as a card under the text. An article's text also has
- * headings and rules.
+ * headings and rules. With fold, a long post is cut short, under a button
+ * that calls onExpand: "wide" or "narrow", for the column it is in.
  */
 export function Markdown({
   text,
@@ -297,6 +347,8 @@ export function Markdown({
   article,
   inList,
   host,
+  fold,
+  onExpand,
 }: {
   text: string;
   onToggle?: (line: number, done: boolean) => void;
@@ -307,73 +359,99 @@ export function Markdown({
   inList?: boolean;
   /** An article's attachments, which its text places. */
   host?: MediaHost;
+  fold?: "wide" | "narrow";
+  onExpand?: () => void;
 }) {
   const media = host ?? { files: new Map() };
   const inline = (s: string) => inlineOf(s, onOpenPost, inList);
+  const blocks = parse(cards?.length ? withoutLinkLines(text, cards) : text, article);
+  if (!blocks.length) return null;
+  const cut = fold ? foldOf(blocks, fold === "wide") : null;
+  // The paragraphs and list items so far, to stop where the post is cut.
+  let shown = 0;
+  const past = () => !!cut && shown >= cut.count;
+  /** What the next one takes to show only its first lines, if it is the last. */
+  const clamp = (cls = "") => {
+    const last = !!cut && ++shown === cut.count;
+    return { class: (cls + (last ? " clamp" : "")).trim() || undefined, style: last ? { "--lines": String(cut.lines) } : undefined };
+  };
   const list = (b: ListBlock, key: string | number): ComponentChildren => {
+    if (past()) return null;
     const List = b.t;
     const tasks = b.items.every((it) => it.done !== undefined);
     return (
-      <List key={key} class={tasks ? "tasks" : undefined}>
-        {b.items.map((it) => (
-          <li key={it.line} class={it.done === undefined ? undefined : "task" + (it.done ? " done" : "")}>
-            {it.done === undefined ? (
-              // Beside a nested list the text needs its own box: WebKit
-              // doesn't paint search highlights in text next to a block.
-              it.children.length ? <div>{inline(it.text)}</div> : inline(it.text)
-            ) : (
-              <div class="task-row">
-                {inList && !onToggle ? (
-                  <span>{it.done ? "☑" : "☐"}</span>
-                ) : (
-                  <input
-                    type="checkbox"
-                    checked={it.done}
-                    disabled={!onToggle}
-                    aria-label={it.text || "Task"}
-                    onChange={(e) => onToggle?.(it.line, e.currentTarget.checked)}
-                  />
-                )}
-                <span class="task-text">{inline(it.text)}</span>
-              </div>
-            )}
-            {it.children.map((c, j) => list(c, `${it.line}-${j}`))}
-          </li>
-        ))}
+      <List
+        key={key}
+        class={tasks ? "tasks" : undefined}
+        start={b.start}
+        style={b.start === undefined ? undefined : { counterReset: `item ${b.start - 1}` }}
+      >
+        {b.items.map((it) => {
+          if (past()) return null;
+          // The text is in a box of its own: WebKit doesn't paint search
+          // highlights in text next to a block, such as a nested list.
+          const row = it.done === undefined ? (
+            <div {...clamp()}>{inline(it.text)}</div>
+          ) : (
+            <div class="task-row">
+              {inList && !onToggle ? (
+                <span>{it.done ? "☑" : "☐"}</span>
+              ) : (
+                <input
+                  type="checkbox"
+                  checked={it.done}
+                  disabled={!onToggle}
+                  aria-label={it.text || "Task"}
+                  onChange={(e) => onToggle?.(it.line, e.currentTarget.checked)}
+                />
+              )}
+              <span {...clamp("task-text")}>{inline(it.text)}</span>
+            </div>
+          );
+          return (
+            <li key={it.line} class={it.done === undefined ? undefined : "task" + (it.done ? " done" : "")}>
+              {row}
+              {it.children.map((c, j) => list(c, `${it.line}-${j}`))}
+            </li>
+          );
+        })}
       </List>
     );
   };
-  const blocks = parse(cards?.length ? withoutLinkLines(text, cards) : text, article);
-  if (!blocks.length) return null;
   return (
     <div class={"md" + (article ? " article" : "")}>
       {blocks.map((b, i) => {
+        if (past()) return null;
         switch (b.t) {
           case "h": {
             // The article's title is its h1, so its headings start at h2.
             const H = (["h2", "h3", "h4"] as const)[b.level - 1]!;
-            return <H key={i}>{inline(b.text)}</H>;
+            return <H key={i} {...clamp()}>{inline(b.text)}</H>;
           }
           case "hr":
+            clamp();
             return <hr key={i} />;
           case "media":
+            clamp();
             return <MediaFigure key={i} r={b.ref} host={media} />;
           case "set":
+            clamp();
             return <MediaSet key={i} refs={b.refs} rows={b.rows} host={media} />;
           case "uploading":
+            clamp();
             return <Uploading key={i} />;
           case "p":
-            return <p key={i}>{inline(b.text)}</p>;
+            return <p key={i} {...clamp()}>{inline(b.text)}</p>;
           case "quote":
             return (
               <blockquote key={i}>
-                <span>{inline(b.text)}</span>
+                <span {...clamp()}>{inline(b.text)}</span>
               </blockquote>
             );
           case "code":
             return (
               <pre key={i}>
-                <code>{b.text}</code>
+                <code {...clamp()}>{b.text}</code>
               </pre>
             );
           case "ul":
@@ -381,6 +459,17 @@ export function Markdown({
             return list(b, i);
         }
       })}
+      {cut ? (
+        <button type="button" class="show-more" onClick={onExpand}>
+          Show More
+        </button>
+      ) : null}
     </div>
   );
+}
+
+/** Post text that opens in place, once its "Show More" is clicked. */
+export function FoldingMarkdown({ fold, ...props }: Omit<Parameters<typeof Markdown>[0], "onExpand">) {
+  const [expanded, setExpanded] = useState(false);
+  return <Markdown {...props} fold={expanded ? undefined : fold} onExpand={() => setExpanded(true)} />;
 }
