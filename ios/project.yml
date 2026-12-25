@@ -58,6 +58,8 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         ITSAppUsesNonExemptEncryption: false
+        # Save Image, in a picture's share sheet.
+        NSPhotoLibraryAddUsageDescription: Save pictures from your posts to your photo library.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: me.limboy.tori.ios

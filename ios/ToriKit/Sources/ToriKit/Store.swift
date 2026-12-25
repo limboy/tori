@@ -827,10 +827,18 @@ public final class Store: @unchecked Sendable {
     }
 
     public func restore(_ id: String) throws {
+        try restore([id])
+    }
+
+    /// Takes posts out of the trash in one transaction.
+    public func restore(_ ids: Set<String>) throws {
+        guard !ids.isEmpty else { return }
         try write {
             let now = ToriClock.nowMs()
             let hlc = try ToriClock.next(db, device: deviceID, now: now)
-            try db.run("UPDATE posts SET deleted_at = NULL, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ? AND deleted_at IS NOT NULL AND purged_at IS NULL", now, hlc, id)
+            for id in ids {
+                try db.run("UPDATE posts SET deleted_at = NULL, updated_at = ?, hlc = ?, sync_state = 1 WHERE id = ? AND deleted_at IS NOT NULL AND purged_at IS NULL", now, hlc, id)
+            }
         }
         changed()
     }

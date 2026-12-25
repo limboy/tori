@@ -82,6 +82,8 @@ final class Navigator {
     /// The day, week or month every feed is filtered to, as on the Mac.
     var range: DateRange?
     var openTag: (String) -> Void = { _ in }
+    private(set) var toast: Toast?
+    @ObservationIgnored private var hideToast: Task<Void, Never>?
 
     func open(_ id: String, replying: Bool = false) { path.append(.thread(id, replying: replying)) }
 
@@ -91,6 +93,25 @@ final class Navigator {
         guard let url = attachment.url else { return }
         previewItems = attachments.compactMap { $0.kind == .text ? nil : $0.url }
         preview = url
+    }
+
+    /// Says what was just done, for a moment, and offers to undo it.
+    func say(_ message: LocalizedStringResource, undo: (() -> Void)? = nil) {
+        let next = Toast(message: message, undo: undo)
+        toast = next
+        AccessibilityNotification.Announcement(String(localized: message)).post()
+        hideToast?.cancel()
+        hideToast = Task { [weak self] in
+            // Longer when there is something to tap.
+            try? await Task.sleep(for: .seconds(undo == nil ? 2 : 5))
+            guard !Task.isCancelled else { return }
+            self?.toast = nil
+        }
+    }
+
+    func dismissToast() {
+        hideToast?.cancel()
+        toast = nil
     }
 }
 
@@ -160,6 +181,7 @@ struct RootView: View {
         .sheet(isPresented: $showSettings) {
             SettingsView()
         }
+        .overlay(alignment: .bottom) { ToastView() }
         .quickLookPreview($navigator.preview, in: navigator.previewItems)
         .environment(\.openURL, OpenURLAction { url in
             guard url.scheme == "tori" else { return .systemAction }

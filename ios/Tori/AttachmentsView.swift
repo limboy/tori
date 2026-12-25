@@ -3,46 +3,95 @@ import ImageIO
 import SwiftUI
 import ToriKit
 
-/// Loose pictures share a horizontal strip in the feed and thread.
+/// Loose pictures: one keeps its own shape; several sit side by side at one
+/// height, in a strip that scrolls. Videos and files follow.
 struct AttachmentsView: View {
     let post: Post
     let hidden: Set<String>
-    let preview: Bool
     @Environment(Navigator.self) private var navigator
+    @Environment(MediaGallery.self) private var gallery: MediaGallery?
     @Environment(\.stripBleed) private var bleed
+
+    /// How tall a picture on its own may be.
+    private static let maxHeight: CGFloat = 400
 
     var body: some View {
         let shown = post.attachments.filter { !hidden.contains($0.id) }
         let images = shown.filter { $0.kind == .image && $0.url != nil }
         if images.count == 1, let image = images.first {
-            MediaTile(attachment: image, all: post.attachments, natural: true)
-                .frame(maxWidth: 460, maxHeight: 340, alignment: .leading)
+            single(image)
         } else if !images.isEmpty {
+            strip(images)
+        }
+        ForEach(shown.filter { $0.kind != .image }) { attachment in
+            if attachment.isVideo {
+                MediaTile(attachment: attachment, all: post.attachments, natural: true)
+                    .frame(maxWidth: 460, maxHeight: 340, alignment: .leading)
+            } else if attachment.kind == .text {
+                PastedText(attachment: attachment)
+            } else {
+                FileChip(attachment: attachment) { navigator.show(attachment, in: post.attachments) }
+            }
+        }
+    }
+
+    /// A very long or wide picture is cropped, rather than shown as a sliver.
+    private func single(_ image: Attachment) -> some View {
+        let ratio = min(max(image.ratio ?? 1.5, 0.6), 3)
+        return MediaTile(attachment: image, all: post.attachments)
+            .aspectRatio(ratio, contentMode: .fit)
+            .frame(maxWidth: min(460, Self.maxHeight * ratio))
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func strip(_ images: [Attachment]) -> some View {
+        let height: CGFloat = (images[0].ratio ?? 1.5) > 1 ? 192 : 256
+        return ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 8) {
                     ForEach(images) { image in
                         MediaTile(attachment: image, all: post.attachments)
-                            .frame(width: 240, height: 170)
+                            .frame(width: height * min(max(image.ratio ?? 1.5, 0.5), 2), height: height)
                     }
                 }
                 .scrollTargetLayout()
             }
             .bleeding(bleed)
-            .frame(height: 170)
+            .frame(height: height)
             .scrollTargetBehavior(.viewAligned)
-        }
-        if !preview || post.deleted {
-            ForEach(shown.filter { $0.kind != .image }) { attachment in
-                if attachment.isVideo {
-                    MediaTile(attachment: attachment, all: post.attachments, natural: true)
-                        .frame(maxWidth: 460, maxHeight: 340, alignment: .leading)
-                } else if attachment.kind == .text {
-                    PastedText(attachment: attachment)
-                } else {
-                    FileChip(attachment: attachment) { navigator.show(attachment, in: post.attachments) }
-                }
+            // Keep the picture being viewed in sight, so closing the viewer
+            // lands on it.
+            .onChange(of: gallery?.viewing) { before, id in
+                if before != nil, let id { proxy.scrollTo(id, anchor: .center) }
             }
         }
+    }
+}
+
+extension Attachment {
+    private nonisolated(unsafe) static let ratios = NSCache<NSURL, NSNumber>()
+
+    /// The picture's width over its height, so its place is held while it
+    /// loads. Pictures added on this device don't have it in the library:
+    /// it is read from the start of the file, once.
+    var ratio: CGFloat? {
+        if width > 0 && height > 0 { return CGFloat(width) / CGFloat(height) }
+        guard kind == .image, let url else { return nil }
+        if let known = Self.ratios.object(forKey: url as NSURL) { return known.doubleValue > 0 ? known.doubleValue : nil }
+        var ratio = 0.0
+        if let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+           let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+           let width = info[kCGImagePropertyPixelWidth] as? Double, let height = info[kCGImagePropertyPixelHeight] as? Double,
+           width > 0, height > 0 {
+            // Taken with the phone on its side.
+            let turned = (info[kCGImagePropertyOrientation] as? Int ?? 1) >= 5
+            ratio = turned ? height / width : width / height
+        } else if !FileManager.default.fileExists(atPath: url.path) {
+            // Still on its way from iCloud: look again next time.
+            return nil
+        }
+        Self.ratios.setObject(ratio as NSNumber, forKey: url as NSURL)
+        return ratio > 0 ? ratio : nil
     }
 }
 
@@ -63,14 +112,15 @@ private struct MediaTile: View {
     var radius: CGFloat = 12
     var caption = ""
     @Environment(Navigator.self) private var navigator
+    @Environment(MediaGallery.self) private var gallery: MediaGallery?
 
     var body: some View {
         if let url = attachment.url {
             Button {
+                if attachment.kind == .image, gallery?.open(attachment, in: all) == true { return }
                 navigator.show(attachment, in: all)
             } label: {
-                Thumbnail(url: url, video: attachment.isVideo, natural: natural,
-                          ratio: attachment.width > 0 && attachment.height > 0 ? CGFloat(attachment.width) / CGFloat(attachment.height) : nil)
+                Thumbnail(url: url, video: attachment.isVideo, natural: natural, ratio: attachment.ratio)
                     .overlay {
                         if attachment.isVideo {
                             Image(systemName: "play.fill")
@@ -97,6 +147,12 @@ private struct MediaTile: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .opacity(gallery?.viewing == attachment.id ? 0 : 1)
+            .background {
+                if attachment.kind == .image, let gallery {
+                    ThumbnailAnchor(id: attachment.id, radius: radius, gallery: gallery)
+                }
+            }
             .accessibilityLabel(caption.isEmpty ? attachment.name : caption)
         }
     }
@@ -137,13 +193,19 @@ struct Thumbnail: View {
     }
 }
 
+@MainActor
 enum Thumbnails {
-    nonisolated(unsafe) private static let cache = NSCache<NSURL, UIImage>()
+    private static let cache = NSCache<NSURL, UIImage>()
+    /// Pictures still on screen though the cache has let them go: the viewer
+    /// needs the one it opens from.
+    private static let live = NSMapTable<NSURL, UIImage>.strongToWeakObjects()
 
-    static func cached(_ url: URL) -> UIImage? { cache.object(forKey: url as NSURL) }
+    static func cached(_ url: URL) -> UIImage? {
+        cache.object(forKey: url as NSURL) ?? live.object(forKey: url as NSURL)
+    }
 
     static func image(_ url: URL, video: Bool, maxPixel: CGFloat = 1200) async -> UIImage? {
-        if let cached = cache.object(forKey: url as NSURL) { return cached }
+        if let cached = cached(url) { return cached }
         let image: UIImage? = await Task.detached(priority: .userInitiated) {
             if video {
                 let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
@@ -151,20 +213,34 @@ enum Thumbnails {
                 generator.maximumSize = CGSize(width: maxPixel, height: maxPixel)
                 return (try? await generator.image(at: .zero)).map { UIImage(cgImage: $0.image) }
             }
-            return CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { decode($0, maxPixel: maxPixel) }
+            return decode(url, maxPixel: maxPixel)
         }.value
-        if let image { cache.setObject(image, forKey: url as NSURL) }
+        if let image {
+            cache.setObject(image, forKey: url as NSURL)
+            live.setObject(image, forKey: url as NSURL)
+        }
         return image
     }
 
-    static func decode(_ data: Data, maxPixel: CGFloat) -> UIImage? {
+    nonisolated static func decode(_ url: URL, maxPixel: CGFloat) -> UIImage? {
+        CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { decode($0, maxPixel: maxPixel) }
+    }
+
+    nonisolated static func decode(_ data: Data, maxPixel: CGFloat) -> UIImage? {
         CGImageSourceCreateWithData(data as CFData, nil).flatMap { decode($0, maxPixel: maxPixel) }
     }
 
-    private static func decode(_ source: CGImageSource, maxPixel: CGFloat) -> UIImage? {
+    /// Whether the file is an animation, such as a GIF.
+    nonisolated static func moves(_ url: URL) -> Bool {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), CGImageSourceGetCount(source) > 1 else { return false }
+        return ["com.compuserve.gif", "public.png"].contains(CGImageSourceGetType(source) as String?)
+    }
+
+    private nonisolated static func decode(_ source: CGImageSource, maxPixel: CGFloat) -> UIImage? {
         CGImageSourceCreateThumbnailAtIndex(source, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
             kCGImageSourceThumbnailMaxPixelSize: maxPixel,
         ] as CFDictionary).map { UIImage(cgImage: $0) }
     }
@@ -251,9 +327,8 @@ struct PlacedMedia: View {
     let refs: [ArticleText.MediaRef]
     let rows: [Int]
     @Environment(Navigator.self) private var navigator
+    @Environment(MediaGallery.self) private var viewer: MediaGallery?
     @Environment(\.stripBleed) private var bleed
-
-    @State private var measured: [URL: CGFloat] = [:]
 
     private struct Picture {
         let file: Attachment
@@ -263,9 +338,8 @@ struct PlacedMedia: View {
 
     var body: some View {
         let pictures = refs.compactMap { ref -> Picture? in
-            guard let a = post.attachments.first(where: { $0.id == ref.id && $0.kind == .image }), let url = a.url else { return nil }
-            let ratio = a.width > 0 && a.height > 0 ? CGFloat(a.width) / CGFloat(a.height) : measured[url] ?? 1.5
-            return Picture(file: a, caption: ref.caption, ratio: ratio)
+            guard let a = post.attachments.first(where: { $0.id == ref.id && $0.kind == .image }), a.url != nil else { return nil }
+            return Picture(file: a, caption: ref.caption, ratio: a.ratio ?? 1.5)
         }
         VStack(spacing: 8) {
             if pictures.count > 1 {
@@ -302,32 +376,26 @@ struct PlacedMedia: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 6)
-        .task(id: pictures.map(\.file.url)) {
-            // Older attachments can lack dimensions until their first display.
-            guard pictures.count > 1 else { return }
-            for picture in pictures where picture.file.width <= 0 || picture.file.height <= 0 {
-                guard !Task.isCancelled else { return }
-                if let url = picture.file.url, measured[url] == nil,
-                   let image = await Thumbnails.image(url, video: false), image.size.height > 0 {
-                    measured[url] = image.size.width / image.size.height
-                }
-            }
-        }
     }
 
     private func gallery(_ pictures: [Picture]) -> some View {
         let height: CGFloat = pictures[0].ratio < 1 ? 320 : 240
-        return ScrollView(.horizontal, showsIndicators: false) {
-            LazyHStack(spacing: 8) {
-                ForEach(pictures.indices, id: \.self) { i in
-                    let picture = pictures[i]
-                    MediaTile(attachment: picture.file, all: post.attachments, radius: 10, caption: picture.caption)
-                        .frame(width: height * picture.ratio, height: height)
+        return ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 8) {
+                    ForEach(pictures.indices, id: \.self) { i in
+                        let picture = pictures[i]
+                        MediaTile(attachment: picture.file, all: post.attachments, radius: 10, caption: picture.caption)
+                            .frame(width: height * picture.ratio, height: height)
+                    }
                 }
             }
+            .bleeding(bleed)
+            .frame(height: height)
+            .onChange(of: viewer?.viewing) { before, id in
+                if before != nil, let id, let i = pictures.firstIndex(where: { $0.file.id == id }) { proxy.scrollTo(i, anchor: .center) }
+            }
         }
-        .bleeding(bleed)
-        .frame(height: height)
     }
 
     private func collage(_ pictures: [Picture]) -> some View {

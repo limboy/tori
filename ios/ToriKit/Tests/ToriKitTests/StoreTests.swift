@@ -118,6 +118,12 @@ final class StoreTests: XCTestCase {
         try store.restore(article)
         XCTAssertEqual(try store.list(.articles).posts.map(\.id), [article])
         XCTAssertEqual(try store.list(.trash).posts.map(\.id), [post])
+
+        // Undoing brings the whole selection back.
+        try store.delete([post, article])
+        try store.restore([post, article])
+        XCTAssertEqual(try store.counts().trash, 0)
+        XCTAssertEqual(Set(try store.list(.activities).posts.map(\.id)), [post, article, other])
     }
 
     func testPinning() throws {

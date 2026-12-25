@@ -16,10 +16,12 @@
 		5FF1E67F7AF9E1C19B691ED9 /* DraftStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9513B76EDEE4E2D400A1860 /* DraftStore.swift */; };
 		6DD2EE8B1F36BA02D434EFBD /* Formatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DD2616A541B44C0A19A534C /* Formatting.swift */; };
 		7AB422103989D7FF7F8FB628 /* ToriKit in Frameworks */ = {isa = PBXBuildFile; productRef = 2DA004B92E6ADFCAEF836A08 /* ToriKit */; };
+		9AC5D514741D07B239A07A68 /* ImageViewer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 549600C60BE5849B3BA5F870 /* ImageViewer.swift */; };
 		9B27F90DB69DF785996092BF /* TagsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2959A7DADA40D750EDB0ADA0 /* TagsView.swift */; };
 		A82487F2B72E360381D53146 /* ToriApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A1CA3A7CA5C5A6184D522B3 /* ToriApp.swift */; };
 		B65E7E30C015B5DB9F92A3F0 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 547BF45936CB10955ECAFC60 /* ShareViewController.swift */; };
 		BC26849722167FADCFBFAABD /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC6966337167A84C365339C0 /* SettingsView.swift */; };
+		BE8A5CCE5BCFBF2AFAD3124D /* Toast.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C5EFD8F5D6F10C5B71087B5 /* Toast.swift */; };
 		C204BCBDCA78EC221AC3F21E /* AttachmentsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51D485643FA064EC6644B8D5 /* AttachmentsView.swift */; };
 		C5531F62BE45FA1B367D3481 /* ThreadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF068D2BEA110B4E8A12D636 /* ThreadView.swift */; };
 		C940E52C53D8AF454D301B4C /* PostRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC4ED80B37D3EA857C89F325 /* PostRow.swift */; };
@@ -66,10 +68,12 @@
 		3DF4E03059D426D10C8793B4 /* Entitlements.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Entitlements.swift; sourceTree = "<group>"; };
 		51D485643FA064EC6644B8D5 /* AttachmentsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentsView.swift; sourceTree = "<group>"; };
 		547BF45936CB10955ECAFC60 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
+		549600C60BE5849B3BA5F870 /* ImageViewer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageViewer.swift; sourceTree = "<group>"; };
 		5803C2185D853C5C24F8B3C8 /* BodyText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyText.swift; sourceTree = "<group>"; };
 		65A4B63BC83DE485EDF4F73A /* Avatar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Avatar.swift; sourceTree = "<group>"; };
 		66235179AFAFBF9D5FD1D897 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		7A199FA8632548CABC2A1946 /* Tori.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Tori.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		8C5EFD8F5D6F10C5B71087B5 /* Toast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Toast.swift; sourceTree = "<group>"; };
 		95CF231B66DE3D8A26BB18CB /* ToriShare.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ToriShare.entitlements; sourceTree = "<group>"; };
 		AB3127959DA5C89741FA2607 /* FeedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedView.swift; sourceTree = "<group>"; };
 		B043EB92AC8BDD8ACF711579 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -129,12 +133,14 @@
 				3DF4E03059D426D10C8793B4 /* Entitlements.swift */,
 				AB3127959DA5C89741FA2607 /* FeedView.swift */,
 				3DD2616A541B44C0A19A534C /* Formatting.swift */,
+				549600C60BE5849B3BA5F870 /* ImageViewer.swift */,
 				FC40DC2733C04891AEDDA0ED /* Info.plist */,
 				EC4ED80B37D3EA857C89F325 /* PostRow.swift */,
 				EC6966337167A84C365339C0 /* SettingsView.swift */,
 				1C4E76300F41EB116900A53D /* Sidebar.swift */,
 				2959A7DADA40D750EDB0ADA0 /* TagsView.swift */,
 				FF068D2BEA110B4E8A12D636 /* ThreadView.swift */,
+				8C5EFD8F5D6F10C5B71087B5 /* Toast.swift */,
 				1518ADBDFC8D53896273D4F3 /* Tori.entitlements */,
 				2A1CA3A7CA5C5A6184D522B3 /* ToriApp.swift */,
 			);
@@ -289,11 +295,13 @@
 				41B5C67104C9205FF600AFC4 /* Entitlements.swift in Sources */,
 				F2139D06B94A7626F39A4C7B /* FeedView.swift in Sources */,
 				6DD2EE8B1F36BA02D434EFBD /* Formatting.swift in Sources */,
+				9AC5D514741D07B239A07A68 /* ImageViewer.swift in Sources */,
 				C940E52C53D8AF454D301B4C /* PostRow.swift in Sources */,
 				BC26849722167FADCFBFAABD /* SettingsView.swift in Sources */,
 				EAFEF1DF0329DD90CEC4A6C2 /* Sidebar.swift in Sources */,
 				9B27F90DB69DF785996092BF /* TagsView.swift in Sources */,
 				C5531F62BE45FA1B367D3481 /* ThreadView.swift in Sources */,
+				BE8A5CCE5BCFBF2AFAD3124D /* Toast.swift in Sources */,
 				A82487F2B72E360381D53146 /* ToriApp.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

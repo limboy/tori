@@ -19,7 +19,6 @@ extension Color {
     static let inlineCode = adaptive(0xf1f0ec, 0x35353a)
     static let searchMatch = adaptive(0xffe58a, 0x6b5517)
     static let cardLine = adaptive(0xe3e2dd, 0x38383c)
-    static let cardFill = adaptive(0xffffff, 0x2a2a2d)
 }
 
 extension EnvironmentValues {
@@ -33,50 +32,57 @@ extension EnvironmentValues {
 private extension View {
     func timelineCard() -> some View {
         frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.cardFill, in: .rect(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.cardLine))
+            .background(Color.secondary.opacity(0.06), in: .rect(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.secondary.opacity(0.18), lineWidth: 0.5))
     }
 }
 
-/// The Mac timeline's compact byline, followed by the reply target and content.
+/// A post in a timeline: the avatar in a column of its own, then who and
+/// when, what it replies to, the post, and its buttons.
 struct PostRow: View {
     let post: Post
     let navigates: Bool
+    /// Nil in the Trash, whose posts have no buttons.
+    var actions: PostActions?
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 6) {
-                    author
-                    Spacer(minLength: 4)
-                    metadata
+        // Large text needs the avatar's column for itself.
+        let stacked = typeSize.isAccessibilitySize
+        HStack(alignment: .top, spacing: 12) {
+            if !stacked { avatar(size: 36) }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    if stacked { avatar(size: 28) }
+                    byline
                 }
-                VStack(alignment: .leading, spacing: 5) {
-                    author
-                    metadata
+                // The link that opens the post is invisible: VoiceOver uses this.
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(navigates ? .isButton : [])
+                .accessibilityAction { if navigates { navigator.open(post.id) } }
+                if post.isReply {
+                    ReferenceCard(post: post.ref, replying: true)
+                        .padding(.vertical, 2)
+                }
+                PostContent(post: post, preview: true)
+                if let actions {
+                    PostButtons(post: post, onReply: actions.onReply) { actions }
+                        .padding(.vertical, stacked ? 2 : -8)
                 }
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            // The link that opens the post is invisible: VoiceOver uses this.
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(navigates ? .isButton : [])
-            .accessibilityAction { if navigates { navigator.open(post.id) } }
-            if post.isReply {
-                ReferenceCard(post: post.ref, replying: true)
-                    .padding(.top, 3)
-            }
-            PostContent(post: post, preview: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .environment(\.stripBleed, EdgeInsets(top: 0, leading: Self.margin, bottom: 0, trailing: Self.margin))
+        // Not to the left, over the avatars.
+        .environment(\.stripBleed, EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: Self.margin))
         .frame(maxWidth: 716, alignment: .leading)
         .padding(.horizontal, Self.margin)
-        .padding(.top, 11)
-        .padding(.bottom, 13)
+        .padding(.top, 14)
+        .padding(.bottom, actions == nil ? 14 : 8)
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
+        .contentShape(.contextMenuPreview, .rect(cornerRadius: 20))
         .background {
             if navigates {
                 // Leave the reference cards and pictures independently tappable.
@@ -86,52 +92,112 @@ struct PostRow: View {
         }
     }
 
-    private static let margin: CGFloat = 14
+    private static let margin: CGFloat = 16
 
-    private var author: some View {
-        HStack(spacing: 6) {
-            Avatar(identity: Identity(post, profile: model.profile), size: 18)
-            Text(Identity.headline(post, profile: model.profile))
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Color.primary)
-                .lineLimit(1)
-        }
+    private func avatar(size: CGFloat) -> some View {
+        Avatar(identity: Identity(post, profile: model.profile), size: size)
     }
 
-    private var metadata: some View {
+    private var byline: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) { bylineParts }
+            VStack(alignment: .leading, spacing: 2) { bylineParts }
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder
+    private var bylineParts: some View {
+        Text(Identity.headline(post, profile: model.profile))
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Color.primary)
+            .lineLimit(1)
         HStack(spacing: 6) {
+            TimeLabel(post: post)
             if post.pinned {
                 Image(systemName: "pin.fill")
+                    .imageScale(.small)
                     .foregroundStyle(Color.pin)
                     .accessibilityLabel("Pinned")
             }
-            if post.favorite {
-                Image(systemName: "heart.fill")
-                    .foregroundStyle(Color.favorite)
-                    .accessibilityLabel("Favorite")
-            }
-            if post.replies > 0 {
-                HStack(spacing: 4) {
-                    Image(systemName: "bubble.right")
-                    Text(post.replies, format: .number)
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(post.isReply ? "\(post.replies) replies" : "\(post.replies) comments")
-            }
-            TimeLabel(post: post)
-                .padding(.leading, 3)
         }
+    }
+}
+
+/// Favorite and reply under a post, with its menu at the end when it has one.
+struct PostButtons<Items: View>: View {
+    let post: Post
+    /// Off under a comment in a thread, where its replies follow it.
+    var showsCount = true
+    let onReply: () -> Void
+    @ViewBuilder let menu: () -> Items
+    @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// Counts favorites made here, for the bounce and the tap felt.
+    @State private var taps = 0
+
+    var body: some View {
+        let replies = showsCount ? post.replies : 0
+        // The space beside small icons is in their 44 points; big ones fill it.
+        HStack(spacing: typeSize.isAccessibilitySize ? 16 : 4) {
+            Button {
+                if !post.favorite { taps += 1 }
+                model.perform { try model.store.setFavorite(post.id, !post.favorite) }
+            } label: {
+                Image(systemName: post.favorite ? "heart.fill" : "heart")
+                    .foregroundStyle(post.favorite ? Color.favorite : Color.secondary)
+                    .contentTransition(.symbolEffect(.replace))
+                    .symbolEffect(.bounce, value: taps)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .sensoryFeedback(.impact(weight: .light), trigger: taps)
+            .accessibilityLabel(post.favorite ? "Remove from Favorites" : "Add to Favorites")
+            Button(action: onReply) {
+                HStack(spacing: 5) {
+                    Image(systemName: post.isReply ? "arrowshape.turn.up.left" : "bubble.right")
+                    if replies > 0 {
+                        Text(replies, format: .number).monospacedDigit()
+                    }
+                }
+                .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel(post.isReply ? "Reply" : "Comment")
+            .accessibilityValue(replies > 0 ? "\(replies)" : "")
+            if Items.self != EmptyView.self {
+                Spacer(minLength: 0)
+                Menu(content: menu) {
+                    Image(systemName: "ellipsis")
+                        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("More actions")
+            }
+        }
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
+        .buttonStyle(.plain)
+    }
+}
+
+extension PostButtons where Items == EmptyView {
+    init(post: Post, onReply: @escaping () -> Void) {
+        self.init(post: post, onReply: onReply) { EmptyView() }
     }
 }
 
 struct PostContent: View {
     let post: Post
     var preview = false
-    @Environment(AppModel.self) private var model
+    /// Told whether an article's title has scrolled off the top.
+    var onTitlePassed: (Bool) -> Void = { _ in }
+    @State private var gallery = MediaGallery()
 
     var body: some View {
         let cards = Tasks.postLinks(post.body).filter { $0 != post.id }
-        VStack(alignment: .leading, spacing: preview ? 5 : post.isArticle ? 14 : 10) {
+        VStack(alignment: .leading, spacing: preview ? 8 : post.isArticle ? 14 : 10) {
             if post.deleted && !preview {
                 Text("This post was deleted.")
                     .italic()
@@ -140,26 +206,22 @@ struct PostContent: View {
                 ArticleCard(post: post)
             } else {
                 let blocks = Markdown.blocks(post.body, article: post.isArticle, cards: Set(cards))
-                if post.isArticle { ArticleHeader(post: post) }
+                if post.isArticle { ArticleHeader(post: post, onTitlePassed: onTitlePassed) }
                 if !blocks.isEmpty {
                     BodyText(post: post, blocks: blocks, preview: preview)
-                } else if preview && post.body.isEmpty {
-                    Text(post.snippet)
-                        .font(model.postFont())
-                        .foregroundStyle(BodyText.postColor(preview: true))
                 }
-                AttachmentsView(post: post, hidden: Set(blocks.flatMap(\.mediaIDs)), preview: preview)
+                AttachmentsView(post: post, hidden: Set(blocks.flatMap(\.mediaIDs)))
             }
             if !post.deleted || preview {
                 ForEach(cards, id: \.self) { id in
                     ReferenceCard(post: post.links.first { $0.id == id })
-                        .padding(.top, preview ? 3 : 0)
                 }
                 if !post.tags.isEmpty {
                     PostTagsView(ids: post.tags)
                 }
             }
         }
+        .environment(gallery)
     }
 }
 
@@ -172,25 +234,27 @@ private struct ArticleCard: View {
 
     var body: some View {
         let article = ArticleText(post)
-        let side: CGFloat = sizeClass == .compact ? 72 : 92
-        HStack(spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    Image(systemName: "doc.text").accessibilityHidden(true)
+        let side: CGFloat = sizeClass == .compact ? 64 : 92
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(AttributedString(post.title).marking(searchTerms))
+                    .font(model.postFont(offset: 2, weight: .semibold))
+                    .lineLimit(2)
+                    .accessibilityAddTraits(.isHeader)
+                if !article.excerpt.isEmpty {
+                    Text(AttributedString(article.excerpt).marking(searchTerms))
+                        .font(model.postFont(offset: -1))
+                        .foregroundStyle(.secondary)
+                        .lineSpacing(model.scaledSpacing(2))
+                        .lineLimit(2)
+                }
+                HStack(spacing: 4) {
+                    Image(systemName: "doc.text").imageScale(.small).accessibilityHidden(true)
                     Text("Article · \(article.minutes) min read")
                 }
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.secondary)
-                Text(AttributedString(post.title).marking(searchTerms))
-                    .font(model.postFont(offset: 4, weight: .bold))
-                    .accessibilityAddTraits(.isHeader)
-                if !article.excerpt.isEmpty {
-                    Text(AttributedString(article.excerpt).marking(searchTerms))
-                        .font(model.postFont())
-                        .foregroundStyle(Color.previewInk)
-                        .lineSpacing(model.scaledSpacing(3))
-                        .lineLimit(3)
-                }
+                .padding(.top, 2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let url = article.cover, !typeSize.isAccessibilitySize {
@@ -200,22 +264,24 @@ private struct ArticleCard: View {
                     .accessibilityHidden(true)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
+        .padding(12)
         .timelineCard()
     }
 }
 
 private struct ArticleHeader: View {
     let post: Post
+    let onTitlePassed: (Bool) -> Void
     @Environment(AppModel.self) private var model
 
     var body: some View {
         let name = Identity(post, profile: model.profile).name
         VStack(alignment: .leading, spacing: 6) {
             Text(post.title)
-                .font(model.postFont(scale: 2, weight: .bold))
+                .font(model.postFont(scale: 1.7, weight: .bold))
+                .textSelection(.enabled)
                 .accessibilityAddTraits(.isHeader)
+                .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).maxY <= 0 } action: { onTitlePassed($0) }
             HStack(spacing: 6) {
                 TimelineView(.everyMinute) { _ in
                     Text("\(Text(name).fontWeight(.medium).foregroundStyle(.primary)) · \(post.timeLabel) · \(ArticleText(post).minutes) min read")

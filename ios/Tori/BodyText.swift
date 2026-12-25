@@ -10,21 +10,34 @@ struct BodyText: View {
     let preview: Bool
     @Environment(AppModel.self) private var model
     @Environment(\.searchTerms) private var searchTerms
-
-    static func postColor(preview: Bool) -> Color {
-        preview ? .previewInk : .primary
-    }
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    /// Whether a long post in a timeline was opened in place.
+    @State private var expanded = false
 
     var body: some View {
+        // A search shows the whole post, as a match can be anywhere in it.
+        let fold = preview && !expanded && searchTerms.isEmpty ? Fold(blocks, wide: sizeClass == .regular) : nil
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
+            ForEach(Array(blocks.prefix(fold?.count ?? blocks.count).enumerated()), id: \.offset) { index, block in
                 view(block)
+                    .lineLimit(fold?.count == index + 1 ? fold?.lines : nil)
                     .padding(.top, index == 0 ? 0 : gap(blocks[index - 1], block))
             }
+            if fold != nil {
+                Button("Show More") { withAnimation(.snappy) { expanded = true } }
+                    .font(.subheadline.weight(.medium))
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Color.postLink)
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle())
+                    .padding(.vertical, -2)
+            }
         }
+        // An article is for reading: its words can be selected.
+        .modifier(Selectable(enabled: post.isArticle && !preview))
         .font(post.isArticle ? model.postFont(offset: 2) : model.postFont())
-        .lineSpacing(model.scaledSpacing(post.isArticle ? 8 : preview ? 3 : 5))
-        .foregroundStyle(Self.postColor(preview: preview))
+        .lineSpacing(model.scaledSpacing(post.isArticle ? 8 : preview ? 4 : 5))
+        .foregroundStyle(.primary)
         .tint(Color.postLink)
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -87,7 +100,7 @@ struct BodyText: View {
                 .accessibilityValue(done ? "Done" : "Not done")
                 .accessibilityAddTraits(.isToggle)
                 Text(inline(text))
-                    .foregroundStyle(done ? Color.secondary : Self.postColor(preview: preview))
+                    .foregroundStyle(done ? Color.secondary : Color.primary)
                     .strikethrough(done, color: .secondary)
                     // The button already says it, unless there is a link to open.
                     .accessibilityHidden(!text.contains("://"))
@@ -111,6 +124,56 @@ struct BodyText: View {
             Divider().padding(.vertical, 8)
         case .media(let refs, let rows):
             PlacedMedia(post: post, refs: refs, rows: rows)
+        }
+    }
+}
+
+private struct Selectable: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled { content.textSelection(.enabled) } else { content }
+    }
+}
+
+/// Where a long post is cut in a timeline. It is worked out from the text
+/// rather than measured, so a row has its height from the start and the list
+/// doesn't jump.
+struct Fold {
+    /// How many blocks show, and how many lines of the last one.
+    let count: Int
+    let lines: Int
+
+    private static let limit = 12
+    /// Showing this little more isn't worth a tap.
+    private static let slack = 5
+
+    /// Nil when the post is short enough to show whole.
+    init?(_ blocks: [Markdown.Block], wide: Bool) {
+        let heights = blocks.map { Self.lines($0, width: wide ? 84 : 42) }
+        guard heights.reduce(0, +) > Self.limit + Self.slack else { return nil }
+        var left = Self.limit
+        var count = 0
+        for height in heights {
+            count += 1
+            if height >= left { break }
+            left -= height
+        }
+        self.count = count
+        lines = max(1, left)
+    }
+
+    /// About how many lines a block takes, where a Chinese character is as
+    /// wide as two Latin ones.
+    private static func lines(_ block: Markdown.Block, width: Int) -> Int {
+        let text: String
+        switch block {
+        case .paragraph(let t), .heading(_, let t), .quote(let t), .item(_, let t, _), .task(_, _, let t, _), .code(let t): text = t
+        case .rule, .media: return 1
+        }
+        return text.split(separator: "\n", omittingEmptySubsequences: false).reduce(0) { sum, line in
+            let units = line.unicodeScalars.reduce(0) { $0 + ($1.value >= 0x2E80 ? 2 : 1) }
+            return sum + max(1, (units + width - 1) / width)
         }
     }
 }
