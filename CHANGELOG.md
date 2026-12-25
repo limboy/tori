@@ -3,6 +3,14 @@
 Each version's section is what Tori's update window shows when that version
 is out. Add one, under a `## <version>` heading, before tagging a release.
 
+## 0.11.0
+
+- Refreshed the timeline and sidebar with macOS vibrancy, compact timestamps, and automatic folding with Show more for long posts.
+- The media viewer now supports videos alongside images, zooms from thumbnails, and slides between items.
+- Redesigned the article editor with a unified header bar, Discard/Cancel controls, and automatic draft recovery.
+- Added a `···` actions menu to the post and article detail header.
+- On iPhone and iPad: added a Share Extension, date-range filtering, saved post and reply drafts, a full-screen image viewer, and a refreshed timeline layout.
+
 ## 0.10.1
 
 - Editing a long comment no longer makes the page jump with each key you press. Writing a longer reply or post no longer shifts the list behind it, either.
