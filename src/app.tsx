@@ -1132,6 +1132,21 @@ export function App() {
             </button>
           ) : null}
           {active && <span class="title">{deleted ? "Trash" : reading ? "Article" : "Thread"}</span>}
+          {active && !deleted && rootPost ? (
+            <button
+              class="icon-btn head-more"
+              aria-label="More actions"
+              title="More actions"
+              aria-haspopup="menu"
+              aria-expanded={!feedMenu && postMenu?.id === rootPost.id}
+              onClick={(e) => {
+                const b = e.currentTarget as HTMLElement;
+                setPostMenu((m) => (m?.at === b ? null : { id: rootPost.id, at: b, feed: false }));
+              }}
+            >
+              <MoreIcon />
+            </button>
+          ) : null}
         </header>
         <div
           class="feed"
@@ -1246,7 +1261,7 @@ export function App() {
                           Delete Forever
                         </button>
                       </span>
-                    ) : (
+                    ) : comment ? (
                       <span class="acts">
                         <button
                           class="act"
@@ -1262,7 +1277,7 @@ export function App() {
                           <MoreIcon />
                         </button>
                       </span>
-                    )}
+                    ) : null}
                   </div>
                   {deleted ? null : runs.filter((r) => r.post === p.id).map(agentRun)}
                 </article>

@@ -220,6 +220,7 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; -
 .head.inset .reveal { width: 30px; margin-right: 0; opacity: 1; visibility: visible; transition: width var(--side-ease), margin-right var(--side-ease), opacity 0.2s 0.08s, visibility 0s; }
 .head button { --app-region: no-drag; }
 .head .title { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.head .head-more { margin-left: auto; flex: none; }
 .head .sub { font-size: 13px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ghost { min-height: 28px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; font-size: 13px; color: var(--muted); }
 .ghost:hover { background: var(--hover); color: var(--ink); }
