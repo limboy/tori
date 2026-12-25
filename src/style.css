@@ -261,13 +261,13 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; -
 .acts { margin-left: auto; display: flex; gap: 2px; }
 /* A post's buttons stay quiet until the pointer or the keyboard reaches it. */
 .post .meta .act, .preview .meta .act { color: var(--faint); transition: color 0.15s, background 0.15s; }
-.post:hover .meta .act, .post:focus-within .meta .act, .preview:hover .meta .act, .preview:focus-within .meta .act, .preview.menu-open .meta .act { color: var(--ink-2); }
+.post:hover .meta .act, .post:focus-within .meta .act { color: var(--ink-2); }
 /* In a timeline they are as the iPhone's: larger, evenly set, and in line with the text. */
-.preview .meta { flex-wrap: nowrap; gap: 4px; min-height: 28px; margin: 0; padding-left: 2px; }
-.preview .meta .act, .preview .meta .act:hover { color: var(--second); background: none; }
-.preview .meta .act:not(.danger):hover { color: var(--ink); }
-.preview .meta:not(:has(.trash-acts)) .act { justify-content: flex-start; gap: 5px; min-width: 44px; height: 28px; margin: 0; padding: 0; font-size: 15px; }
-.preview .meta .acts .act[aria-haspopup] { justify-content: flex-end; }
+.preview .meta { flex-wrap: nowrap; gap: 20px; min-height: 28px; margin: 0; padding-left: 2px; }
+.preview .meta .act { color: var(--second); }
+.preview .meta:not(:has(.trash-acts)) .act { justify-content: center; gap: 5px; min-width: 28px; height: 28px; margin: 0; padding: 0 6px; font-size: 15px; }
+.preview .meta:not(:has(.trash-acts)) .heart { padding: 0; margin-left: -6px; }
+.preview .meta .acts .act[aria-haspopup] { padding: 0; margin-right: -5px; }
 .preview .meta > .stat:first-child { margin-left: 0; font-size: 15px; gap: 5px; color: var(--second); }
 .post .meta .act:hover, .preview .meta .act:hover { color: var(--ink); }
 .post .meta .act.danger:hover, .preview .meta .act.danger:hover { color: var(--danger); }
