@@ -509,15 +509,11 @@ kbd { min-width: 22px; padding: 1px 6px; border: 1px solid var(--line); border-r
 @keyframes rise { from { opacity: 0; translate: 0 4px; } }
 @keyframes appear { from { opacity: 0; } }
 @keyframes enter { from { opacity: 0; translate: 0 6px; } }
-@keyframes push-in { from { opacity: 0; translate: 14px 0; } }
 @keyframes pop-in { from { opacity: 0; scale: 0.6; } }
 .pop, .menu, .edit-dialog { animation: rise 0.14s ease-out; }
 .dialog { animation: rise 0.2s var(--ease-out); }
 .toast { animation: toast-in 0.32s var(--spring); }
 @keyframes toast-in { from { opacity: 0; translate: 0 14px; } }
-/* The list settles in; a thread comes from the right, where its row led. */
-.rows { animation: enter 0.24s var(--ease-out); }
-.main > .feed > .feed-inner { animation: push-in 0.24s var(--ease-out); }
 .scrim { animation: appear 0.14s ease-out; }
 
 /* A right-click menu: fixed at the pointer, kept inside the window. */
@@ -593,7 +589,6 @@ kbd { min-width: 22px; padding: 1px 6px; border: 1px solid var(--line); border-r
 .discard-btn.danger:hover:not(:disabled) { color: var(--danger); }
 .discard-btn:disabled, .done-btn:disabled { opacity: 0.45; }
 .writer-inner { max-width: calc(var(--column) - 28px + 2 * (var(--gutter) + 14px)); margin: 0 auto; padding: 24px calc(var(--gutter) + 14px) 40px; display: flex; flex-direction: column; gap: 14px; }
-.writer-shell > .feed.writer > .writer-inner { animation: push-in 0.24s var(--ease-out); }
 .writer-title-wrap { position: relative; }
 .writer-title { display: block; width: 100%; padding: 0; border: 0; outline: none; resize: none; overflow: hidden; background: transparent; font-family: var(--post-font); font-size: calc(var(--post-size) * 2); line-height: 1.2; font-weight: 700; letter-spacing: -0.02em; overflow-wrap: anywhere; }
 .writer-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-bottom: 4px; }
@@ -660,8 +655,7 @@ kbd { min-width: 22px; padding: 1px 6px; border: 1px solid var(--line); border-r
   .composer-wrap { padding: 4px var(--gutter) 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .post.fresh, .preview.fresh, .preview-check, .pop, .menu, .dialog, .edit-dialog, .toast, .scrim, .lightbox, .empty, .rows, .bird .body, .bird .eye { animation: none; }
-  .main > .feed > .feed-inner, .writer-shell > .feed.writer > .writer-inner { animation: none; }
+  .post.fresh, .preview.fresh, .preview-check, .pop, .menu, .dialog, .edit-dialog, .toast, .scrim, .lightbox, .empty, .bird .body, .bird .eye { animation: none; }
   .send, .act svg, .md li.task input, .md li.task input::after { transition: none; }
   .writer-caret.blink { animation: none; }
   .side, .side.closed, .side-scrim, .side-scrim.closed, .head, .head .reveal, .head.inset .reveal { transition: none; }
