@@ -1152,7 +1152,7 @@ export function App() {
                 setPostMenu((m) => (m?.at === b ? null : { id: rootPost.id, at: b, feed: false }));
               }}
             >
-              <MoreIcon />
+              <MoreIcon size={16} />
             </button>
           ) : null}
         </header>
