@@ -538,7 +538,9 @@ kbd { min-width: 22px; padding: 1px 6px; border: 1px solid var(--line); border-r
 
 .lightbox { position: fixed; inset: 0; z-index: 50; outline: none; cursor: zoom-out; }
 .lightbox-backdrop { position: absolute; inset: 0; background: rgba(10, 10, 12, 0.88); }
-.lightbox-stage { position: absolute; max-width: none; overflow: hidden; border-radius: 8px; background: transparent; will-change: left, top, width, height, clip-path; }
+.lightbox-stage { position: absolute; max-width: none; overflow: hidden; border-radius: 8px; background: transparent; will-change: transform; transform-origin: center center; }
+.lightbox-leaving { pointer-events: none; }
+.lightbox-frame, .lightbox-frame canvas { display: block; width: 100%; height: 100%; object-fit: cover; }
 .lightbox-stage.video { max-width: none; background: #000; border-radius: 8px; cursor: pointer; }
 .lightbox-stage.video::after { display: none; }
 .lightbox-stage img { display: block; width: 100%; height: 100%; object-fit: cover; cursor: zoom-out; }

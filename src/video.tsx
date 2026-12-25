@@ -29,7 +29,7 @@ export function toggleVideoFullscreen(v: FullscreenVideo) {
 }
 
 /** Keeps a video element's native controls shown only while it is fullscreen. */
-export function useFullscreenControls(ref: { current: FullscreenVideo | null }) {
+export function useFullscreenControls(ref: { current: FullscreenVideo | null }, key?: unknown) {
   useEffect(() => {
     const v = ref.current;
     if (!v) return;
@@ -50,7 +50,7 @@ export function useFullscreenControls(ref: { current: FullscreenVideo | null }) 
       v.removeEventListener("webkitbeginfullscreen", onWebkitBegin);
       v.removeEventListener("webkitendfullscreen", onWebkitEnd);
     };
-  }, [ref]);
+  }, [ref, key]);
 }
 
 export function VideoControls(props: {

@@ -20,12 +20,13 @@ export type MediaItem = {
 export type MediaView = { items: MediaItem[]; at: number };
 
 const PAD = 32;
-const TARGET_RADIUS = "8px";
+const TARGET_RADIUS = 8;
 const DURATION = 280;
-const EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
+const EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
 
 type Rect = { left: number; top: number; width: number; height: number };
-type SourceGeometry = { frame: Rect; clip: string; radius: string };
+type SourceGeometry = { frame: Rect; visible: Rect; radius: number };
+type LeavingSlide = { id: number; item: MediaItem; rect: Rect; dir: -1 | 1; frame: HTMLCanvasElement | null };
 
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -61,11 +62,6 @@ function naturalSize(item: MediaItem): { w: number; h: number } | null {
   return null;
 }
 
-function radiusOf(el: HTMLElement): string {
-  const r = getComputedStyle(el).borderRadius;
-  return r && r !== "" ? r : "0px";
-}
-
 function measureSource(el: HTMLElement | null | undefined): SourceGeometry | null {
   if (!el || !el.isConnected) return null;
   const r = el.getBoundingClientRect();
@@ -87,42 +83,93 @@ function measureSource(el: HTMLElement | null | undefined): SourceGeometry | nul
     p = p.parentElement;
   }
   if (visRight <= visLeft || visBottom <= visTop) return null;
-  const radius = radiusOf(el);
-  const clipTop = Math.max(0, Math.round(visTop - r.top));
-  const clipRight = Math.max(0, Math.round(r.right - visRight));
-  const clipBottom = Math.max(0, Math.round(r.bottom - visBottom));
-  const clipLeft = Math.max(0, Math.round(visLeft - r.left));
+  const radius = parseFloat(getComputedStyle(el).borderRadius) || 0;
   return {
     frame: { left: r.left, top: r.top, width: r.width, height: r.height },
-    clip: `inset(${clipTop}px ${clipRight}px ${clipBottom}px ${clipLeft}px round ${radius})`,
+    visible: { left: visLeft, top: visTop, width: visRight - visLeft, height: visBottom - visTop },
     radius,
   };
 }
 
-function rectToKeyframe(r: Rect, clip = `inset(0px 0px 0px 0px round ${TARGET_RADIUS})`): Keyframe {
+/** Builds a pure-compositor transform (plus clip-path when the thumbnail is
+ * cropped by aspect ratio or a scroll strip) mapping `target` onto `source`
+ * without animating layout properties. */
+function sourceKeyframe(source: SourceGeometry, target: Rect): { keyframe: Keyframe; usesClip: boolean } {
+  const s = Math.max(source.frame.width / target.width, source.frame.height / target.height);
+  const fx = source.frame.left + source.frame.width / 2;
+  const fy = source.frame.top + source.frame.height / 2;
+  const tx = target.left + target.width / 2;
+  const ty = target.top + target.height / 2;
+  const dx = fx - tx;
+  const dy = fy - ty;
+  const transform = `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0) scale(${s.toFixed(5)})`;
+
+  const scaledW = target.width * s;
+  const scaledH = target.height * s;
+  const imgLeft = fx - scaledW / 2;
+  const imgTop = fy - scaledH / 2;
+  const clipTop = Math.max(0, (source.visible.top - imgTop) / s);
+  const clipRight = Math.max(0, (imgLeft + scaledW - (source.visible.left + source.visible.width)) / s);
+  const clipBottom = Math.max(0, (imgTop + scaledH - (source.visible.top + source.visible.height)) / s);
+  const clipLeft = Math.max(0, (source.visible.left - imgLeft) / s);
+  const scaledRadius = source.radius / s;
+  const usesClip = clipTop > 0.5 || clipRight > 0.5 || clipBottom > 0.5 || clipLeft > 0.5;
+
+  if (usesClip) {
+    return {
+      usesClip: true,
+      keyframe: {
+        transform,
+        clipPath: `inset(${clipTop.toFixed(1)}px ${clipRight.toFixed(1)}px ${clipBottom.toFixed(1)}px ${clipLeft.toFixed(1)}px round ${scaledRadius.toFixed(1)}px)`,
+      },
+    };
+  }
   return {
-    left: `${r.left}px`,
-    top: `${r.top}px`,
-    width: `${r.width}px`,
-    height: `${r.height}px`,
-    clipPath: clip,
+    usesClip: false,
+    keyframe: {
+      transform,
+      borderRadius: `${scaledRadius.toFixed(1)}px`,
+    },
   };
 }
 
+function targetKeyframe(usesClip: boolean): Keyframe {
+  if (usesClip) {
+    return {
+      transform: "translate3d(0px, 0px, 0) scale(1)",
+      clipPath: `inset(0px 0px 0px 0px round ${TARGET_RADIUS}px)`,
+    };
+  }
+  return {
+    transform: "translate3d(0px, 0px, 0) scale(1)",
+    borderRadius: `${TARGET_RADIUS}px`,
+  };
+}
+
+function isInViewport(el: HTMLElement): boolean {
+  const r = el.getBoundingClientRect();
+  return r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth;
+}
+
 /** The media viewer over the whole window. Photos and videos zoom out from
- * their thumbnail and back into it on close; arrows step between items, Esc
+ * their thumbnail and back into it on close; arrows slide between items, Esc
  * or clicking the backdrop closes it. */
 export function Lightbox({ items, at, onMove, onClose }: MediaView & { onMove: (at: number) => void; onClose: () => void }) {
   const item = items[at]!;
   const rootRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  const leavingRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<FullscreenVideo>(null);
   const anims = useRef<Animation[]>([]);
+  const slideTimer = useRef<number | undefined>(undefined);
+  const slideSeq = useRef(0);
+  const slideDir = useRef<-1 | 1 | 0>(0);
   const closing = useRef(false);
   const hiddenSource = useRef<HTMLElement | null>(null);
   const opened = useRef(false);
+  const [leaving, setLeaving] = useState<LeavingSlide | null>(null);
   const [size, setSize] = useState<{ w: number; h: number } | null>(() => naturalSize(item));
   const [viewport, setViewport] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }));
 
@@ -132,7 +179,7 @@ export function Lightbox({ items, at, onMove, onClose }: MediaView & { onMove: (
   const [duration, setDuration] = useState(0);
   const [muted, setMuted] = useState(false);
 
-  useFullscreenControls(videoRef);
+  useFullscreenControls(videoRef, at);
 
   const revealHiddenSource = () => {
     if (hiddenSource.current) {
@@ -146,6 +193,7 @@ export function Lightbox({ items, at, onMove, onClose }: MediaView & { onMove: (
     const from = document.activeElement;
     rootRef.current?.focus();
     return () => {
+      clearTimeout(slideTimer.current);
       revealHiddenSource();
       if (from instanceof HTMLElement && from.isConnected) from.focus({ preventScroll: true });
     };
@@ -158,11 +206,11 @@ export function Lightbox({ items, at, onMove, onClose }: MediaView & { onMove: (
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
-  // Sync size, hidden thumbnail, and playback handoff when the active item changes.
+  // Sync size and hidden thumbnail when the active item changes.
   useLayoutEffect(() => {
     setSize(naturalSize(item));
     const src = item.source && item.source.isConnected ? item.source : null;
-    if (opened.current && src) src.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (opened.current && src && !isInViewport(src)) src.scrollIntoView({ block: "nearest", inline: "nearest" });
     if (hiddenSource.current !== src) {
       revealHiddenSource();
       if (src) {
@@ -217,7 +265,7 @@ export function Lightbox({ items, at, onMove, onClose }: MediaView & { onMove: (
 
   const target = fitRect(size?.w ?? viewport.w, size?.h ?? viewport.h, viewport.w, viewport.h);
 
-  // Zoom in from thumbnail on initial open.
+  // Zoom in from thumbnail on initial open using GPU-only transform + clip/radius.
   useLayoutEffect(() => {
     if (opened.current) return;
     opened.current = true;
@@ -228,23 +276,67 @@ export function Lightbox({ items, at, onMove, onClose }: MediaView & { onMove: (
     const from = reducedMotion() ? null : measureSource(item.source);
     if (!from) {
       if (!reducedMotion()) {
-        anims.current.push(backdrop.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: "ease-out" }));
-        anims.current.push(stage.animate([{ opacity: 0, scale: "0.94" }, { opacity: 1, scale: "1" }], { duration: 180, easing: EASE }));
-        if (controls) anims.current.push(controls.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: "ease-out" }));
+        anims.current.push(backdrop.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "ease-out" }));
+        anims.current.push(stage.animate([{ opacity: 0, transform: "scale(0.94)" }, { opacity: 1, transform: "scale(1)" }], { duration: 220, easing: EASE }));
+        if (controls) anims.current.push(controls.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "ease-out" }));
       }
       return;
     }
-    const to = fitRect(naturalSize(item)?.w ?? from.frame.width, naturalSize(item)?.h ?? from.frame.height);
-    anims.current.push(
-      stage.animate([rectToKeyframe(from.frame, from.clip), rectToKeyframe(to)], { duration: DURATION, easing: EASE }),
-    );
+    const { keyframe: startKf, usesClip } = sourceKeyframe(from, target);
+    const endKf = targetKeyframe(usesClip);
+    if (usesClip) stage.style.borderRadius = "0px";
+    const zoom = stage.animate([startKf, endKf], { duration: DURATION, easing: EASE });
+    zoom.onfinish = () => {
+      if (usesClip) stage.style.borderRadius = "";
+    };
+    anims.current.push(zoom);
     anims.current.push(backdrop.animate([{ opacity: 0 }, { opacity: 1 }], { duration: DURATION, easing: EASE }));
     if (controls) {
       anims.current.push(controls.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: "ease-out" }));
     }
   }, []);
 
+  // Slide incoming and outgoing items horizontally when stepping prev/next.
+  useLayoutEffect(() => {
+    const dir = slideDir.current;
+    if (!dir || !opened.current || closing.current) return;
+    slideDir.current = 0;
+    if (reducedMotion()) {
+      setLeaving(null);
+      return;
+    }
+    const dist = viewport.w;
+    const stage = stageRef.current;
+    const out = leavingRef.current;
+    const running: Animation[] = [];
+    if (stage) {
+      running.push(
+        stage.animate(
+          [{ transform: `translate3d(${dir * dist}px, 0, 0)` }, { transform: "translate3d(0, 0, 0)" }],
+          { duration: DURATION, easing: EASE },
+        ),
+      );
+    }
+    if (out) {
+      running.push(
+        out.animate(
+          [{ transform: "translate3d(0, 0, 0)" }, { transform: `translate3d(${-dir * dist}px, 0, 0)` }],
+          { duration: DURATION, easing: EASE, fill: "forwards" },
+        ),
+      );
+    }
+    anims.current.push(...running);
+    const id = leaving?.id;
+    clearTimeout(slideTimer.current);
+    const done = () => {
+      if (id !== undefined) setLeaving((cur) => (cur?.id === id ? null : cur));
+    };
+    if (running[0]) running[0].onfinish = done;
+    slideTimer.current = window.setTimeout(done, DURATION + 40);
+  }, [at]);
+
   const finishClose = () => {
+    clearTimeout(slideTimer.current);
     revealHiddenSource();
     onClose();
   };
@@ -256,6 +348,8 @@ export function Lightbox({ items, at, onMove, onClose }: MediaView & { onMove: (
       return;
     }
     closing.current = true;
+    clearTimeout(slideTimer.current);
+    setLeaving(null);
     if (item.kind === "video") {
       syncBackToInline(videoRef.current, item.video ?? null);
       videoRef.current?.pause();
@@ -267,15 +361,16 @@ export function Lightbox({ items, at, onMove, onClose }: MediaView & { onMove: (
       finishClose();
       return;
     }
-    // Capture current animated rect before canceling in-flight animations.
-    const live = stage.getBoundingClientRect();
-    const liveClip = getComputedStyle(stage).clipPath;
+    // Capture in-flight compositor state before canceling active animations.
+    const liveStyle = getComputedStyle(stage);
+    const liveTransform = liveStyle.transform && liveStyle.transform !== "none" ? liveStyle.transform : "translate3d(0px, 0px, 0) scale(1)";
+    const liveClip = liveStyle.clipPath;
+    const liveRadius = liveStyle.borderRadius || `${TARGET_RADIUS}px`;
     for (const a of anims.current) a.cancel();
     anims.current = [];
-    const current: Rect = { left: live.left, top: live.top, width: live.width, height: live.height };
-    const startClip = liveClip && liveClip !== "none" ? liveClip : `inset(0px 0px 0px 0px round ${TARGET_RADIUS})`;
+    stage.style.borderRadius = "";
 
-    if (item.source && item.source.isConnected) {
+    if (item.source && item.source.isConnected && !isInViewport(item.source)) {
       item.source.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
     const to = reducedMotion() ? null : measureSource(item.source);
@@ -290,22 +385,32 @@ export function Lightbox({ items, at, onMove, onClose }: MediaView & { onMove: (
         finish();
         return;
       }
-      const anim = stage.animate([{ opacity: 1, scale: "1" }, { opacity: 0, scale: "0.92" }], { duration: 160, easing: "ease-out", fill: "forwards" });
-      backdrop.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: "ease-out", fill: "forwards" });
+      const anim = stage.animate(
+        [{ opacity: 1, transform: liveTransform }, { opacity: 0, transform: "scale(0.92)" }],
+        { duration: 180, easing: "ease-out", fill: "forwards" },
+      );
+      backdrop.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: "ease-out", fill: "forwards" });
       controls?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, easing: "ease-out", fill: "forwards" });
       anim.onfinish = finish;
-      setTimeout(finish, 220);
+      setTimeout(finish, 240);
       return;
     }
-    const anim = stage.animate([rectToKeyframe(current, startClip), rectToKeyframe(to.frame, to.clip)], {
-      duration: DURATION,
-      easing: EASE,
-      fill: "forwards",
-    });
+    const { keyframe: endKf, usesClip } = sourceKeyframe(to, target);
+    const startKf: Keyframe = usesClip
+      ? {
+          transform: liveTransform,
+          clipPath: liveClip && liveClip !== "none" ? liveClip : `inset(0px 0px 0px 0px round ${TARGET_RADIUS}px)`,
+        }
+      : {
+          transform: liveTransform,
+          borderRadius: liveRadius,
+        };
+    if (usesClip) stage.style.borderRadius = "0px";
+    const anim = stage.animate([startKf, endKf], { duration: DURATION, easing: EASE, fill: "forwards" });
     backdrop.animate([{ opacity: 1 }, { opacity: 0 }], { duration: DURATION, easing: EASE, fill: "forwards" });
     controls?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: "ease-out", fill: "forwards" });
     anim.onfinish = finish;
-    setTimeout(finish, DURATION + 60);
+    setTimeout(finish, DURATION + 80);
   };
 
   const togglePlay = () => {
@@ -326,8 +431,25 @@ export function Lightbox({ items, at, onMove, onClose }: MediaView & { onMove: (
   };
 
   const many = items.length > 1;
-  const step = (by: number) => {
+  const step = (by: -1 | 1) => {
     if (closing.current || !many) return;
+    for (const a of anims.current) a.cancel();
+    anims.current = [];
+    clearTimeout(slideTimer.current);
+    let frame: HTMLCanvasElement | null = null;
+    if (item.kind === "video" && videoRef.current && videoRef.current.videoWidth > 0) {
+      try {
+        const c = document.createElement("canvas");
+        c.width = videoRef.current.videoWidth;
+        c.height = videoRef.current.videoHeight;
+        c.getContext("2d")?.drawImage(videoRef.current, 0, 0, c.width, c.height);
+        frame = c;
+      } catch {
+        frame = null;
+      }
+    }
+    slideDir.current = by;
+    setLeaving(reducedMotion() ? null : { id: ++slideSeq.current, item, rect: target, dir: by, frame });
     onMove((at + by + items.length) % items.length);
   };
   const press = (f: () => void) => (e: Event) => {
@@ -375,7 +497,37 @@ export function Lightbox({ items, at, onMove, onClose }: MediaView & { onMove: (
       }}
     >
       <div ref={backdropRef} class="lightbox-backdrop" aria-hidden="true" />
+      {leaving ? (
+        <div
+          key={`leaving-${leaving.id}`}
+          ref={leavingRef}
+          class={"lightbox-stage lightbox-leaving" + (leaving.item.kind === "video" ? " video" : "")}
+          aria-hidden="true"
+          style={{
+            left: `${leaving.rect.left}px`,
+            top: `${leaving.rect.top}px`,
+            width: `${leaving.rect.width}px`,
+            height: `${leaving.rect.height}px`,
+          }}
+        >
+          {leaving.item.kind === "video" ? (
+            leaving.frame ? (
+              <div
+                class="lightbox-frame"
+                ref={(el) => {
+                  if (el && leaving.frame && el.firstChild !== leaving.frame) {
+                    el.replaceChildren(leaving.frame);
+                  }
+                }}
+              />
+            ) : null
+          ) : (
+            <img src={leaving.item.url} alt="" />
+          )}
+        </div>
+      ) : null}
       <div
+        key={at}
         ref={stageRef}
         class={"lightbox-stage" + (item.kind === "video" ? " video" : "") + (playing ? " playing" : "")}
         style={{
