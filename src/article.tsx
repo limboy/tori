@@ -13,15 +13,66 @@ import { isVideo, toBase64 } from "./composer";
 import { useSmallCaret } from "./caret";
 import { growToText } from "./grow";
 import { Markdown } from "./markdown";
-import { FILE_REF, coverOf, insertBlock, measure, mediaRefs, prefix, uploadToken, withoutMedia, wrap, wrapSet, type Edit } from "./media";
+import { FILE_REF, coverOf, insertBlock, measure, mediaRefs, uploadToken, withoutMedia, type Edit } from "./media";
 import type { MediaItem } from "./lightbox";
 
 const MAX_BODY = 100000;
 const MAX_TITLE = 200;
 const SAVE_AFTER = 700;
-// Room kept below the caret while writing, about the space under the text
-// (.writer-inner's bottom padding); at the end the page just scrolls to it.
+// Room kept below the caret while writing, matching .writer-inner's bottom
+// padding; at the end the page just scrolls to it.
 const CARET_ROOM = 40;
+const ARTICLE_DRAFT_KEY = "tori.article.draft";
+
+export const articleDraftKey = (postId?: string) => (postId ? `tori.article.edit.${postId}` : ARTICLE_DRAFT_KEY);
+export const hasDraftContent = (text: ArticleText) => !!(text.title.trim() || text.body.trim());
+export const normalizeTitle = (value: string) => value.replace(/\r?\n+/g, " ").slice(0, MAX_TITLE);
+
+export function loadArticleDraft(postId?: string): ArticleText | null {
+  try {
+    const raw = localStorage.getItem(articleDraftKey(postId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ArticleText> | null;
+    if (!parsed || typeof parsed !== "object") return null;
+    const draft: ArticleText = {
+      title: typeof parsed.title === "string" ? parsed.title : "",
+      body: typeof parsed.body === "string" ? parsed.body : "",
+      tags: Array.isArray(parsed.tags) ? parsed.tags.filter((id): id is string => typeof id === "string") : [],
+    };
+    return hasDraftContent(draft) ? draft : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveArticleDraft(postId: string | undefined, text: ArticleText) {
+  try {
+    const key = articleDraftKey(postId);
+    if (hasDraftContent(text)) localStorage.setItem(key, JSON.stringify(text));
+    else localStorage.removeItem(key);
+  } catch {
+    // The draft is still open in the editor.
+  }
+}
+
+export function clearArticleDraft(postId?: string) {
+  try {
+    localStorage.removeItem(articleDraftKey(postId));
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+const sameTags = (a: string[], b: string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
+
+export type ArticleClose = {
+  kind: "saved" | "empty" | "deleted" | "draft" | "discarded" | "cancelled";
+  postId?: string;
+  isNew: boolean;
+  text?: ArticleText;
+  failed?: boolean;
+  reverted?: boolean;
+};
 
 const message = (e: unknown) => (isCallError(e) || e instanceof Error ? e.message : String(e));
 
@@ -116,36 +167,13 @@ const isMedia = (f: File) => f.type.startsWith("image/") || isVideo({ mime: f.ty
 
 const filesOf = (list: DataTransfer | null) => Array.from(list?.files ?? []).filter(isMedia);
 
-const ICONS = {
-  heading: "M3.5 3v10M10.5 3v10M3.5 8h7",
-  bold: "M4.5 2.8h4a2.6 2.6 0 0 1 0 5.2h-4zM4.5 8h4.7a2.6 2.6 0 0 1 0 5.2H4.5z",
-  italic: "M7 2.8h5M4 13.2h5M9.6 2.8 6.4 13.2",
-  link: "M6.8 9.2a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.7.7M9.2 6.8a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.7-.7",
-  quote: "M3 4.5v7M6.5 5.5h6.5M6.5 8h6.5M6.5 10.5h4",
-  list: "M6 4.5h7.5M6 8h7.5M6 11.5h7.5M2.8 4.5h.01M2.8 8h.01M2.8 11.5h.01",
-  code: "M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5",
-  media: "M2.5 3.5h11v9h-11zM2.5 10.5l3-3 2.5 2.5 2-2 3.5 3.5M10.3 6.3h.01",
-  gallery: "M2 4h5v8H2zM9 4h5v8H9z",
-  collage: "M2.5 2.5h11v5h-11zM2.5 9.5h3v4h-3zM6.5 9.5h3v4h-3zM10.5 9.5h3v4h-3z",
-};
-
-function Tool({ icon, label, onClick, disabled }: { icon: keyof typeof ICONS; label: string; onClick: () => void; disabled?: boolean }) {
-  return (
-    <button class="tool-btn" title={label} aria-label={label} disabled={disabled} onMouseDown={(e) => e.preventDefault()} onClick={onClick}>
-      <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
-        <path d={ICONS[icon]} stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round" />
-      </svg>
-    </button>
-  );
-}
-
 /**
  * The article editor, in place of the reader. Without `post` it writes a
  * new article; with it, it edits that article. Both publish as you type,
  * and an article whose title and text are both cleared is deleted.
  *
- * Pictures and videos dropped, pasted or picked go where the caret is: one
- * on a line of its own, several as a gallery. Each is added as a file, then
+ * Pictures and videos dropped or pasted go where the caret is: one on a
+ * line of its own, several as a gallery. Each is added as a file, then
  * written into the text as tori://file/<id>; saving keeps on the post the
  * files the text places, and any it had that its text never placed.
  */
@@ -163,48 +191,95 @@ export function ArticleEditor(props: {
   onChange?: (text: ArticleText) => void;
   onSaved: (p: Post) => void;
   onDeleted: (id: string) => void;
-  onClose: () => void;
+  onClose: (outcome: ArticleClose) => void;
 }) {
   const { post, tags } = props;
-  const [title, setTitle] = useState(post?.title ?? props.seed?.title ?? "");
-  const [body, setBody] = useState(post?.body ?? props.seed?.body ?? "");
-  const [chosen, setChosen] = useState<string[]>(post?.tags ?? props.seed?.tags ?? []);
+  const restored = useRef<{ draft: ArticleText | null } | null>(null);
+  if (!restored.current) {
+    const stored = loadArticleDraft(post?.id);
+    const matchesPost = !!post && !!stored && stored.title === (post.title ?? "") && stored.body === post.body && sameTags(stored.tags, post.tags);
+    if (matchesPost) clearArticleDraft(post.id);
+    restored.current = { draft: matchesPost ? null : stored };
+  }
+  const initialDraft = props.seed ?? restored.current.draft;
+  const [title, setTitle] = useState(initialDraft?.title ?? post?.title ?? "");
+  const [body, setBody] = useState(initialDraft?.body ?? post?.body ?? "");
+  const [chosen, setChosen] = useState<string[]>(initialDraft?.tags ?? post?.tags ?? []);
   const [menu, setMenu] = useState(false);
   const [error, setError] = useState("");
+  const [closing, setClosing] = useState(false);
   const [preview, setPreview] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
   // The files the text may place: the post's, and those added here.
   const [files, setFiles] = useState(() => new Map((post?.attachments ?? []).map((a) => [a.id, a])));
-  const titleRef = useRef<HTMLInputElement>(null);
+  const titleRef = useRef<HTMLTextAreaElement>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const bodyWrapRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const caret = useSmallCaret(bodyRef, bodyWrapRef, !preview);
-  const pickRef = useRef<HTMLInputElement>(null);
   const timer = useRef<number | undefined>(undefined);
   // The edit not saved yet, and the saves running in order.
+  const initialOutcome: ArticleClose =
+    initialDraft && !initialDraft.title.trim() && initialDraft.body.trim()
+      ? { kind: "draft", postId: post?.id, isNew: !post, text: initialDraft }
+      : { kind: post ? "saved" : "empty", postId: post?.id, isNew: !post };
+  const initial = useRef({
+    id: post?.id,
+    title: post?.title ?? "",
+    body: post?.body ?? "",
+    tags: post?.tags ?? [],
+    attachments: (post?.attachments ?? []).map((a) => a.id),
+  });
   const pending = useRef(false);
-  const saving = useRef<Promise<void>>(Promise.resolve());
+  const cancelled = useRef(false);
+  const didMutate = useRef(false);
+  const saving = useRef<Promise<ArticleClose>>(Promise.resolve(initialOutcome));
   // The article once it is published; a new one has none until its title is set.
   const postId = useRef(post?.id);
+  const wasNew = useRef(!post);
+  const lastOutcome = useRef<ArticleClose>(initialOutcome);
   const latest = useRef({ title, body, chosen });
   latest.current = { title, body, chosen };
   // The post's files its text didn't place when it opened: kept, whatever the text does.
   const loose = useRef((post?.attachments ?? []).map((a) => a.id).filter((id) => !mediaRefs(post?.body ?? "").includes(id)));
-  // What to select once the text a toolbar button wrote is on the page.
+  // What to select once text inserted programmatically is on the page.
   const selection = useRef<[number, number] | null>(null);
   const seq = useRef(0);
   const drags = useRef(0);
 
-  const headInset = props.headClass.includes("inset");
   const attachments = (text: string) => [...new Set([...mediaRefs(text), ...loose.current])];
 
   useEffect(() => {
     // A new article starts at its title; an article with one, at its text.
     (title ? bodyRef : titleRef).current?.focus();
+    // If a draft with a title was restored (e.g., after quitting mid-debounce), publish it.
+    if (restored.current?.draft?.title.trim()) {
+      pending.current = true;
+      timer.current = window.setTimeout(() => { void save(); }, SAVE_AFTER);
+    }
   }, []);
   // Drop tags that were deleted.
   useEffect(() => setChosen((c) => c.filter((id) => tags.some((t) => t.id === id))), [tags]);
+
+  // Keep the wrapping title fitted to its text as it changes or the pane resizes.
+  useLayoutEffect(() => {
+    const el = titleRef.current;
+    if (el) growToText(el);
+  }, [title]);
+  useEffect(() => {
+    const el = titleRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let width = el.getBoundingClientRect().width;
+    const observer = new ResizeObserver((entries) => {
+      const next = entries[0]?.contentRect.width ?? el.getBoundingClientRect().width;
+      if (Math.abs(next - width) < 0.5) return;
+      width = next;
+      growToText(el);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   // The text grows the page, which scrolls, rather than scrolling itself.
   useLayoutEffect(() => {
@@ -227,27 +302,31 @@ export function ArticleEditor(props: {
     }
   }, [body, preview]);
 
-  const save = () => {
+  const save = (): Promise<ArticleClose> => {
     clearTimeout(timer.current);
     pending.current = false;
     const { title, body, chosen } = latest.current;
-    const run = saving.current.then(async () => {
+    const run = saving.current.then(async (): Promise<ArticleClose> => {
+      if (cancelled.current) return lastOutcome.current;
       if (title.length > MAX_TITLE) {
         setError(`Titles are ${MAX_TITLE} characters at most`);
-        return;
+        return { kind: "draft", postId: postId.current, isNew: wasNew.current, text: { title, body, tags: chosen }, failed: true };
       }
       if (body.length > MAX_BODY) {
         setError(`Articles are ${MAX_BODY} characters at most`);
-        return;
+        return { kind: "draft", postId: postId.current, isNew: wasNew.current, text: { title, body, tags: chosen }, failed: true };
       }
       if (!title.trim() && !body.trim()) {
         const id = postId.current;
+        clearArticleDraft(id);
+        clearArticleDraft(undefined);
         if (!id) {
           setError("");
-          return;
+          return { kind: "empty", isNew: wasNew.current };
         }
         try {
           await Posts.delete(id);
+          didMutate.current = true;
           postId.current = undefined;
           loose.current = [];
           if (!latest.current.title.trim() && !latest.current.body.trim()) {
@@ -256,44 +335,61 @@ export function ArticleEditor(props: {
           }
           setError("");
           props.onDeleted(id);
+          return { kind: "deleted", postId: id, isNew: wasNew.current };
         } catch (e) {
           setError(message(e));
+          return { kind: "draft", postId: id, isNew: wasNew.current, text: { title, body, tags: chosen }, failed: true };
         }
-        return;
       }
       if (!title.trim()) {
-        setError("An article needs a title");
-        return;
+        const draft = { title, body, tags: chosen };
+        saveArticleDraft(postId.current, draft);
+        setError("");
+        return { kind: "draft", postId: postId.current, isNew: wasNew.current, text: draft };
       }
       try {
         const payload = { title, body, tags: chosen, attachments: attachments(body), replyTo: "" };
         const saved = postId.current ? await Posts.update(postId.current, payload) : await Posts.create(payload);
+        didMutate.current = true;
+        clearArticleDraft(postId.current);
+        clearArticleDraft(undefined);
         postId.current = saved.id;
         setError("");
         props.onSaved(saved);
+        return { kind: "saved", postId: saved.id, isNew: wasNew.current };
       } catch (e) {
+        const draft = { title, body, tags: chosen };
+        saveArticleDraft(postId.current, draft);
         setError(message(e));
+        return { kind: "draft", postId: postId.current, isNew: wasNew.current, text: draft, failed: true };
       }
     });
-    saving.current = run.catch(() => {});
+    const tracked = run.then((outcome) => {
+      lastOutcome.current = outcome;
+      return outcome;
+    });
+    saving.current = tracked.catch(() => lastOutcome.current);
     return saving.current;
   };
 
   // Every change publishes a beat later, for new articles and edits alike.
   const changed = (next: Partial<ArticleText>) => {
+    if (cancelled.current) return;
     setError("");
     const now = latest.current;
     const text = { title: next.title ?? now.title, body: next.body ?? now.body, tags: next.tags ?? now.chosen };
+    // Persist unpublished drafts and title-less edits right away so nothing is lost on close/quit.
+    if (!postId.current || !text.title.trim()) saveArticleDraft(postId.current, text);
     props.onChange?.(text);
     pending.current = true;
     clearTimeout(timer.current);
     timer.current = window.setTimeout(() => { void save(); }, SAVE_AFTER);
   };
-  // Leaving saves what is left.
+  // Leaving saves what is left unless Discard or Cancel was pressed.
   useEffect(
     () => () => {
       clearTimeout(timer.current);
-      if (pending.current) void save();
+      if (pending.current && !cancelled.current) void save();
     },
     [],
   );
@@ -361,9 +457,70 @@ export function ArticleEditor(props: {
   };
 
   const done = async () => {
-    if (pending.current) await save();
-    else await saving.current;
-    props.onClose();
+    if (closing) return;
+    const outcome = pending.current ? await save() : await saving.current;
+    // Stay open on real save failures so the user can see and resolve them.
+    if (outcome.kind === "draft" && outcome.failed) return;
+    props.onClose(outcome);
+  };
+
+  const cancelOrDiscard = async () => {
+    if (closing) return;
+    setClosing(true);
+    setError("");
+    cancelled.current = true;
+    pending.current = false;
+    clearTimeout(timer.current);
+    await saving.current;
+
+    if (wasNew.current) {
+      const createdId = postId.current;
+      const snapshot: ArticleText = { title: latest.current.title, body: latest.current.body, tags: latest.current.chosen };
+      clearArticleDraft(undefined);
+      clearArticleDraft(createdId);
+      if (createdId) {
+        try {
+          await Posts.delete(createdId);
+          props.onDeleted(createdId);
+        } catch (e) {
+          cancelled.current = false;
+          setClosing(false);
+          setError(message(e));
+          return;
+        }
+        props.onClose({ kind: "discarded", postId: createdId, isNew: true });
+      } else {
+        props.onClose({ kind: "discarded", isNew: true, text: hasDraftContent(snapshot) ? snapshot : undefined });
+      }
+      return;
+    }
+
+    const initialId = initial.current.id!;
+    const hadDraft = !!loadArticleDraft(initialId);
+    clearArticleDraft(initialId);
+    if (didMutate.current) {
+      try {
+        if (postId.current && postId.current !== initialId) {
+          await Posts.delete(postId.current);
+          props.onDeleted(postId.current);
+        }
+        if (postId.current !== initialId) await Posts.restore(initialId);
+        const restoredPost = await Posts.update(initialId, {
+          title: initial.current.title,
+          body: initial.current.body,
+          tags: initial.current.tags,
+          attachments: initial.current.attachments,
+          replyTo: "",
+        });
+        props.onSaved(restoredPost);
+      } catch (e) {
+        cancelled.current = false;
+        setClosing(false);
+        setError(message(e));
+        return;
+      }
+    }
+    props.onClose({ kind: "cancelled", postId: initialId, isNew: false, reverted: didMutate.current || hadDraft });
   };
 
   // ⌘Return, Esc or ⌘[ leaves, from the title and the toolbar as well as the text.
@@ -422,61 +579,28 @@ export function ArticleEditor(props: {
   };
 
   return (
-    <>
-      {headInset ? (
-        <header class={props.headClass}>
-          <button class="icon-btn reveal" aria-label="Show sidebar" title="Show sidebar (⌘\)" onClick={props.revealSidebar}>
-            <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
-              <rect x="2" y="3" width="14" height="12" rx="2.5" stroke="currentColor" stroke-width="1.5" fill="none" />
-              <path d="M7 3v12" stroke="currentColor" stroke-width="1.5" />
-            </svg>
-          </button>
-        </header>
-      ) : null}
-      <div class="writer-head">
-        <div class="writer-head-inner">
-          <label for="article-title" class="sr">
-            Title
-          </label>
-          <input
-            id="article-title"
-            ref={titleRef}
-            class="writer-title"
-            placeholder="Title"
-            value={title}
-            maxLength={MAX_TITLE}
-            onInput={(e) => {
-              setTitle(e.currentTarget.value);
-              latest.current = { ...latest.current, title: e.currentTarget.value };
-              changed({ title: e.currentTarget.value });
-            }}
-            onKeyDown={(e) => {
-              if (e.metaKey || e.ctrlKey || e.altKey || composing(e)) return;
-              // Tab goes on to the text too, past the toolbar.
-              if (e.key === "Enter" || (e.key === "Tab" && !e.shiftKey && !preview)) {
-                e.preventDefault();
-                if (!preview) bodyRef.current?.focus();
-              }
-            }}
-          />
-        </div>
-      </div>
-      <div class="writer-bar" role="toolbar" aria-label="Formatting">
-        <span class="writer-tools">
-          <Tool icon="heading" label="Heading" disabled={preview} onClick={() => apply((s, a, b) => prefix(s, a, b, "## "))} />
-          <Tool icon="bold" label="Bold (⌘B)" disabled={preview} onClick={() => apply((s, a, b) => wrap(s, a, b, "**", "**", "bold"))} />
-          <Tool icon="italic" label="Italic (⌘I)" disabled={preview} onClick={() => apply((s, a, b) => wrap(s, a, b, "*", "*", "italic"))} />
-          <Tool icon="link" label="Link (⌘K)" disabled={preview} onClick={() => apply((s, a, b) => wrap(s, a, b, "[", "](https://)", "link text"))} />
-          <Tool icon="quote" label="Quote" disabled={preview} onClick={() => apply((s, a, b) => prefix(s, a, b, "> "))} />
-          <Tool icon="list" label="List" disabled={preview} onClick={() => apply((s, a, b) => prefix(s, a, b, "- "))} />
-          <Tool icon="code" label="Code" disabled={preview} onClick={() => apply((s, a, b) => wrap(s, a, b, "`", "`", "code"))} />
-          <span class="tool-sep" />
-          <Tool icon="media" label="Add pictures or a video" onClick={() => pickRef.current?.click()} />
-          <Tool icon="gallery" label="Gallery: a strip of pictures" disabled={preview} onClick={() => apply((s, a, b) => wrapSet(s, a, b, "gallery"))} />
-          <Tool icon="collage" label="Collage: rows of pictures" disabled={preview} onClick={() => apply((s, a, b) => wrapSet(s, a, b, "collage"))} />
-        </span>
-        <span class="writer-bar-end">
-          {error ? <span class="err writer-error" title={error}>{error}</span> : null}
+    <div class="writer-shell" data-scrolled={scrolled || undefined}>
+      <header class={props.headClass}>
+        <button class="icon-btn reveal" aria-label="Show sidebar" title="Show sidebar (⌘\)" onClick={props.revealSidebar}>
+          <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+            <rect x="2" y="3" width="14" height="12" rx="2.5" stroke="currentColor" stroke-width="1.5" fill="none" />
+            <path d="M7 3v12" stroke="currentColor" stroke-width="1.5" />
+          </svg>
+        </button>
+        <button
+          class={"ghost discard-btn" + (wasNew.current ? " danger" : "")}
+          disabled={closing}
+          title={wasNew.current ? "Discard article" : "Cancel changes"}
+          onClick={cancelOrDiscard}
+        >
+          {wasNew.current ? "Discard" : "Cancel"}
+        </button>
+        <span class="writer-head-end">
+          {error ? (
+            <span class="writer-status err" role="alert" title={error}>
+              {error}
+            </span>
+          ) : null}
           <span class="seg" role="tablist" aria-label="Write or preview">
             {([false, true] as const).map((p) => (
               <button key={String(p)} role="tab" aria-selected={preview === p} class={preview === p ? "on" : undefined} onClick={() => setPreview(p)}>
@@ -484,23 +608,15 @@ export function ArticleEditor(props: {
               </button>
             ))}
           </span>
+          <button class="ghost done-btn" disabled={closing} title="Done (Esc)" onClick={done}>
+            Done
+          </button>
         </span>
-        <input
-          ref={pickRef}
-          type="file"
-          accept="image/*,video/*"
-          multiple
-          hidden
-          onChange={(e) => {
-            const list = Array.from(e.currentTarget.files ?? []);
-            e.currentTarget.value = "";
-            addFiles(list);
-          }}
-        />
-      </div>
+      </header>
       <div
         ref={pageRef}
         class={"feed writer" + (dragging ? " dragging" : "")}
+        onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 2)}
         onDragEnter={(e) => {
           if (!e.dataTransfer?.types.includes("Files")) return;
           e.preventDefault();
@@ -524,6 +640,51 @@ export function ArticleEditor(props: {
         }}
       >
         <div class="writer-inner">
+          <div class="writer-title-wrap">
+            <label for="article-title" class="sr">
+              Title
+            </label>
+            <textarea
+              id="article-title"
+              ref={titleRef}
+              rows={1}
+              class="writer-title"
+              placeholder="Title"
+              value={title}
+              maxLength={MAX_TITLE}
+              onInput={(e) => {
+                const raw = e.currentTarget.value;
+                const next = /[\r\n]/.test(raw) ? normalizeTitle(raw) : raw;
+                if (next !== raw) e.currentTarget.value = next;
+                setTitle(next);
+                latest.current = { ...latest.current, title: next };
+                changed({ title: next });
+              }}
+              onKeyDown={(e) => {
+                if (e.metaKey || e.ctrlKey || e.altKey || composing(e)) return;
+                // Tab goes on to the text too, past the tags.
+                if (e.key === "Enter" || (e.key === "Tab" && !e.shiftKey && !preview)) {
+                  e.preventDefault();
+                  if (!preview) bodyRef.current?.focus();
+                }
+              }}
+            />
+          </div>
+          <div class="writer-tags">
+            <TagPicker
+              tags={tags}
+              selected={chosen}
+              open={menu}
+              onOpen={setMenu}
+              onToggle={toggleTag}
+              onCreate={(name) =>
+                props.onCreateTag(name).then(
+                  (t) => toggleTag(t.id),
+                  (e) => setError(message(e)),
+                )
+              }
+            />
+          </div>
           {preview ? (
             <div class="writer-preview">
               {body.trim() ? <Markdown text={body} article host={host} /> : <p class="writer-empty">Nothing written yet.</p>}
@@ -556,21 +717,6 @@ export function ArticleEditor(props: {
           )}
         </div>
       </div>
-      <div class="writer-tags-bar">
-        <div class="writer-tags">
-          <TagPicker
-            tags={tags}
-            selected={chosen}
-            open={menu}
-            onOpen={setMenu}
-            onToggle={toggleTag}
-            onCreate={(name) => props.onCreateTag(name).then((t) => toggleTag(t.id), (e) => setError(message(e)))}
-          />
-        </div>
-        <button class="ghost done-btn" title="Done (Esc)" onClick={done}>
-          Done
-        </button>
-      </div>
-    </>
+    </div>
   );
 }

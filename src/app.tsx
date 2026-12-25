@@ -5,7 +5,7 @@ import { FoldingMarkdown, Markdown, openTasks, setMentionable } from "./markdown
 import { Avatar } from "./avatar";
 import { useAgentRuns, useAgents } from "./agents";
 import { Composer, Glyph, isVideo, type Context } from "./composer";
-import { ARTICLE_ICON, ArticleEditor, readTime, type ArticleText } from "./article";
+import { ARTICLE_ICON, ArticleEditor, clearArticleDraft, readTime, saveArticleDraft, type ArticleClose, type ArticleText } from "./article";
 import { FileRow, PastedText, mediaRefs } from "./media";
 import { Video } from "./video";
 import { CommentActions, Heart, PostList, timeAgo } from "./thread";
@@ -133,9 +133,7 @@ export function App() {
   // Keeps the editor mounted when a new article is published while it is open.
   const writingSeq = useRef(0);
   const newWriting = (w: { post?: Post; seed?: ArticleText }): Writing => ({ key: ++writingSeq.current, ...w });
-  // What the new article being written holds, to bring it back if it is closed.
-  const writingText = useRef<ArticleText | null>(null);
-  const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
+  const [toast, setToast] = useState<{ text: string; undo?: () => void; action?: string } | null>(null);
   // The picture or video in the viewer, among the others it can step to.
   const [lightbox, setLightbox] = useState<MediaView | null>(null);
   const [shortcuts, setShortcuts] = useState(false);
@@ -196,9 +194,9 @@ export function App() {
   const dated = !isAnyTime(range);
   const { from, to } = dated ? bounds(range) : { from: 0, to: 0 };
 
-  const showToast = (text: string, undo?: () => void) => {
+  const showToast = (text: string, undo?: () => void, action = "Undo") => {
     clearTimeout(toastTimer.current);
-    setToast({ text, undo });
+    setToast({ text, undo, action });
     toastTimer.current = window.setTimeout(() => setToast(null), undo ? 5000 : 2200);
   };
 
@@ -395,22 +393,36 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [view, active, linked, selection, writing, narrow, tree, editor, editing, feedEditing, lightbox, shortcuts]);
 
-  // An untitled article closed before it can publish can be brought back once.
-  const closeWriting = () => {
-    const text = writingText.current;
-    writingText.current = null;
-    const isNew = writing && !writing.post;
+  // Drafts without a title stay in localStorage; Discard/Cancel explicitly drop or revert edits.
+  const closeWriting = (outcome?: ArticleClose) => {
     setWriting(null);
-    if (isNew && text && !text.title.trim() && text.body.trim())
-      showToast("Article discarded", () => {
-        setWriting(newWriting({ seed: text }));
-        writingText.current = text;
-        setToast(null);
-      });
+    if (!outcome) return;
+    if (outcome.kind === "discarded") {
+      if (outcome.postId) showToast("Article discarded", () => undelete([outcome.postId!]));
+      else if (outcome.text) {
+        const seed = outcome.text;
+        showToast("Draft discarded", () => {
+          saveArticleDraft(undefined, seed);
+          setWriting(newWriting({ seed }));
+          setToast(null);
+        });
+      }
+      return;
+    }
+    if (outcome.kind === "cancelled") {
+      if (outcome.reverted) showToast("Changes discarded");
+      return;
+    }
+    if (outcome.kind !== "draft" || !outcome.text || outcome.text.title.trim() || !outcome.text.body.trim()) return;
+    const label = outcome.postId ? "Add a title to save — edits kept as draft" : "Draft saved";
+    const keyId = outcome.postId;
+    showToast(label, () => {
+      clearArticleDraft(keyId);
+      setToast(null);
+    }, "Discard");
   };
 
   const startArticle = () => {
-    writingText.current = null;
     setEditing(null);
     setWriting(newWriting({}));
   };
@@ -873,7 +885,7 @@ export function App() {
   const notice = toast ? (
     <div class={"toast" + (toast.undo ? "" : " plain")} role="status">
       {toast.text}
-      {toast.undo ? <button onClick={toast.undo}>Undo</button> : null}
+      {toast.undo ? <button onClick={toast.undo}>{toast.action ?? "Undo"}</button> : null}
     </div>
   ) : null;
 
@@ -1103,11 +1115,7 @@ export function App() {
             headClass={headInset ? "head inset" : "head"}
             revealSidebar={() => setSide(true)}
             onOpenMedia={openMedia}
-            onChange={(t) => {
-              if (!writing.post) writingText.current = t;
-            }}
             onSaved={(p) => {
-              writingText.current = null;
               setWriting((w) => (w && w.post?.id !== p.id ? { ...w, post: p } : w));
               setPosts((ps) => ps.map((x) => (x.id === p.id ? p : x)));
             }}

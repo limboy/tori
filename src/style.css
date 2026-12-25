@@ -583,13 +583,20 @@ kbd { min-width: 22px; padding: 1px 6px; border: 1px solid var(--line); border-r
 .md h3 { font-size: 1.15em; }
 .md h4 { font-size: 1em; }
 .md hr { width: 100%; margin: 8px 0; border: 0; border-top: 1px solid var(--line); }
-/* The editor: a title, its tags and the text, in the posts' column. */
-.writer-head { --app-region: drag; flex: none; padding: 20px max(calc(var(--gutter) + 14px), calc((100% - var(--column)) / 2 + 14px)) 14px; }
-.writer-head-inner { display: flex; flex-direction: column; gap: 14px; }
-.writer-inner { max-width: calc(var(--column) - 28px + 2 * (var(--gutter) + 14px)); margin: 0 auto; padding: 20px calc(var(--gutter) + 14px) 28px; display: flex; flex-direction: column; gap: 14px; }
-.writer-title { --app-region: no-drag; width: 100%; padding: 0; border: 0; outline: none; background: transparent; font-family: var(--post-font); font-size: calc(var(--post-size) * 2); line-height: 1.25; font-weight: 700; letter-spacing: -0.02em; }
-.writer-tags { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.writer-tags-bar { flex: none; display: flex; align-items: flex-end; gap: 10px; padding: 10px max(calc(var(--gutter) + 14px), calc((100% - var(--column)) / 2 + 14px)); border-top: 1px solid var(--line); }
+/* The editor: one 52px header and scrollable article column. */
+.writer-shell { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+.writer-shell > .head { gap: 10px; border-bottom-color: var(--line); }
+.writer-status { max-width: 28vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--faint); }
+.writer-status.err { color: var(--danger); }
+.writer-head-end { margin-left: auto; min-width: 0; display: flex; align-items: center; gap: 10px; }
+.discard-btn { flex: none; margin-left: -4px; }
+.discard-btn.danger:hover:not(:disabled) { color: var(--danger); }
+.discard-btn:disabled, .done-btn:disabled { opacity: 0.45; }
+.writer-inner { max-width: calc(var(--column) - 28px + 2 * (var(--gutter) + 14px)); margin: 0 auto; padding: 24px calc(var(--gutter) + 14px) 40px; display: flex; flex-direction: column; gap: 14px; }
+.writer-shell > .feed.writer > .writer-inner { animation: push-in 0.24s var(--ease-out); }
+.writer-title-wrap { position: relative; }
+.writer-title { display: block; width: 100%; padding: 0; border: 0; outline: none; resize: none; overflow: hidden; background: transparent; font-family: var(--post-font); font-size: calc(var(--post-size) * 2); line-height: 1.2; font-weight: 700; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.writer-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-bottom: 4px; }
 /* The caret is drawn at the text's height (caret.ts), since WebKit sizes a
    textarea's native caret to the line box, which here is 1.75 tall. */
 .writer-body-wrap { position: relative; }
@@ -628,17 +635,8 @@ kbd { min-width: 22px; padding: 1px 6px; border: 1px solid var(--line); border-r
 .lightbox-btn.prev { left: 12px; }
 .lightbox-btn.next { right: 12px; }
 .lightbox-count { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); padding: 4px 10px; border-radius: 999px; background: rgba(0, 0, 0, 0.45); color: #fff; font-size: 12px; }
-/* The editor's toolbar: formatting, media, and Write / Preview. */
-.writer-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px max(calc(var(--gutter) + 14px), calc((100% - var(--column)) / 2 + 14px)); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.writer-tools { flex: 1; display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-.writer-bar-end { flex: none; display: flex; align-items: center; gap: 6px; }
-.writer-error { max-width: 30vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.done-btn { flex: none; margin-right: -10px; font-weight: 600; color: var(--ink); }
-.tool-btn { flex: none; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--muted); display: grid; place-items: center; }
-.tool-btn:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
-.tool-btn:disabled { opacity: 0.35; }
-.tool-sep { flex: none; width: 1px; height: 16px; margin: 0 6px; background: var(--line); }
-.seg { flex: none; display: flex; padding: 2px; border-radius: 8px; background: var(--chip); }
+.done-btn { flex: none; margin-right: -6px; font-weight: 600; color: var(--ink); }
+.seg { --app-region: no-drag; flex: none; display: flex; padding: 2px; border-radius: 8px; background: var(--chip); }
 .seg button { padding: 3px 10px; border: 0; border-radius: 6px; background: transparent; font-size: 12px; color: var(--muted); }
 .seg button.on { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
 .writer-preview { min-height: 50vh; }
@@ -663,7 +661,7 @@ kbd { min-width: 22px; padding: 1px 6px; border: 1px solid var(--line); border-r
 }
 @media (prefers-reduced-motion: reduce) {
   .post.fresh, .preview.fresh, .preview-check, .pop, .menu, .dialog, .edit-dialog, .toast, .scrim, .lightbox, .empty, .rows, .bird .body, .bird .eye { animation: none; }
-  .main > .feed > .feed-inner { animation: none; }
+  .main > .feed > .feed-inner, .writer-shell > .feed.writer > .writer-inner { animation: none; }
   .send, .act svg, .md li.task input, .md li.task input::after { transition: none; }
   .writer-caret.blink { animation: none; }
   .side, .side.closed, .side-scrim, .side-scrim.closed, .head, .head .reveal, .head.inset .reveal { transition: none; }
