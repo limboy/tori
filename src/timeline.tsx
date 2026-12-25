@@ -8,6 +8,7 @@ import { AnswerIcon, MoreIcon, PinIcon, ReplyIcon } from "./icons";
 import { postLinks } from "./markdown";
 import { learn, sized, useLearned } from "./media";
 import { Heart } from "./thread";
+import type { MediaItem } from "./lightbox";
 import type { Agent, Attachment, Post, Profile, Tag } from "./mygo";
 
 export const POSTS_ICON = "M3 4.5h10M3 8h10M3 11.5h6";
@@ -59,11 +60,11 @@ const clamp = (n: number, min: number, max: number) => Math.min(Math.max(n, min)
 // The list and the reader show a post's pictures the same way: one keeps its
 // own shape; several sit side by side at one height, in a row that scrolls
 // across. The first click opens the viewer.
-export function ImageStrip({ images, onOpen }: { images: Attachment[]; onOpen: (url: string, all: string[]) => void }) {
+export function ImageStrip({ images, onOpen }: { images: Attachment[]; onOpen: (items: MediaItem[], at: number) => void }) {
   useLearned();
+  const buttons = useRef(new Map<string, HTMLButtonElement>());
   const shown = images.filter((a) => a.url);
   if (!shown.length) return null;
-  const urls = shown.map((a) => a.url!);
   const ratio = (a: Attachment) => {
     const size = sized(a);
     return size ? size.w / size.h : 1.5;
@@ -75,10 +76,28 @@ export function ImageStrip({ images, onOpen }: { images: Attachment[]; onOpen: (
     const r = one ? clamp(ratio(a), 0.6, 3) : clamp(ratio(a), 0.5, 2);
     return one ? { width: `min(100%, ${Math.min(460, 400 * r)}px)`, aspectRatio: String(r) } : { width: `${height * r}px`, height: `${height}px` };
   };
+  const openAt = (at: number) => {
+    const items: MediaItem[] = shown.map((img) => ({
+      kind: "image",
+      url: img.url!,
+      name: img.name,
+      source: buttons.current.get(img.id) ?? null,
+    }));
+    onOpen(items, at);
+  };
   return (
     <div class={"images" + (one ? " one" : "")}>
-      {shown.map((a) => (
-        <button key={a.id} style={box(a)} onClick={() => onOpen(a.url!, urls)} aria-label={`Open ${a.name}`}>
+      {shown.map((a, i) => (
+        <button
+          key={a.id}
+          ref={(el) => {
+            if (el) buttons.current.set(a.id, el);
+            else buttons.current.delete(a.id);
+          }}
+          style={box(a)}
+          onClick={() => openAt(i)}
+          aria-label={`Open ${a.name}`}
+        >
           <img
             src={a.url}
             alt={a.name}

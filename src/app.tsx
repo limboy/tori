@@ -6,7 +6,7 @@ import { Avatar } from "./avatar";
 import { useAgentRuns, useAgents } from "./agents";
 import { Composer, Glyph, isVideo, type Context } from "./composer";
 import { ARTICLE_ICON, ArticleEditor, readTime, type ArticleText } from "./article";
-import { FileRow, PastedText, imagesOf, mediaRefs } from "./media";
+import { FileRow, PastedText, mediaRefs } from "./media";
 import { Video } from "./video";
 import { CommentActions, Heart, PostList, timeAgo } from "./thread";
 import { AnswerIcon, MoreIcon, PinIcon, ReplyIcon } from "./icons";
@@ -16,7 +16,7 @@ import { TagList } from "./taglist";
 import { COLORS, PostTags, TagContextMenu, TagEditor, Tile, isNestedUnder, siblingsOf, tagTree, treeOrder } from "./tags";
 import { Menu } from "./menu";
 import { composing } from "./keys";
-import { Lightbox, type Pictures } from "./lightbox";
+import { Lightbox, type MediaItem, type MediaView } from "./lightbox";
 import { Shortcuts } from "./shortcuts";
 import { Empty } from "./bird";
 import { highlight, searchTerms } from "./search";
@@ -136,10 +136,10 @@ export function App() {
   // What the new article being written holds, to bring it back if it is closed.
   const writingText = useRef<ArticleText | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
-  // The picture in the viewer, among the others it can step to.
-  const [lightbox, setLightbox] = useState<Pictures | null>(null);
+  // The picture or video in the viewer, among the others it can step to.
+  const [lightbox, setLightbox] = useState<MediaView | null>(null);
   const [shortcuts, setShortcuts] = useState(false);
-  const openImage = (url: string, all: string[] = [url]) => setLightbox({ list: all.includes(url) ? all : [url], at: Math.max(0, all.indexOf(url)) });
+  const openMedia = (items: MediaItem[], at: number) => setLightbox({ items, at });
   const [openText, setOpenText] = useState<Set<string>>(new Set());
   const [badVideos, setBadVideos] = useState<Set<string>>(new Set());
   const [fresh, setFresh] = useState<string | null>(null);
@@ -710,7 +710,21 @@ export function App() {
               p.title
                 ? {
                     files: new Map(p.attachments.map((a) => [a.id, a])),
-                    onOpenImage: (url) => openImage(url, imagesOf(p.body, p.attachments)),
+                    onOpenImage: (url, source) => {
+                      const scope = source?.closest(".md");
+                      const imgs = mediaRefs(p.body)
+                        .map((id) => p.attachments.find((a) => a.id === id))
+                        .filter((a): a is typeof p.attachments[number] => !!a && a.kind === "image" && !!a.url);
+                      const items: MediaItem[] = imgs.map((a) => ({
+                        kind: "image",
+                        url: a.url!,
+                        name: a.name,
+                        source: scope?.querySelector<HTMLElement>(`[data-media-id="${CSS.escape(a.id)}"]`) ?? (a.url === url ? source : null),
+                      }));
+                      const at = Math.max(0, imgs.findIndex((a) => a.url === url));
+                      openMedia(items.length ? items : [{ kind: "image", url, source }], at);
+                    },
+                    onOpenVideo: (item) => openMedia([item], 0),
                     onSize: (id, w, h) => Files.setSize(id, w, h).catch(() => {}),
                   }
                 : undefined
@@ -720,7 +734,7 @@ export function App() {
             onOpenPost={openThread}
           />
         ) : null}
-        {imgs.length ? <ImageStrip images={imgs} onOpen={openImage} /> : null}
+        {imgs.length ? <ImageStrip images={imgs} onOpen={openMedia} /> : null}
         {videos.length ? (
           <div class="videos">
             {videos.map((a) => (
@@ -733,6 +747,7 @@ export function App() {
                 height={a.height}
                 onError={() => setBadVideos((s) => new Set(s).add(a.id))}
                 onSize={(w, h) => Files.setSize(a.id, w, h).catch(() => {})}
+                onOpen={(item) => openMedia([item], 0)}
               />
             ))}
           </div>
@@ -1087,7 +1102,7 @@ export function App() {
             seed={writing.seed}
             headClass={headInset ? "head inset" : "head"}
             revealSidebar={() => setSide(true)}
-            onOpenImage={openImage}
+            onOpenMedia={openMedia}
             onChange={(t) => {
               if (!writing.post) writingText.current = t;
             }}

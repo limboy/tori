@@ -352,26 +352,31 @@ button.ref:hover, .article-card:hover { background: light-dark(rgba(60, 60, 67, 
 /* A row of pictures runs on to the edge of the list, but starts with the text. */
 .images { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none; }
 .images:not(.one) { margin-right: -16px; padding-right: 16px; scroll-padding-right: 16px; }
-.images button { position: relative; flex: none; padding: 0; border: 0; border-radius: 12px; overflow: hidden; background: var(--fill); scroll-snap-align: start; }
+.images button { position: relative; flex: none; padding: 0; border: 0; border-radius: 12px; overflow: hidden; background: var(--fill); scroll-snap-align: start; cursor: zoom-in; }
 .images button::after, .video::after { content: ""; position: absolute; inset: 0; border: 0.5px solid var(--line); border-radius: inherit; pointer-events: none; }
 .images img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .videos { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 /* A video sizes to its frame, so the controls sit on its corners. */
 /* Before its first frame shows, its box is a quiet placeholder; with no size yet, it stays folded. */
-.video { position: relative; max-width: min(100%, 460px); border-radius: 12px; overflow: hidden; background: var(--chip); }
-.video video { display: block; }
+.video { position: relative; container-type: inline-size; max-width: min(100%, 460px); border-radius: 12px; overflow: hidden; background: var(--chip); }
+.video video { display: block; cursor: pointer; }
+.video video:fullscreen { object-fit: contain; border-radius: 0; }
 .video.sized video { width: 100%; height: auto; }
 .video.sizing { height: 0; }
-.video-play { position: absolute; inset: 0; margin: auto; width: 47px; height: 47px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; color: #fff; background: rgba(120, 120, 124, 0.45); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); transition: scale 0.2s var(--spring); }
-.video-play:hover { scale: 1.06; }
-.video-play:active { scale: 0.94; }
 .vc[hidden] { display: none; }
-.vc { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 8px; padding: 8px; transition: opacity 0.2s; }
-.vc button { flex: none; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: rgba(30, 30, 32, 0.5); -webkit-backdrop-filter: blur(12px) saturate(1.4); backdrop-filter: blur(12px) saturate(1.4); color: #fff; display: grid; place-items: center; }
-.vc button:hover { background: rgba(30, 30, 32, 0.68); }
-.vc .full { margin-left: auto; }
-.vc input[type="range"] { flex: 1; min-width: 0; height: 4px; margin: 0; border-radius: 2px; -webkit-appearance: none; appearance: none; background: linear-gradient(to right, #fff var(--p, 0%), rgba(255, 255, 255, 0.35) var(--p, 0%)); }
+.vc { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 8px; padding: 18px 8px 8px; background: linear-gradient(to top, rgba(0, 0, 0, 0.36), transparent); transition: opacity 0.2s; }
+.vc button { flex: none; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: rgba(30, 30, 32, 0.56); -webkit-backdrop-filter: blur(12px) saturate(1.4); backdrop-filter: blur(12px) saturate(1.4); color: #fff; display: grid; place-items: center; cursor: pointer; }
+.vc button:hover { background: rgba(30, 30, 32, 0.76); }
+.vc .mute { margin-left: auto; }
+.vc input[type="range"] { flex: 1; min-width: 0; height: 4px; margin: 0; border-radius: 2px; -webkit-appearance: none; appearance: none; background: linear-gradient(to right, #fff var(--p, 0%), rgba(255, 255, 255, 0.45) var(--p, 0%)); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); }
 .vc input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); }
+@container (max-width: 240px) {
+  .vc { gap: 5px; padding: 14px 6px 6px; }
+  .vc button { width: 26px; height: 26px; }
+}
+@container (max-width: 190px) {
+  .vc input[type="range"] { display: none; }
+}
 /* While it plays the controls get out of the way until the pointer is over it. */
 .video.playing .vc { opacity: 0; }
 .video.playing:hover .vc, .video.playing:focus-within .vc { opacity: 1; }
@@ -512,7 +517,7 @@ kbd { min-width: 22px; padding: 1px 6px; border: 1px solid var(--line); border-r
 /* The list settles in; a thread comes from the right, where its row led. */
 .rows { animation: enter 0.24s var(--ease-out); }
 .main > .feed > .feed-inner { animation: push-in 0.24s var(--ease-out); }
-.scrim, .lightbox { animation: appear 0.14s ease-out; }
+.scrim { animation: appear 0.14s ease-out; }
 
 /* A right-click menu: fixed at the pointer, kept inside the window. */
 .menu { position: fixed; z-index: 35; min-width: 196px; padding: 5px; background: color-mix(in srgb, var(--card) 86%, transparent); -webkit-backdrop-filter: blur(28px) saturate(1.6); backdrop-filter: blur(28px) saturate(1.6); border: 1px solid light-dark(rgba(20, 20, 22, 0.1), rgba(255, 255, 255, 0.12)); border-radius: 11px; box-shadow: var(--pop-shadow); }
@@ -531,10 +536,18 @@ kbd { min-width: 22px; padding: 1px 6px; border: 1px solid var(--line); border-r
 .toast.plain { padding-right: 18px; }
 .toast button { border: 0; background: var(--send-ink); color: var(--send); border-radius: 999px; min-height: 30px; padding: 0 14px; font-weight: 600; }
 
-.lightbox { position: absolute; inset: 0; z-index: 50; background: rgba(10, 10, 12, 0.88); outline: none; cursor: zoom-out; }
-/* The image is placed by its insets, centered and fitted inside a 32px
-   margin, its ratio kept. */
-.lightbox img { position: absolute; inset: 0; margin: auto; max-width: calc(100% - 64px); max-height: calc(100% - 64px); border-radius: 8px; }
+.lightbox { position: fixed; inset: 0; z-index: 50; outline: none; cursor: zoom-out; }
+.lightbox-backdrop { position: absolute; inset: 0; background: rgba(10, 10, 12, 0.88); }
+.lightbox-stage { position: absolute; max-width: none; overflow: hidden; border-radius: 8px; background: transparent; will-change: left, top, width, height, clip-path; }
+.lightbox-stage.video { max-width: none; background: #000; border-radius: 8px; cursor: pointer; }
+.lightbox-stage.video::after { display: none; }
+.lightbox-stage img { display: block; width: 100%; height: 100%; object-fit: cover; cursor: zoom-out; }
+.lightbox-stage video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.lightbox-stage video:fullscreen { object-fit: contain; border-radius: 0; }
+.lightbox-stage .vc { padding: 24px 12px 12px; gap: 10px; }
+.lightbox-stage .vc button { width: 32px; height: 32px; }
+.lightbox-controls { position: absolute; inset: 0; pointer-events: none; }
+.lightbox-controls > * { pointer-events: auto; }
 
 /* ---- Articles ---- */
 .main[hidden], .timeline[hidden], .head[hidden], .feed[hidden] { display: none; }

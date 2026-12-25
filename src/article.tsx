@@ -14,6 +14,7 @@ import { useSmallCaret } from "./caret";
 import { growToText } from "./grow";
 import { Markdown } from "./markdown";
 import { FILE_REF, coverOf, insertBlock, measure, mediaRefs, prefix, uploadToken, withoutMedia, wrap, wrapSet, type Edit } from "./media";
+import type { MediaItem } from "./lightbox";
 
 const MAX_BODY = 100000;
 const MAX_TITLE = 200;
@@ -157,8 +158,8 @@ export function ArticleEditor(props: {
   headClass: string;
   revealSidebar: () => void;
   onCreateTag: (name: string) => Promise<Tag>;
-  /** Opens a picture of the preview in the viewer, among the others. */
-  onOpenImage?: (url: string, all: string[]) => void;
+  /** Opens media from the preview in the viewer, zooming out from its thumbnail. */
+  onOpenMedia?: (items: MediaItem[], at: number) => void;
   onChange?: (text: ArticleText) => void;
   onSaved: (p: Post) => void;
   onDeleted: (id: string) => void;
@@ -403,13 +404,21 @@ export function ArticleEditor(props: {
 
   const host = {
     files,
-    onOpenImage: (url: string) => {
-      const all = mediaRefs(body)
+    onOpenImage: (url: string, source?: HTMLElement | null) => {
+      const scope = source?.closest(".md");
+      const imgs = mediaRefs(body)
         .map((id) => files.get(id))
-        .filter((a) => a?.kind === "image" && a.url)
-        .map((a) => a!.url!);
-      props.onOpenImage?.(url, all);
+        .filter((a): a is Attachment => !!a && a.kind === "image" && !!a.url);
+      const items: MediaItem[] = imgs.map((a) => ({
+        kind: "image",
+        url: a.url!,
+        name: a.name,
+        source: scope?.querySelector<HTMLElement>(`[data-media-id="${CSS.escape(a.id)}"]`) ?? (a.url === url ? source : null),
+      }));
+      const at = Math.max(0, imgs.findIndex((a) => a.url === url));
+      props.onOpenMedia?.(items.length ? items : [{ kind: "image", url, source }], at);
     },
+    onOpenVideo: (item: MediaItem) => props.onOpenMedia?.([item], 0),
   };
 
   return (

@@ -17,6 +17,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { Files, type Attachment } from "./mygo";
 import { isVideo, sizeLabel } from "./composer";
+import type { MediaItem } from "./lightbox";
 import { Video } from "./video";
 
 export const FILE_REF = "tori://file/";
@@ -80,7 +81,9 @@ export const withoutMedia = (src: string) =>
 export type MediaHost = {
   files: Map<string, Attachment>;
   /** Opens a picture in the viewer, among the others of the text. */
-  onOpenImage?: (url: string) => void;
+  onOpenImage?: (url: string, source?: HTMLElement | null) => void;
+  /** Opens a video in the viewer, zooming out from its thumbnail. */
+  onOpenVideo?: (item: MediaItem) => void;
   /** Keeps a size learned as a file loads, for laying it out next time. */
   onSize?: (id: string, w: number, h: number) => void;
 };
@@ -113,7 +116,13 @@ export const sized = (a?: Attachment) => (a?.width && a.height ? { w: a.width, h
 function Picture({ a, host, cls, style }: { a: Attachment; host: MediaHost; cls: string; style?: Record<string, string> }) {
   const size = sized(a);
   return (
-    <button class={cls} style={style} aria-label={`Open ${a.name}`} onClick={() => a.url && host.onOpenImage?.(a.url)}>
+    <button
+      class={cls}
+      style={style}
+      data-media-id={a.id}
+      aria-label={`Open ${a.name}`}
+      onClick={(e) => a.url && host.onOpenImage?.(a.url, e.currentTarget)}
+    >
       <img
         src={a.url}
         alt={a.name}
@@ -210,6 +219,7 @@ export function MediaFigure({ r, host }: { r: Ref; host: MediaHost }) {
           maxH={TALL}
           onError={() => setBad(true)}
           onSize={(w, h) => host.onSize?.(a.id, w, h)}
+          onOpen={host.onOpenVideo}
         />
       ) : (
         <Picture
