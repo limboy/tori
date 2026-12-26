@@ -336,7 +336,8 @@ struct TagEditorSheet: View {
     }
 }
 
-/// Multi-select searchable sheet for choosing or creating tags on a post or reply.
+/// Searchable sheet that adds one tag to a post or reply, or takes it off, and
+/// closes. Makes the tag if it isn't there.
 struct TagPickerSheet: View {
     @Binding var selected: [String]
     @Environment(AppModel.self) private var model
@@ -347,7 +348,29 @@ struct TagPickerSheet: View {
     var body: some View {
         let items = Tags.match(model.tags, query: query)
         let createName = Tags.canCreate(model.tags, query: query) ? query.trimmingCharacters(in: .whitespacesAndNewlines) : nil
-        NavigationStack {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                TextField("Find or create a tag", text: $query)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .submitLabel(.done)
+                    .onSubmit {
+                        if let first = items.first, !query.isEmpty {
+                            if selected.contains(first.id) { dismiss() } else { toggle(first.id) }
+                        } else if let createName {
+                            createTag(named: createName)
+                        }
+                    }
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .background(Color(.secondarySystemGroupedBackground), in: .capsule)
+            .padding(.horizontal)
+            .padding(.top, 24)
+            .padding(.bottom, 4)
             List {
                 ForEach(items) { tag in
                     let isSelected = selected.contains(tag.id)
@@ -375,6 +398,7 @@ struct TagPickerSheet: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .listRowInsets(.vertical, 0)
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
 
@@ -394,6 +418,7 @@ struct TagPickerSheet: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .listRowInsets(.vertical, 0)
                 }
 
                 if items.isEmpty && createName == nil {
@@ -402,20 +427,17 @@ struct TagPickerSheet: View {
                         .font(.subheadline)
                 }
             }
-            .navigationTitle("Tags")
-            .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find or create a tag")
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
+            .contentMargins(.top, 8, for: .scrollContent)
             .alert("Couldn’t Create Tag", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(error ?? "")
             }
         }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        // At half height it's glass, and the composer's toolbar shows through.
+        .presentationBackground(Color(.systemGroupedBackground))
     }
 
     private func toggle(_ id: String) {
@@ -424,6 +446,7 @@ struct TagPickerSheet: View {
         } else {
             selected.append(id)
         }
+        dismiss()
     }
 
     private func createTag(named raw: String) {
@@ -436,7 +459,7 @@ struct TagPickerSheet: View {
             if !selected.contains(created.id) {
                 selected.append(created.id)
             }
-            query = ""
+            dismiss()
         } catch {
             self.error = error.localizedDescription
         }

@@ -240,7 +240,7 @@ struct ReplyBar: View {
         // On behind the keyboard too: its top corners are round, and a
         // backing that stopped there left the page showing beside them.
         .background { Rectangle().fill(.bar).ignoresSafeArea(.all, edges: .bottom) }
-        .sheet(isPresented: $pickingTags) {
+        .sheet(isPresented: $pickingTags, onDismiss: { focused = true }) {
             TagPickerSheet(selected: $selectedTags)
         }
         .onChange(of: model.revision) {

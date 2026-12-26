@@ -115,6 +115,7 @@ struct ComposeView: View {
                     TextEditor(text: $text, selection: $selection)
                         .focused($field, equals: .text)
                         .scrollContentBackground(.hidden)
+                        .scrollDismissesKeyboard(.interactively)
                         .lineSpacing(model.scaledSpacing(3))
                 }
                 .font(article ? model.postFont(offset: 2) : model.postFont())
@@ -128,7 +129,7 @@ struct ComposeView: View {
                 }
                 TagChipBar(selected: $selectedTags, showAddButton: false)
                 AttachmentStrip(draft: attachments)
-                    .attachmentBackdrop(!attachments.isEmpty)
+                    .barBackdrop(!attachments.isEmpty)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if field != nil {
@@ -138,7 +139,7 @@ struct ComposeView: View {
             .navigationTitle(navigationTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
-            .sheet(isPresented: $pickingTags) {
+            .sheet(isPresented: $pickingTags, onDismiss: { field = .text }) {
                 TagPickerSheet(selected: $selectedTags)
             }
             .onChange(of: model.revision) {
@@ -190,41 +191,39 @@ struct ComposeView: View {
         }
     }
 
+    /// A flat bar across the top of the keyboard, going on behind its round
+    /// corners.
     private var composerToolbar: some View {
         HStack(spacing: 0) {
-            HStack(spacing: 0) {
-                toolbarButton("Photos", "photo.on.rectangle") { attachments.pickingPhotos = true }
-                    .disabled(attachments.loading)
-                toolbarButton("Attach File", "paperclip") { attachments.importing = true }
-                toolbarButton("Add Task", "checklist") {
-                    insert(ListContinuation.addTask(to: text))
-                }
-                toolbarButton("Tag", "number") { pickingTags = true }
+            toolbarButton("Photos", "photo.on.rectangle") { attachments.pickingPhotos = true }
+                .disabled(attachments.loading)
+            toolbarButton("Attach File", "paperclip") { attachments.importing = true }
+            toolbarButton("Add Task", "checklist") {
+                insert(ListContinuation.addTask(to: text))
             }
             Spacer(minLength: 8)
             if attachments.loading {
                 ProgressView()
-                    .frame(width: 36, height: 44)
+                    .frame(width: 36, height: 50)
             } else if trimmed.count > limit - 500 {
                 Text("\(limit - trimmed.count)")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(trimmed.count > limit ? .red : .secondary)
                     .padding(.trailing, 4)
             }
-            toolbarButton("Hide Keyboard", "keyboard.chevron.compact.down") { field = nil }
+            toolbarButton("Tags", "number") { pickingTags = true }
         }
         .padding(.horizontal, 6)
-        .frame(height: 48)
-        .glassEffect(.regular.interactive(), in: Capsule())
-        .padding(.horizontal, 8)
-        .padding(.bottom, 8)
+        .frame(height: 50)
+        // With attachments, theirs is already behind the bar.
+        .barBackdrop(attachments.isEmpty)
     }
 
     private func toolbarButton(_ title: String, _ systemImage: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 19))
-                .frame(width: 38, height: 44)
+                .font(.system(size: 20))
+                .frame(width: 47, height: 50)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -312,9 +311,10 @@ struct AttachmentButtons: View {
 }
 
 extension View {
-    /// The gray behind attachments, down to the bottom of the screen: the
-    /// keyboard's corners are round, so it has to go on behind them.
-    func attachmentBackdrop(_ visible: Bool) -> some View {
+    /// The gray behind attachments and the bar over the keyboard, down to the
+    /// bottom of the screen: the keyboard's corners are round, so it has to go
+    /// on behind them.
+    func barBackdrop(_ visible: Bool) -> some View {
         background {
             if visible {
                 Rectangle().fill(.bar).ignoresSafeArea(.all, edges: .bottom)
