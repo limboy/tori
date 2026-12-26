@@ -212,7 +212,7 @@ struct FeedView: View {
         } else {
             if let activeTag {
                 ToolbarItem(placement: .primaryAction) {
-                    Button("Edit") {
+                    Button("Edit Tag", systemImage: "pencil") {
                         navigator.tagEditor = TagEditorRequest(tag: activeTag)
                     }
                 }
