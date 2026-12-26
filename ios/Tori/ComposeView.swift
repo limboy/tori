@@ -19,7 +19,6 @@ struct ComposeView: View {
     @State private var attachments: ComposerAttachments
     @State private var confirmDiscard = false
     @State private var confirmDraft = false
-    @State private var failure: String?
     @State private var selection: TextSelection?
     @FocusState private var field: Field?
 
@@ -155,11 +154,6 @@ struct ComposeView: View {
                 Button("Discard Changes", role: .destructive) { dismiss() }
                 Button("Keep Editing", role: .cancel) {}
             }
-            .alert("Couldn’t Post", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(failure ?? "")
-            }
         }
         .interactiveDismissDisabled(dirty)
         .onAppear { field = article && title.isEmpty ? .title : .text }
@@ -256,7 +250,7 @@ struct ComposeView: View {
             ))
             applyHash(match, tagID: created.id)
         } catch {
-            failure = error.localizedDescription
+            navigator.say(error)
         }
     }
 
@@ -272,9 +266,11 @@ struct ComposeView: View {
             case .edit(let post):
                 try store.update(post.id, title: title, body: text, keep: attachments.kept.map(\.id), add: attachments.added, tags: selectedTags)
             }
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            navigator.say(isNew ? "Posted" : "Saved")
             dismiss()
         } catch {
-            failure = error.localizedDescription
+            navigator.say(error)
         }
     }
 }

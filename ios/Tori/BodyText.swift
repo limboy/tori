@@ -24,7 +24,9 @@ struct BodyText: View {
                     .padding(.top, index == 0 ? 0 : gap(blocks[index - 1], block))
             }
             if fold != nil {
-                Button("Show More") { withAnimation(.snappy) { expanded = true } }
+                // Not animated: the list would slide the whole row in from
+                // the middle of its new height, away from what is being read.
+                Button("Show More") { expanded = true }
                     .font(.subheadline.weight(.medium))
                     .buttonStyle(.plain)
                     .foregroundStyle(Color.postLink)
