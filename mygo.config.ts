@@ -18,7 +18,12 @@ export default defineConfig(({ command }) => ({
   // attachments from tori://localhost/, which only Tori's own pages see.
   urlSchemes: ["tori"],
   out: "build",
+  // The build compiles it into Assets.car.
+  resourcesExclude: ["AppIcon.icon"],
   macos: {
+    // The iPhone app shares this Icon Composer document. resources/icon.png
+    // is its flat rendering, for `mygo dev` and Macs without Xcode.
+    icon: "resources/AppIcon.icon",
     // MyGo uses a separate .dev App ID. Never sign a release with its profile.
     ...(command === "dev" && process.env.TORI_CLOUDKIT_DEV_PROFILE && {
       provisioningProfile: process.env.TORI_CLOUDKIT_DEV_PROFILE,

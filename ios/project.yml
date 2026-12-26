@@ -21,6 +21,9 @@ targets:
     platform: iOS
     sources:
       - path: Tori
+      # The Mac app's icon, an Icon Composer document.
+      - path: ../resources/AppIcon.icon
+        group: Tori
     dependencies:
       - package: ToriKit
       - target: ToriShare
