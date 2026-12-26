@@ -394,9 +394,6 @@ struct PostActions: View {
             } label: {
                 Label("Copy Text", systemImage: "doc.on.doc")
             }
-            if onSelect == nil {
-                ShareLink(item: post.isArticle ? post.title + "\n\n" + post.body : post.body)
-            }
         }
         Button {
             UIPasteboard.general.string = "tori://post/" + post.id
