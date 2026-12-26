@@ -233,7 +233,7 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; -
 .pill-btn:hover { background: var(--hover); }
 .empty { overflow-wrap: anywhere; padding: 18vh 0 0; text-align: center; text-wrap: balance; color: var(--muted); animation: enter 0.3s var(--ease-out); }
 .empty-art { display: grid; place-items: center; width: 56px; height: 56px; margin: 0 auto 16px; border-radius: 50%; background: var(--chip); color: var(--faint); }
-.empty-art.bird { width: 96px; height: 84px; margin-bottom: 12px; background: none; }
+.empty-art.bird { width: 104px; height: 98px; margin-bottom: 12px; background: none; }
 .bird svg { overflow: visible; }
 .bird .body { transform-box: fill-box; transform-origin: 50% 100%; animation: bird-breathe 3.6s ease-in-out infinite; }
 .bird .eye { transform-box: fill-box; transform-origin: center; animation: bird-blink 4.8s linear infinite; }
