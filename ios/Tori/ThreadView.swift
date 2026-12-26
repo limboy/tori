@@ -180,7 +180,7 @@ struct ReplyBar: View {
             if !selectedTags.isEmpty {
                 TagChipBar(selected: $selectedTags, showAddButton: false)
             }
-            AttachmentStrip(draft: attachments)
+            AttachmentStrip(draft: attachments, editing: Binding(get: { focused }, set: { focused = $0 }))
             HStack(alignment: .bottom, spacing: 10) {
                 Menu {
                     AttachmentButtons(draft: attachments) {

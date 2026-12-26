@@ -12,6 +12,11 @@ struct AttachmentsView: View {
     @Environment(MediaGallery.self) private var gallery: MediaGallery?
     @Environment(\.stripBleed) private var bleed
 
+    /// In the order they show, for swiping between them.
+    private var ordered: [Attachment] {
+        post.attachments.filter { $0.kind == .image } + post.attachments.filter { $0.kind != .image }
+    }
+
     /// How tall a picture on its own may be.
     private static let maxHeight: CGFloat = 400
 
@@ -28,7 +33,7 @@ struct AttachmentsView: View {
                 tile(attachment, ratio: ratio, maxHeight: 340)
             } else if attachment.isVideo {
                 // Its shape is known once its first frame is read.
-                MediaTile(attachment: attachment, all: post.attachments, natural: true)
+                MediaTile(attachment: attachment, all: ordered, natural: true)
                     .frame(maxWidth: 460, maxHeight: 340, alignment: .leading)
             } else if attachment.kind == .text {
                 PastedText(attachment: attachment)
@@ -47,7 +52,7 @@ struct AttachmentsView: View {
         // The shape comes from the ratio alone, not from what is loaded.
         Color.clear
             .aspectRatio(ratio, contentMode: .fit)
-            .overlay { MediaTile(attachment: attachment, all: post.attachments) }
+            .overlay { MediaTile(attachment: attachment, all: ordered) }
             .frame(maxWidth: min(460, maxHeight * ratio))
             .frame(maxWidth: .infinity, alignment: .leading)
             // A list first lays its rows out at a guessed height: squeezed
@@ -62,7 +67,7 @@ struct AttachmentsView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 8) {
                     ForEach(images) { image in
-                        MediaTile(attachment: image, all: post.attachments)
+                        MediaTile(attachment: image, all: ordered)
                             .frame(width: height * min(max(image.ratio ?? 1.5, 0.5), 2), height: height)
                     }
                 }
@@ -129,7 +134,7 @@ private struct MediaTile: View {
     var body: some View {
         if let url = attachment.url {
             Button {
-                if attachment.kind == .image, gallery?.open(attachment, in: all) == true { return }
+                if attachment.kind == .image || attachment.isVideo, gallery?.open(attachment, in: all) == true { return }
                 navigator.show(attachment, in: all)
             } label: {
                 Thumbnail(url: url, video: attachment.isVideo, natural: natural, ratio: attachment.ratio)
@@ -161,7 +166,7 @@ private struct MediaTile: View {
             .buttonStyle(.plain)
             .opacity(gallery?.viewing == attachment.id ? 0 : 1)
             .background {
-                if attachment.kind == .image, let gallery {
+                if attachment.kind == .image || attachment.isVideo, let gallery {
                     ThumbnailAnchor(id: attachment.id, radius: radius, gallery: gallery)
                 }
             }

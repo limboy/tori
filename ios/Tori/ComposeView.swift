@@ -1,4 +1,5 @@
 import PhotosUI
+import QuickLook
 import SwiftUI
 import ToriKit
 import UniformTypeIdentifiers
@@ -128,7 +129,7 @@ struct ComposeView: View {
                     }
                 }
                 TagChipBar(selected: $selectedTags, showAddButton: false)
-                AttachmentStrip(draft: attachments)
+                AttachmentStrip(draft: attachments, editing: Binding(get: { field != nil }, set: { field = $0 ? .text : nil }))
                     .barBackdrop(!attachments.isEmpty)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -282,7 +283,12 @@ struct ComposeView: View {
 @MainActor @Observable
 final class ComposerAttachments {
     var kept: [Attachment]
-    var added: [NewAttachment] = []
+    var added: [NewAttachment] = [] {
+        didSet {
+            for a in oldValue where !added.contains(where: { $0.id == a.id }) { files.remove(a) }
+        }
+    }
+    @ObservationIgnored let files = UnsavedFiles()
     var pickingPhotos = false
     var importing = false
     var loading = false
@@ -290,6 +296,36 @@ final class ComposerAttachments {
     init(kept: [Attachment] = []) { self.kept = kept }
 
     var isEmpty: Bool { kept.isEmpty && added.isEmpty }
+}
+
+/// Files with what is attached but not saved yet: videos and the viewers read
+/// from files only. They go when the attachment or the composer does.
+final class UnsavedFiles: Sendable {
+    private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("composing-" + UUID().uuidString)
+
+    deinit { try? FileManager.default.removeItem(at: folder) }
+
+    private func directory(_ a: NewAttachment) -> URL { folder.appendingPathComponent(a.id.uuidString) }
+
+    /// Its name is what the viewer shows; its extension tells the kind.
+    func url(_ a: NewAttachment) -> URL {
+        var name = a.name.replacingOccurrences(of: "/", with: "-")
+        if (name as NSString).pathExtension.isEmpty, let ext = UTType(mimeType: a.mime)?.preferredFilenameExtension { name += "." + ext }
+        return directory(a).appendingPathComponent(name)
+    }
+
+    /// Writes the file, unless it's there.
+    func write(_ a: NewAttachment) async throws -> URL {
+        let url = url(a), directory = directory(a)
+        try await Task.detached(priority: .userInitiated) {
+            guard !FileManager.default.fileExists(atPath: url.path) else { return }
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try a.data.write(to: url, options: .atomic)
+        }.value
+        return url
+    }
+
+    func remove(_ a: NewAttachment) { try? FileManager.default.removeItem(at: directory(a)) }
 }
 
 struct AttachmentButtons: View {
@@ -325,6 +361,13 @@ extension View {
 
 struct AttachmentStrip: View {
     @Bindable var draft: ComposerAttachments
+    /// Whether the text has the keyboard. Viewing an attachment takes it, and
+    /// closing the viewer gives it back.
+    @Binding var editing: Bool
+    @State private var wasEditing = false
+    @State private var gallery = MediaGallery()
+    @State private var preview: URL?
+    @State private var previewItems: [URL] = []
     @State private var photos: [PhotosPickerItem] = []
     @State private var failure: String?
 
@@ -334,12 +377,25 @@ struct AttachmentStrip: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(draft.kept) { a in
-                            chip(name: a.name, url: a.url, video: a.isVideo, image: a.kind == .image) {
+                            chip(id: a.id, name: a.name) {
+                                if let url = a.url, a.isVideo || a.kind == .image {
+                                    Thumbnail(url: url, video: a.isVideo)
+                                        .overlay { if a.isVideo { PlayMark() } }
+                                } else {
+                                    FileLabel(name: a.name)
+                                }
+                            } remove: {
                                 draft.kept.removeAll { $0.id == a.id }
                             }
                         }
                         ForEach(draft.added) { a in
-                            chip(name: a.name, video: a.isVideo, added: a) {
+                            chip(id: a.id.uuidString, name: a.name) {
+                                if a.isVideo || a.mime.hasPrefix("image/") {
+                                    AddedThumbnail(attachment: a, files: draft.files)
+                                } else {
+                                    FileLabel(name: a.name)
+                                }
+                            } remove: {
                                 draft.added.removeAll { $0.id == a.id }
                             }
                         }
@@ -354,6 +410,13 @@ struct AttachmentStrip: View {
         .fileImporter(isPresented: $draft.importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             do { importFiles(try result.get()) } catch { failure = error.localizedDescription }
         }
+        .quickLookPreview($preview, in: previewItems)
+        .onChange(of: preview) { _, new in
+            if new == nil { viewed() }
+        }
+        .onChange(of: gallery.viewing) { _, new in
+            if new == nil { viewed() }
+        }
         .onChange(of: photos) { _, items in
             guard !items.isEmpty else { return }
             photos = []
@@ -367,21 +430,19 @@ struct AttachmentStrip: View {
         }
     }
 
-    private func chip(name: String, url: URL? = nil, video: Bool = false, image: Bool = false, added: NewAttachment? = nil, remove: @escaping () -> Void) -> some View {
+    private func chip(id: String, name: String, @ViewBuilder content: () -> some View, remove: @escaping () -> Void) -> some View {
         ZStack(alignment: .topTrailing) {
-            Group {
-                if let added, added.isVideo || added.mime.hasPrefix("image/") {
-                    AddedThumbnail(attachment: added)
-                } else if let url, image || video {
-                    Thumbnail(url: url, video: video)
-                        .overlay { if video { PlayMark() } }
-                } else {
-                    FileLabel(name: name)
-                }
+            Button { Task { await view(id) } } label: {
+                content()
+                    .frame(width: 72, height: 72)
+                    .background(.fill.tertiary)
+                    .clipShape(.rect(cornerRadius: 10))
+                    .contentShape(Rectangle())
             }
-            .frame(width: 72, height: 72)
-            .background(.fill.tertiary)
-            .clipShape(.rect(cornerRadius: 10))
+            .buttonStyle(.plain)
+            .opacity(gallery.viewing == id ? 0 : 1)
+            .background { ThumbnailAnchor(id: id, radius: 10, gallery: gallery) }
+            .accessibilityLabel(name)
             Button(action: { withAnimation(.snappy) { remove() } }) {
                 Image(systemName: "xmark.circle.fill")
                     .symbolRenderingMode(.palette)
@@ -391,6 +452,30 @@ struct AttachmentStrip: View {
             .offset(x: 6, y: -6)
             .accessibilityLabel("Remove \(name)")
         }
+    }
+
+    /// Opens an attachment as a post does: pictures and videos zoom out of
+    /// their thumbnails, files open in Quick Look.
+    private func view(_ id: String) async {
+        guard preview == nil, gallery.viewing == nil else { return }
+        var items = draft.kept.filter { $0.url != nil }
+        for a in draft.added {
+            do {
+                items.append(a.unsaved(at: try await draft.files.write(a)))
+            } catch where a.id.uuidString == id {
+                return failure = error.localizedDescription
+            } catch {}
+        }
+        guard let item = items.first(where: { $0.id == id }) else { return }
+        wasEditing = editing
+        if item.kind == .image || item.isVideo, gallery.open(item, in: items) { return }
+        previewItems = items.compactMap(\.url)
+        preview = item.url
+    }
+
+    private func viewed() {
+        if wasEditing { editing = true }
+        wasEditing = false
     }
 
     private func importFiles(_ urls: [URL]) {
@@ -461,17 +546,18 @@ private struct PlayMark: View {
     }
 }
 
-/// A picture or a video's first frame, not saved yet, decoded once at the size
-/// its chip shows. One that can't be read shows as a file.
+/// A picture or a video's first frame, not saved yet. One that can't be read
+/// shows as a file.
 private struct AddedThumbnail: View {
     let attachment: NewAttachment
+    let files: UnsavedFiles
     @State private var image: UIImage?
     @State private var failed = false
 
     var body: some View {
         ZStack {
             if let image {
-                Image(uiImage: image).resizable().scaledToFill()
+                Color.clear.overlay { Image(uiImage: image).resizable().scaledToFill() }
                 if attachment.isVideo { PlayMark() }
             } else if failed {
                 FileLabel(name: attachment.name)
@@ -480,23 +566,11 @@ private struct AddedThumbnail: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task {
             guard image == nil else { return }
-            image = await Task.detached(priority: .userInitiated) { [attachment] in
-                attachment.isVideo ? await Self.frame(attachment) : Thumbnails.decode(attachment.data, maxPixel: 320)
-            }.value
+            if let url = try? await files.write(attachment) {
+                image = await Thumbnails.image(url, video: attachment.isVideo)
+            }
             failed = image == nil
         }
-    }
-
-    /// AVFoundation reads videos from files only, and tells their kind by the
-    /// extension.
-    private nonisolated static func frame(_ video: NewAttachment) async -> UIImage? {
-        let ext = (video.name as NSString).pathExtension
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString)
-            .appendingPathExtension(ext.isEmpty ? "mp4" : ext)
-        defer { try? FileManager.default.removeItem(at: url) }
-        do { try video.data.write(to: url) } catch { return nil }
-        return await Thumbnails.frame(url, maxPixel: 320)
     }
 }
 

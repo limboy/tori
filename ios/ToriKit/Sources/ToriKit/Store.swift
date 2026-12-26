@@ -108,6 +108,12 @@ public struct NewAttachment: Identifiable, Sendable {
     }
 
     var kind: AttachmentKind { isText ? .text : mime.hasPrefix("image/") ? .image : .file }
+
+    /// How it looks before it's saved, with its content in a file at `url`.
+    public func unsaved(at url: URL) -> Attachment {
+        Attachment(id: id.uuidString, kind: kind, name: name, mime: mime, size: Int64(data.count),
+                   url: url, text: "", width: 0, height: 0)
+    }
 }
 
 public enum Limits {
