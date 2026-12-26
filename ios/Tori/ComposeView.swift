@@ -339,7 +339,7 @@ struct AttachmentStrip: View {
                             }
                         }
                         ForEach(draft.added) { a in
-                            chip(name: a.name, data: a.mime.hasPrefix("image/") ? a.data : nil) {
+                            chip(name: a.name, video: a.isVideo, added: a) {
                                 draft.added.removeAll { $0.id == a.id }
                             }
                         }
@@ -367,20 +367,16 @@ struct AttachmentStrip: View {
         }
     }
 
-    private func chip(name: String, url: URL? = nil, video: Bool = false, image: Bool = false, data: Data? = nil, remove: @escaping () -> Void) -> some View {
+    private func chip(name: String, url: URL? = nil, video: Bool = false, image: Bool = false, added: NewAttachment? = nil, remove: @escaping () -> Void) -> some View {
         ZStack(alignment: .topTrailing) {
             Group {
-                if let data {
-                    DataThumbnail(data: data)
+                if let added, added.isVideo || added.mime.hasPrefix("image/") {
+                    AddedThumbnail(attachment: added)
                 } else if let url, image || video {
                     Thumbnail(url: url, video: video)
+                        .overlay { if video { PlayMark() } }
                 } else {
-                    VStack(spacing: 4) {
-                        Image(systemName: "doc").font(.title3)
-                        Text(name).font(.caption2).lineLimit(2).multilineTextAlignment(.center)
-                    }
-                    .padding(6)
-                    .foregroundStyle(.secondary)
+                    FileLabel(name: name)
                 }
             }
             .frame(width: 72, height: 72)
@@ -440,24 +436,73 @@ struct AttachmentStrip: View {
     }
 }
 
-/// A picture not saved yet, decoded once at the size its chip shows.
-private struct DataThumbnail: View {
-    let data: Data
+private struct FileLabel: View {
+    let name: String
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Image(systemName: "doc").font(.title3)
+            Text(name).font(.caption2).lineLimit(2).multilineTextAlignment(.center)
+        }
+        .padding(6)
+        .foregroundStyle(.secondary)
+    }
+}
+
+/// Tells a video's first frame from a picture.
+private struct PlayMark: View {
+    var body: some View {
+        Image(systemName: "play.fill")
+            .font(.caption)
+            .foregroundStyle(.white)
+            .padding(8)
+            .background(.black.opacity(0.45), in: .circle)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A picture or a video's first frame, not saved yet, decoded once at the size
+/// its chip shows. One that can't be read shows as a file.
+private struct AddedThumbnail: View {
+    let attachment: NewAttachment
     @State private var image: UIImage?
+    @State private var failed = false
 
     var body: some View {
         ZStack {
-            if let image { Image(uiImage: image).resizable().scaledToFill() }
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+                if attachment.isVideo { PlayMark() }
+            } else if failed {
+                FileLabel(name: attachment.name)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task {
             guard image == nil else { return }
-            image = await Task.detached(priority: .userInitiated) { [data] in Thumbnails.decode(data, maxPixel: 320) }.value
+            image = await Task.detached(priority: .userInitiated) { [attachment] in
+                attachment.isVideo ? await Self.frame(attachment) : Thumbnails.decode(attachment.data, maxPixel: 320)
+            }.value
+            failed = image == nil
         }
+    }
+
+    /// AVFoundation reads videos from files only, and tells their kind by the
+    /// extension.
+    private nonisolated static func frame(_ video: NewAttachment) async -> UIImage? {
+        let ext = (video.name as NSString).pathExtension
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension(ext.isEmpty ? "mp4" : ext)
+        defer { try? FileManager.default.removeItem(at: url) }
+        do { try video.data.write(to: url) } catch { return nil }
+        return await Thumbnails.frame(url, maxPixel: 320)
     }
 }
 
 extension NewAttachment {
+    var isVideo: Bool { mime.hasPrefix("video/") }
+
     /// Pictures the Mac's page shows as they are; others, such as HEIC,
     /// as JPEG.
     static func photo(_ data: Data, name: String = "Photo", type: UTType?) throws -> NewAttachment {

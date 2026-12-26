@@ -247,19 +247,21 @@ enum Thumbnails {
     static func image(_ url: URL, video: Bool, maxPixel: CGFloat = 1200) async -> UIImage? {
         if let cached = cached(url) { return cached }
         let image: UIImage? = await Task.detached(priority: .userInitiated) {
-            if video {
-                let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
-                generator.appliesPreferredTrackTransform = true
-                generator.maximumSize = CGSize(width: maxPixel, height: maxPixel)
-                return (try? await generator.image(at: .zero)).map { UIImage(cgImage: $0.image) }
-            }
-            return decode(url, maxPixel: maxPixel)
+            video ? await frame(url, maxPixel: maxPixel) : decode(url, maxPixel: maxPixel)
         }.value
         if let image {
             cache.setObject(image, forKey: url as NSURL)
             live.setObject(image, forKey: url as NSURL)
         }
         return image
+    }
+
+    /// A video's first frame.
+    nonisolated static func frame(_ url: URL, maxPixel: CGFloat) async -> UIImage? {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: maxPixel, height: maxPixel)
+        return (try? await generator.image(at: .zero)).map { UIImage(cgImage: $0.image) }
     }
 
     nonisolated static func decode(_ url: URL, maxPixel: CGFloat) -> UIImage? {
