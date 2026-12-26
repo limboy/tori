@@ -3,6 +3,12 @@
 Each version's section is what Tori's update window shows when that version
 is out. Add one, under a `## <version>` heading, before tagging a release.
 
+## 0.12.0
+
+- Tori has a new icon: a silver-throated bushtit, round as a ball of fluff, on a pale blue sky. It has a dark version too, and the same bird keeps you company where there are no posts yet.
+- On iPhone and iPad: videos now play in the full-screen viewer, where you can swipe between them and your pictures, and they show a preview while you write. You can open attachments before posting.
+- On iPhone and iPad: a refreshed writing toolbar and tag picker, and messages that stay visible over open sheets, so you can see when a post couldn't be saved.
+
 ## 0.11.0
 
 - Refreshed the timeline and sidebar with macOS vibrancy, compact timestamps, and automatic folding with Show more for long posts.
