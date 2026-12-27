@@ -43,6 +43,10 @@ The native app in [ios/](ios) keeps its own library and syncs it with your Mac t
 
 It needs iOS or iPadOS 26 or later. [Build it in Xcode](#development) to install it.
 
+| Timeline | Views and tags | A thread in dark mode |
+| --- | --- | --- |
+| ![The iPhone timeline, with an article card and a post with a picture](docs/screenshots/iphone-timeline.png) | ![The iPhone app’s list of views, above nested tags](docs/screenshots/iphone-sidebar.png) | ![Sam and @pi discuss reading notes in a thread on iPhone](docs/screenshots/iphone-thread.png) |
+
 ## CLI
 
 Choose **Tori → Install Command Line Tool…** to use your library from scripts or the terminal. Posts created through the CLI don’t trigger agent replies.
@@ -80,7 +84,7 @@ bun run build     # Build Tori.app in build/
 bun run build:cli # Build the standalone CLI
 ```
 
-After changing Go services, run `bun run generate` to update `src/mygo.ts`. To refresh the screenshots with sample data, start `bun run dev:web` and run `docs/demo/screenshots.sh` in another terminal.
+After changing Go services, run `bun run generate` to update `src/mygo.ts`. To refresh the Mac screenshots with sample data, start `bun run dev:web` and run `docs/demo/screenshots.sh` in another terminal.
 
 <details>
 <summary>Releasing a version</summary>
