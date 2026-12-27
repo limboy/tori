@@ -4,15 +4,17 @@ A personal timeline for your Mac, inspired by [flomo](https://flomoapp.com). Wri
 
 [Download Tori for Apple silicon Macs](https://github.com/limboy/tori/releases/latest) · [Changelog](CHANGELOG.md)
 
-![Tori with an activity heatmap, a timeline of posts and articles, and an illustrated article open on the right](docs/screenshots/light.png)
+![Tori with nested tags and an activity heatmap in the sidebar, beside a timeline of posts and articles](docs/screenshots/light.png)
 
 ## Using Tori
 
 - **Write a post.** Press Shift+Enter for a new line. Use Markdown, drop in files or images, or type `- [ ]` to add a task. Open **Tasks** to see unfinished items and tick them off. A post you haven’t sent is still there when you reopen Tori; its attachments and tags aren’t.
 - **Tag a post.** Type `#` in the composer or choose **Add tag**. Click a tag to see its posts, articles, and replies. Type `#work/ideas` to nest **ideas** under **work**. Parent tags include posts from all levels below them. Drag tags to reorder siblings or right-click to edit or add a nested tag.
-- **Write an article.** Choose **Articles → Write article** to combine text, images, videos, and galleries. Articles publish as you type; clearing both the title and text deletes the article.
-- **Follow a thread.** Select a post to read or reply. Paste a post’s link into another post to show it as a card.
-- **Find something.** Press ⌘F to search posts, articles, replies, and attachment names. Words match in any order; put a phrase in quotes to match it exactly. Pick a day on the heatmap to filter the timeline, click the heart on a post to save it to **Favorites**, or pin a post or article from its menu to keep it at the top of the timeline.
+- **Write an article.** Click the pen button (**Write article**) in **Activities** or **Articles** to combine text, images, videos, and galleries. Once it has a title, an article publishes as you type; until then it’s kept as a draft. **Discard** throws away a new article, **Cancel** undoes your edits to an existing one, and clearing both the title and text deletes it.
+- **Follow a thread.** Click a post’s time, or an article’s card, to open its thread. The comment button replies right in the timeline. Paste a post’s link into another post to show it as a card.
+- **View images and videos.** Click one to open it full size, then move through the rest of the set.
+- **Find something.** Press ⌘F to search posts, articles, replies, and attachment names. Words match in any order; put a phrase in quotes to match it exactly. Pick a day, week, or month on the heatmap to filter the timeline, click the heart on a post to save it to **Favorites**, or pin a post or article from its `···` menu to keep it at the top of the timeline.
+- **Clean up.** ⌘-click posts to select several, then press ⌘⌫ to move them to **Trash**.
 - **Use the keyboard.** Press ⌘N for a new post, ⌥⌘N for a new article, and Esc to go back. Press ⌘/ to see every shortcut.
 
 ## Optional AI agents
@@ -31,9 +33,15 @@ The built-in `@pi` uses your default model with tools off. In **Settings → Age
 
 Tori stores `tori.db` (SQLite) and `attachments/` in `~/Library/Application Support/Tori/` by default. Open **Settings** (⌘,) to move your library or open an existing one.
 
-In builds with iCloud support, **Settings → Library → iCloud Sync** lets you merge posts, replies, articles, tags, favorites, pinned posts, attachments and Trash with your private iCloud library. Sync is off by default. Turning it off keeps both copies. The native iPhone and iPad app in [ios/](ios) syncs with the Mac this way, including nested tags. [CloudKit setup and the iPhone app](docs/cloudkit.md).
+In builds with iCloud support, **Settings → Library → iCloud Sync** lets you merge posts, replies, articles, tags, favorites, pinned posts, attachments and Trash with your private iCloud library. Sync is off by default. Turning it off keeps both copies. See [CloudKit setup](docs/cloudkit.md).
 
 **File → Export** (⌘E) saves your posts and tags in a JSON file and copies attachments into a folder. You can restore deleted posts from **Trash** for 30 days unless you empty it sooner.
+
+## iPhone and iPad
+
+The native app in [ios/](ios) keeps its own library and syncs it with your Mac through iCloud. Write posts and replies, tick tasks, browse nested tags, search, and filter by date. Its share extension saves text, links, photos, videos, and files from other apps. Agents, the CLI, and choosing a library location stay on the Mac.
+
+It needs iOS or iPadOS 26 or later. [Build it in Xcode](#development) to install it.
 
 ## CLI
 
@@ -66,6 +74,8 @@ The iPhone and iPad app is native SwiftUI: open `ios/Tori.xcodeproj` in Xcode, c
 ```sh
 bun run typecheck
 CGO_ENABLED=0 go test ./...
+bun test          # Front-end tests
+(cd ios/ToriKit && swift test)
 bun run build     # Build Tori.app in build/
 bun run build:cli # Build the standalone CLI
 ```
@@ -77,7 +87,7 @@ After changing Go services, run `bun run generate` to update `src/mygo.ts`. To r
 
 Update `version` in [package.json](package.json), add a `## <version>` section to [CHANGELOG.md](CHANGELOG.md), commit, and push the matching `v<version>` tag. The [release workflow](.github/workflows/release.yml) builds, signs, notarizes, and publishes Tori.
 
-Set the repository secrets `MACOS_CERTIFICATE` (base64 .p12), `APPLE_API_KEY` (base64 .p8), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, and `MYGO_UPDATER_PRIVATE_KEY`. Back up the updater key securely. Installed copies only accept updates signed with that key.
+Set the repository secrets `MACOS_CERTIFICATE` (base64 .p12), `APPLE_API_KEY` (base64 .p8), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, and `MYGO_UPDATER_PRIVATE_KEY`. Add `TORI_CLOUDKIT_PROFILE` (base64 provisioning profile) to include iCloud sync; without it, the release is local only. Back up the updater key securely. Installed copies only accept updates signed with that key.
 
 </details>
 

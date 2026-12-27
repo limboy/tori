@@ -308,7 +308,7 @@
       row(view)?.click();
       await wait(300);
     }
-    const selected = params.has("thread") ? asked : params.has("compose") ? garden : null;
+    const selected = params.has("thread") ? asked : null;
     if (selected) {
       const button = document.querySelector(`[aria-describedby="preview-${selected.id}"]`);
       button?.click();
