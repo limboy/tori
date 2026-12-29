@@ -3,6 +3,12 @@
 Each version's section is what Tori's update window shows when that version
 is out. Add one, under a `## <version>` heading, before tagging a release.
 
+## 0.12.3
+
+- On Mac, posts and articles now render Markdown tables, with column alignment and horizontal scrolling when a table is wider than the column.
+- On Mac, posts and articles now render TeX math with KaTeX — both block (`$$...$$`, `\[...\]`) and inline (`$...$`, `\(...\)`). Invalid formulas are left as written, and prices like `$5-$10` stay plain text.
+- On Mac, ```` ```mermaid ```` code blocks now render as diagrams using the app's colors and fonts, including math in labels. Diagrams that can't be drawn fall back to their source code with the error message.
+
 ## 0.12.2
 
 - Paragraphs in posts have more space between them, on Mac, iPhone and iPad.
