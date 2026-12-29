@@ -846,11 +846,7 @@ export function App() {
             : plural(total, item, item + "s");
 
   const menuPost = postMenu && (feedMenu ? posts : visible).find((p) => p.id === postMenu.id);
-  const closeFeedEdit = () => {
-    const id = feedEditing?.id;
-    setFeedEditing(null);
-    if (id) requestAnimationFrame(() => focusRow(id));
-  };
+  const closeFeedEdit = () => setFeedEditing(null);
 
   const editPost = (post: Post) => {
     if (feedMenu) {
