@@ -1,12 +1,14 @@
 // A small Markdown renderer for posts: paragraphs, > quotes, - and 1. lists
-// with - [ ] tasks, ``` code blocks, and inline **bold**, *italic*, `code`
-// and links, among them links to posts, tori://post/<id>. Articles also have
-// # headings and --- rules. It builds elements, never HTML strings, so a
-// post can't inject markup. Articles place their pictures and videos too,
-// alone or in sets (see media.tsx).
+// with - [ ] tasks, ``` code blocks, | tables |, $$ math, and inline **bold**,
+// *italic*, `code`, $math$ and links, among them links to posts,
+// tori://post/<id>. Articles also have # headings and --- rules. It builds
+// elements, never HTML strings but KaTeX's (see math.tsx), so a post can't
+// inject markup. Articles place their pictures and videos too, alone or in
+// sets (see media.tsx).
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { MediaFigure, MediaSet, UPLOADING, Uploading, refOf, setClose, setOpen, type MediaHost, type Ref } from "./media";
+import { Tex } from "./math";
 
 /** A list item; a task's has done, and the line of the body it is on. */
 type Item = { text: string; done?: boolean; line: number; children: ListBlock[] };
@@ -14,11 +16,18 @@ type Item = { text: string; done?: boolean; line: number; children: ListBlock[] 
  * numbered list that doesn't start at 1 has the number it starts at. */
 type ListBlock = { t: "ul" | "ol"; items: Item[]; start?: number };
 
+type Align = "left" | "center" | "right" | undefined;
+/** A table; each row has a cell for every column of its head. */
+type TableBlock = { t: "table"; align: Align[]; head: string[]; rows: string[][] };
+
 type Block =
   | { t: "p"; text: string }
   | { t: "quote"; text: string }
   | ListBlock
   | { t: "code"; text: string }
+  /** A formula on lines of its own: its TeX, and the lines as written. */
+  | { t: "math"; text: string; src: string }
+  | TableBlock
   | { t: "h"; level: 1 | 2 | 3; text: string }
   | { t: "hr" }
   | { t: "media"; ref: Ref }
@@ -28,6 +37,62 @@ type Block =
 /** How far a line is indented, with a tab counting as two spaces. */
 export const indentWidth = (s: string) =>
   [...s].reduce((n, c) => n + (c === "\t" ? 2 : 1), 0);
+
+/** The cells of a table's row. A | in a cell is written \|. */
+function cellsOf(line: string) {
+  const row = line.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "");
+  return row.split(/(?<!\\)\|/).map((c) => c.trim().replaceAll("\\|", "|"));
+}
+
+// What starts a block of its own, so isn't a row, even with a | in it.
+const NOT_ROW = /^\s*(```|>|:::|!\[|\$\$|[-*•]\s|\d+[.)]\s)|^#{1,3}\s/;
+
+/** The table that starts at line n, and the line after it, or null. A table
+ * is a row, then a line such as | --- | :-: | with as many cells. */
+function tableAt(lines: string[], n: number): { table: TableBlock; end: number } | null {
+  const under = lines[n + 1];
+  if (!lines[n]!.includes("|") || !under?.includes("|")) return null;
+  const marks = cellsOf(under);
+  if (!marks.every((c) => /^:?-+:?$/.test(c))) return null;
+  const head = cellsOf(lines[n]!);
+  if (head.length !== marks.length) return null;
+  const align = marks.map((c): Align =>
+    c.endsWith(":") ? (c.startsWith(":") ? "center" : "right") : c.startsWith(":") ? "left" : undefined,
+  );
+  const rows: string[][] = [];
+  let end = n + 2;
+  for (; end < lines.length; end++) {
+    const line = lines[end]!;
+    if (!line.includes("|") || NOT_ROW.test(line)) break;
+    const cells = cellsOf(line);
+    rows.push(head.map((_, i) => cells[i] ?? ""));
+  }
+  return { table: { t: "table", align, head, rows }, end };
+}
+
+/** The formula that starts at line n, between $$ and $$ or \[ and \], and the
+ * line after it. Null when a blank line or the end comes before it closes. */
+function mathAt(lines: string[], n: number): { tex: string; end: number } | null {
+  const first = lines[n]!.trim();
+  const close = first.startsWith("$$") ? "$$" : first.startsWith("\\[") ? "\\]" : null;
+  if (!close) return null;
+  const tex: string[] = [];
+  for (let i = n; i < lines.length; i++) {
+    const line = i === n ? first.slice(2) : lines[i]!.trim();
+    if (i > n && !line) return null;
+    const at = line.indexOf(close);
+    if (at < 0) {
+      tex.push(line);
+      continue;
+    }
+    // With words after it, it is math within a paragraph.
+    if (line.slice(at + 2).trim()) return null;
+    tex.push(line.slice(0, at));
+    const text = tex.join("\n").trim();
+    return text ? { tex: text, end: i + 1 } : null;
+  }
+  return null;
+}
 
 export function parse(src: string, article = false): Block[] {
   const out: Block[] = [];
@@ -162,6 +227,20 @@ export function parse(src: string, article = false): Block[] {
       continue;
     }
     endList();
+    const math = mathAt(lines, n);
+    if (math) {
+      endPara();
+      out.push({ t: "math", text: math.tex, src: lines.slice(n, math.end).join("\n") });
+      n = math.end - 1;
+      continue;
+    }
+    const table = tableAt(lines, n);
+    if (table) {
+      endPara();
+      out.push(table.table);
+      n = table.end - 1;
+      continue;
+    }
     (para ??= []).push(line);
   }
   if (code) out.push({ t: "code", text: (code as string[]).join("\n") });
@@ -177,8 +256,26 @@ export function setMentionable(names: string[]) {
   mentionable = new Set(names);
 }
 
-const INLINE =
-  /(`[^`\n]+`|(?<![\w@./\\-])@[a-zA-Z0-9][a-zA-Z0-9_-]*|\*\*[^*\n]+\*\*|\*[^*\s][^*\n]*\*|\[[^\]\n]+\]\((?:https?:\/\/[^\s)]+|tori:\/\/post\/p_[0-9a-zA-Z][0-9a-zA-Z_-]{0,60}[0-9a-zA-Z])\)|https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"]|tori:\/\/post\/p_[0-9a-zA-Z][0-9a-zA-Z_-]{0,60}[0-9a-zA-Z])/g;
+// $math$ has no space just inside its marks and no letter or digit just
+// outside them, so prices such as $5 and $10 stay as they are.
+const DOLLARS = String.raw`\$\$[^$\n]+\$\$|(?<![\w$\\])\$(?![\s$])(?:\\.|[^$\\\n])+(?<!\s)\$(?![\w$])`;
+const POST = String.raw`tori:\/\/post\/p_[0-9a-zA-Z][0-9a-zA-Z_-]{0,60}[0-9a-zA-Z]`;
+const INLINE = new RegExp(
+  [
+    "`[^`\\n]+`",
+    DOLLARS,
+    String.raw`\\\(.+?\\\)|\\\[.+?\\\]`,
+    String.raw`(?<![\w@./\\-])@[a-zA-Z0-9][a-zA-Z0-9_-]*`,
+    // Bold can have math in it, and the math a *. Each $ is read one way
+    // only, or a line of many would take forever to not match.
+    String.raw`\*\*(?:[^*$\n]|${DOLLARS}|(?!${DOLLARS})\$)+\*\*`,
+    String.raw`\*[^*\s][^*\n]*\*`,
+    String.raw`\[[^\]\n]+\]\((?:https?:\/\/[^\s)]+|${POST})\)`,
+    String.raw`https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"]`,
+    POST,
+  ].join("|"),
+  "g",
+);
 
 /** A link to a post opens its thread here; the page never navigates to it. */
 function postLink(href: string, label: ComponentChildren, onOpenPost?: (id: string) => void) {
@@ -210,8 +307,11 @@ function inlineOf(text: string, onOpenPost?: (id: string) => void, inList = fals
     else if (s.startsWith("@")) {
       const name = s.slice(1).toLowerCase();
       out.push(mentionable.has(name) ? <span class="mention" title={`Agent @${name}`}>{s}</span> : s);
-    } else if (s.startsWith("**")) out.push(<strong>{s.slice(2, -2)}</strong>);
-    else if (s.startsWith("*")) out.push(<em>{s.slice(1, -1)}</em>);
+    } else if (s.startsWith("$$") || s.startsWith("\\[")) out.push(<Tex tex={s.slice(2, -2)} src={s} display />);
+    else if (s.startsWith("$")) out.push(<Tex tex={s.slice(1, -1)} src={s} />);
+    else if (s.startsWith("\\(")) out.push(<Tex tex={s.slice(2, -2)} src={s} />);
+    else if (s.startsWith("**")) out.push(<strong>{inlineOf(s.slice(2, -2), onOpenPost, inList)}</strong>);
+    else if (s.startsWith("*")) out.push(<em>{inlineOf(s.slice(1, -1), onOpenPost, inList)}</em>);
     else if (s.startsWith("[")) {
       const lm = /^\[([^\]]+)\]\((.+)\)$/.exec(s);
       if (lm?.[2]?.startsWith("tori:")) out.push(postLink(lm[2], lm[1], onOpenPost));
@@ -289,8 +389,8 @@ export function openTasks(src: string) {
   return n;
 }
 
-/** Where a long post is cut in a timeline: how many of its paragraphs and
- * list items show, and how many lines of the last one. */
+/** Where a long post is cut in a timeline: how many of its paragraphs, list
+ * items and table rows show, and how many lines of the last one. */
 export type Fold = { count: number; lines: number };
 
 const FOLD_LINES = 12;
@@ -318,7 +418,10 @@ export function foldOf(blocks: Block[], wide: boolean): Fold | null {
   };
   for (const b of blocks) {
     if (b.t === "ul" || b.t === "ol") add(b);
-    else heights.push("text" in b ? linesOf(b.text, width) : 1);
+    else if (b.t === "table") {
+      const each = Math.max(6, Math.floor(width / b.head.length));
+      for (const row of [b.head, ...b.rows]) heights.push(Math.max(...row.map((c) => linesOf(c, each))));
+    } else heights.push("text" in b ? linesOf(b.text, width) : 1);
   }
   if (heights.reduce((a, b) => a + b, 0) <= FOLD_LINES + FOLD_SLACK) return null;
   let left = FOLD_LINES;
@@ -367,7 +470,7 @@ export function Markdown({
   const blocks = parse(cards?.length ? withoutLinkLines(text, cards) : text, article);
   if (!blocks.length) return null;
   const cut = fold ? foldOf(blocks, fold === "wide") : null;
-  // The paragraphs and list items so far, to stop where the post is cut.
+  // The paragraphs, list items and table rows so far, to stop where the post is cut.
   let shown = 0;
   const past = () => !!cut && shown >= cut.count;
   /** What the next one takes to show only its first lines, if it is the last. */
@@ -418,6 +521,26 @@ export function Markdown({
       </List>
     );
   };
+  const table = (b: TableBlock, key: number) => {
+    const row = (cells: string[], Cell: "th" | "td") => {
+      const cut = clamp();
+      return cells.map((c, i) => (
+        <Cell key={i} style={b.align[i] && { textAlign: b.align[i] }}>
+          <div {...cut}>{inline(c)}</div>
+        </Cell>
+      ));
+    };
+    return (
+      <div key={key} class="table">
+        <table>
+          <thead>
+            <tr>{row(b.head, "th")}</tr>
+          </thead>
+          <tbody>{b.rows.map((cells, i) => (past() ? null : <tr key={i}>{row(cells, "td")}</tr>))}</tbody>
+        </table>
+      </div>
+    );
+  };
   return (
     <div class={"md" + (article ? " article" : "")}>
       {blocks.map((b, i) => {
@@ -454,6 +577,15 @@ export function Markdown({
                 <code {...clamp()}>{b.text}</code>
               </pre>
             );
+          case "math":
+            clamp();
+            return (
+              <div key={i} class="math-block">
+                <Tex tex={b.text} src={b.src} display />
+              </div>
+            );
+          case "table":
+            return table(b, i);
           case "ul":
           case "ol":
             return list(b, i);

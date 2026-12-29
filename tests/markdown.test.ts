@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { Markdown, foldOf, openTasks, parse } from "../src/markdown";
+import { mathHTML } from "../src/math";
 
 test("indented list lines nest under the item above, by relative indent", () => {
   const blocks = parse("- one\n  - two\n    - three\n- back\n\n1. first\n    - child");
@@ -70,4 +71,71 @@ test("long posts are cut after about twelve lines, short ones never", () => {
   expect(cut("short\n\n" + "x".repeat(84 * 20))).toEqual({ count: 2, lines: 11 });
   // A Chinese character is as wide as two Latin ones.
   expect(cut("字".repeat(42 * 18))).toEqual({ count: 1, lines: 12 });
+});
+
+/** An element as text, with its formulas as [their TeX]. */
+const textOf = (node: any): string => {
+  if (node === null || node === undefined || typeof node === "boolean") return "";
+  if (Array.isArray(node)) return node.map(textOf).join("");
+  if (typeof node !== "object") return String(node);
+  if (typeof node.type === "function") return `[${node.props.tex}]`;
+  return textOf(node.props.children);
+};
+const shown = (text: string) => textOf(Markdown({ text }));
+
+test("a table is a row over a line of dashes, up to a line that isn't a row", () => {
+  expect(parse("五项：\n| 维度 | 策略 |\n| :--- | ---: |\n| **1. 关系** | a \\| b |\n| only |\nafter")).toEqual([
+    { t: "p", text: "五项：" },
+    { t: "table", align: ["left", "right"], head: ["维度", "策略"], rows: [["**1. 关系**", "a | b"], ["only", ""]] },
+    { t: "p", text: "after" },
+  ]);
+  expect(parse("a | b\n--- | :-:\n1 | 2\n- item | x")).toMatchObject([
+    { t: "table", align: [undefined, "center"], rows: [["1", "2"]] },
+    { t: "ul" },
+  ]);
+  // As many dashes as cells, and a | at all.
+  expect(parse("| a | b |\n| --- |")).toMatchObject([{ t: "p" }]);
+  expect(parse("this | that")).toMatchObject([{ t: "p" }]);
+  expect(parse("```\n| a |\n| --- |\n```")).toMatchObject([{ t: "code" }]);
+});
+
+test("tasks after a table or a formula keep their line numbers", () => {
+  const body = "| a |\n| --- |\n| b |\n- [ ] one\n$$\nx\n$$\n- [ ] two";
+  const lines = parse(body).flatMap((b) => (b.t === "ul" ? b.items.map((it) => it.line) : []));
+  expect(lines).toEqual([3, 7]);
+});
+
+test("a long table is cut after a row", () => {
+  const rows = Array.from({ length: 20 }, (_, i) => `| ${i} | x |`).join("\n");
+  const blocks = parse(`| a | b |\n| --- | --- |\n${rows}`);
+  expect(foldOf(blocks, true)).toEqual({ count: 12, lines: 1 });
+});
+
+test("math on its own lines is a block", () => {
+  expect(parse("so\n$$\na\n+ b\n$$\nand")).toMatchObject([{ t: "p" }, { t: "math", text: "a\n+ b" }, { t: "p" }]);
+  expect(parse("$$x^2$$")).toMatchObject([{ t: "math", text: "x^2" }]);
+  expect(parse("\\[\nx\n\\]")).toMatchObject([{ t: "math", text: "x" }]);
+  expect(parse("$$ never closed\n\n$$")).toMatchObject([{ t: "p" }, { t: "p" }]);
+});
+
+test("math shows within text and bold, and prices stay prices", () => {
+  expect(shown("**价值感公式：$\\text{可归因性} \\times \\text{自愿性}$。**")).toBe(
+    "价值感公式：[\\text{可归因性} \\times \\text{自愿性}]。",
+  );
+  expect(shown("**$a*b$** and \\(c\\), $d$.")).toBe("[a*b] and [c], [d].");
+  for (const s of ["from $5 to $10", "$5-$10", "$HOME/$PATH", "US$5 or A$6", "`$x$`".slice(1, -1) + "2"])
+    expect(shown(s)).toBe(s);
+  expect(shown("`$x$`")).toBe("$x$");
+});
+
+test("a line of many dollars is read quickly", () => {
+  const start = performance.now();
+  shown("**" + "$x$ ".repeat(2000));
+  expect(performance.now() - start).toBeLessThan(1000);
+});
+
+test("math that can't be read is left as written, and can't make markup", () => {
+  expect(mathHTML("\\frac{")).toBeNull();
+  expect(mathHTML("\\text{<img src=x>}")).not.toContain("<img");
+  expect(mathHTML("\\href{javascript:alert(1)}{x}") ?? "").not.toContain("href=");
 });

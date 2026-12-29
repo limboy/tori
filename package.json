@@ -16,6 +16,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "katex": "^0.19.4",
     "mygo-runtime": "^1.0.0-beta.8",
     "preact": "^11.3.0"
   },
