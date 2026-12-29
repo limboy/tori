@@ -184,7 +184,7 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; -
 /* Lines stand 4px apart, half of it over the first and under the last: the
    gaps around text give that back, so what shows is the iPhone's spacing. */
 .preview-body { display: flex; flex-direction: column; gap: 8px; }
-.preview .md { line-height: 1.467; gap: 4px; margin-block: -2px; }
+.preview .md { line-height: 1.467; gap: 10px; margin-block: -2px; }
 .preview .post-tags { margin-top: 4px; }
 .preview-body:not(:empty) + .ref, .ref + .ref { margin-top: 2px; }
 .preview-details > .ref:first-child { margin-block: 2px; }
@@ -194,7 +194,7 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; -
 .preview .md li:not(.task) { counter-increment: item; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; }
 .preview .md li:not(.task)::before { content: "•"; color: var(--second); font-variant-numeric: tabular-nums; }
 .preview .md ol > li:not(.task)::before { content: counter(item) "."; }
-.preview .md > :is(ul, ol) + :is(ul, ol) { margin-top: -2px; }
+.preview .md > :is(ul, ol) + :is(ul, ol) { margin-top: -8px; }
 .preview .md li > :is(ul, ol, .tasks) { grid-column: 1 / -1; padding-left: 16px; }
 .preview .md li.task > .task-row { gap: 10px; }
 .preview .md li.task input { width: 14px; height: 14px; margin-left: 2px; top: 2px; border-radius: 3px; }
@@ -205,6 +205,7 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; -
 .preview .md pre { margin-block: 2px; padding: 11px 13px; line-height: 1.2; white-space: pre-wrap; }
 .md .clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines); overflow: hidden; }
 .show-more { align-self: flex-start; margin: -7px 0 1px; padding: 6px 0; border: 0; background: none; font: 500 15px/20px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; color: var(--link); }
+.preview .show-more { margin-top: -13px; }
 .show-more:hover { text-decoration: underline; }
 .preview .composer-wrap { padding: 2px 0 0; }
 .preview .composer-box { max-width: none; margin: 0; }

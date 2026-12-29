@@ -47,7 +47,7 @@ struct BodyText: View {
     /// The items of a list sit closer together than paragraphs do.
     private func gap(_ above: Markdown.Block, _ below: Markdown.Block) -> CGFloat {
         if above.isItem && below.isItem { return post.isArticle ? 8 : 6 }
-        return post.isArticle ? 14 : preview ? 8 : 10
+        return 14
     }
 
     /// Inline Markdown with the Mac's look for code and mentions, and the
