@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Ref } from "preact";
 import { isCallError } from "mygo-runtime";
-import { Files, Posts, type Agent, type Attachment, type Post, type Tag } from "./mygo";
+import { Files, Posts, type AgentConfig, type Attachment, type Post, type Tag } from "./mygo";
 import { TagPicker, TagOptions, canCreate, matchTags, MAX_TAG_LEN } from "./tags";
 import { composing } from "./keys";
 import { growToText } from "./grow";
@@ -137,10 +137,10 @@ export function Composer(props: {
   onCancel?: () => void;
   /** The post the next post replies to. */
   context?: Context | null;
-  /** Takes the context away; without it, the context stays (a thread's). */
-  onClearContext?: () => void;
+  /** Takes the context away, once posted or on cancel; without it, the context stays (a thread's). */
+  onClearContext?: (posted: boolean) => void;
   /** The agents a post can mention, @name. */
-  agents?: Agent[];
+  agents?: AgentConfig[];
 }) {
   const { tags, viewTag, editing, context } = props;
   const id = useId();
@@ -366,7 +366,7 @@ export function Composer(props: {
       setHash(null);
       setAt(null);
       setChosen(viewTag ? [viewTag.id] : []);
-      props.onClearContext?.();
+      props.onClearContext?.(true);
       props.onPosted?.(post);
     } catch (e) {
       setError(message(e));
@@ -424,7 +424,7 @@ export function Composer(props: {
     }
     if (e.key === "Escape" && context && props.onClearContext) {
       e.preventDefault();
-      props.onClearContext();
+      props.onClearContext(false);
       return;
     }
     if (e.key === "Enter" && !e.shiftKey) {
@@ -530,7 +530,7 @@ export function Composer(props: {
             </span>
             <span class="snip">{snippet(context.post)}</span>
             {props.onClearContext ? (
-              <button class="x" aria-label={comment ? "Cancel comment" : "Don’t reply"} title="Cancel (Esc)" onClick={props.onClearContext}>
+              <button class="x" aria-label={comment ? "Cancel comment" : "Don’t reply"} title="Cancel (Esc)" onClick={() => props.onClearContext?.(false)}>
                 <svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true">
                   <path d="M2 2l6 6M8 2l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
                 </svg>

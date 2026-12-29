@@ -44,9 +44,9 @@ final class AppModel {
     private(set) var tagTree: [TagNode] = []
     /// The Mac's name and avatars, for showing who wrote what.
     private(set) var profile = Profile()
-    /// The agents a post can mention, as far as this device knows: the
-    /// built-in one, and those with an avatar in the Mac's profile.
-    private(set) var agents: Set<String> = ["pi"]
+    /// The agents a post can mention, as far as this device knows: those
+    /// with an avatar in the Mac's profile.
+    private(set) var agents: Set<String> = []
     /// The font and text size of posts and the composer, set in Settings.
     private(set) var font: PostFontChoice
     private(set) var fontSize: Double
@@ -127,7 +127,7 @@ final class AppModel {
         let fetched = store.profile()
         if fetched != profile {
             profile = fetched
-            agents = Set(fetched.agentAvatars.keys.map { $0.lowercased() }).union(["pi"])
+            agents = Set(fetched.agentAvatars.keys.map { $0.lowercased() })
         }
         revision += 1
     }

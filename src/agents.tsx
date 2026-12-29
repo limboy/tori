@@ -1,13 +1,13 @@
 import { useEffect, useState } from "preact/hooks";
 import { Avatar, AvatarPicker } from "./avatar";
 import { isCallError } from "mygo-runtime";
-import { Agents, events, type Agent, type AgentConfig, type AgentRun, type PiModel, type PiModels, type PiStatus } from "./mygo";
+import { Agents, events, type AgentConfig, type AgentRun, type PiModel, type PiModels, type PiStatus } from "./mygo";
 
 const message = (e: unknown) => (isCallError(e) || e instanceof Error ? e.message : String(e));
 
 /** The agents posts can mention, kept up to date. */
 export function useAgents() {
-  const [list, setList] = useState<Agent[]>([]);
+  const [list, setList] = useState<AgentConfig[]>([]);
   useEffect(() => {
     Agents.list().then((l) => setList(l ?? []), () => {});
     return events.toriAgents.on(setList);
@@ -37,7 +37,7 @@ function clampThinking(level: string, levels: string[]) {
 }
 
 /** How an agent runs, in a few words. */
-function summary(a: Agent, models: PiModel[]) {
+function summary(a: AgentConfig, models: PiModel[]) {
   const parts = [a.model ? (models.find((m) => m.id === a.model)?.name ?? a.model) : "Default model"];
   if (a.thinking) parts.push(`thinking ${a.thinking}`);
   parts.push(!a.tools ? "no tools" : a.tools === "*" ? "all tools" : a.tools.split(",").join(", "));
@@ -54,7 +54,7 @@ export function AgentsPane() {
   const [modelsError, setModelsError] = useState("");
   const [loadingModels, setLoadingModels] = useState(false);
   // The agent being edited, by its saved name: "" for a new one.
-  const [editing, setEditing] = useState<{ previous: string; form: AgentConfig; builtIn?: boolean } | null>(null);
+  const [editing, setEditing] = useState<{ previous: string; form: AgentConfig } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -127,7 +127,7 @@ export function AgentsPane() {
     }
   };
 
-  const remove = async (a: Agent) => {
+  const remove = async (a: AgentConfig) => {
     setError("");
     try {
       await Agents.delete(a.name);
@@ -160,9 +160,8 @@ export function AgentsPane() {
           <input
             id="agent-name"
             value={editing.form.name}
-            disabled={editing.builtIn}
             placeholder="writer"
-            autoFocus={!editing.builtIn}
+            autoFocus
             spellcheck={false}
             onInput={set("name")}
           />
@@ -307,27 +306,17 @@ export function AgentsPane() {
             <div key={a.name} class="set-row">
               <Avatar agent name={a.name} avatar={a.avatar} size={28} />
               <span class="set-text">
-                <span class="library-path">
-                  @{a.name}
-                  {a.builtIn ? <span class="badge">Built-in</span> : null}
-                </span>
+                <span class="library-path">@{a.name}</span>
                 <span class="set-desc">{a.description ? `${a.description} · ${summary(a, modelList)}` : summary(a, modelList)}</span>
               </span>
-              {a.builtIn && a.custom ? (
-                <button class="push" onClick={() => remove(a)}>
-                  Reset
-                </button>
-              ) : null}
-              {!a.builtIn ? (
-                <button class="push" onClick={() => remove(a)}>
-                  Delete
-                </button>
-              ) : null}
+              <button class="push" onClick={() => remove(a)}>
+                Delete
+              </button>
               <button
                 class="push"
                 onClick={() => {
                   setError("");
-                  setEditing({ previous: a.name, builtIn: a.builtIn, form: { ...EMPTY, ...a } });
+                  setEditing({ previous: a.name, form: { ...EMPTY, ...a } });
                 }}
               >
                 Edit
@@ -356,7 +345,7 @@ export function AgentsPane() {
       {form}
       {error ? <p class="settings-error">{error}</p> : null}
       <p class="set-foot">
-        Mention an agent like <code class="code-inline">@pi</code> or reply to its answer to ask it a question. Pi runs on this Mac with your logins and API keys.
+        Mention an agent by name, like <code class="code-inline">@writer</code>, or reply to its answer to ask it a question. Pi runs on this Mac with your logins and API keys.
         Your post and thread history go to the configured model provider, which may be remote. Even with tools off, this can include linked post excerpts,
         attached text, file paths and recent images. Agents with tools can use them on your Mac and may read other posts through the{" "}
         <code class="code-inline">tori</code> command.

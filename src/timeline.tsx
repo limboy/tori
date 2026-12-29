@@ -9,7 +9,7 @@ import { postLinks } from "./markdown";
 import { learn, sized, useLearned } from "./media";
 import { Heart } from "./thread";
 import type { MediaItem } from "./lightbox";
-import type { Agent, Attachment, Post, Profile, Tag } from "./mygo";
+import type { AgentConfig, Attachment, Post, Profile, Tag } from "./mygo";
 
 export const POSTS_ICON = "M3 4.5h10M3 8h10M3 11.5h6";
 const RESTORE_ICON = "M3 8a5 5 0 1 0 1.5-3.6M3 2.5v2.5h2.5";
@@ -157,7 +157,7 @@ type TimelineProps = {
   fresh?: string;
   onToggle?: (id: string, shift: boolean) => void;
   profile: Profile;
-  agents: Map<string, Agent>;
+  agents: Map<string, AgentConfig>;
   deleted?: boolean;
   menuId?: string;
   onMenu?: (id: string, at: HTMLElement) => void;

@@ -685,10 +685,11 @@ export function App() {
     setFeedReply(post.id);
     requestAnimationFrame(() => feedReplyRef.current?.focus());
   };
-  const closeFeedReply = () => {
+  const closeFeedReply = (posted: boolean) => {
     const id = feedReply;
     setFeedReply(null);
-    if (id) requestAnimationFrame(() => focusRow(id));
+    // Cancelling goes back to the row; after posting, its focus ring would only distract.
+    if (id && !posted) requestAnimationFrame(() => focusRow(id));
   };
 
   // Mark what was searched for, in the list and in the thread opened from it.

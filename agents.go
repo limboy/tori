@@ -28,9 +28,8 @@ import (
 // conversation so far, then posts what it says as a reply. Replying to an
 // agent's reply carries the conversation on with it, no mention needed.
 //
-// Every agent is pi with settings of its own: a model, a thinking level, the
-// tools it may use and instructions of its own. The built-in @pi is pi as
-// the user set it up, without tools; an agent named pi replaces it.
+// Every agent is one the user added in Settings: pi with a model, a thinking
+// level, the tools it may use and instructions of its own.
 
 // AgentConfig is an agent as settings.json keeps it.
 type AgentConfig struct {
@@ -49,14 +48,6 @@ type AgentConfig struct {
 	Tools string `json:"tools,omitempty"`
 	// Prompt is its instructions, added to Tori's own.
 	Prompt string `json:"prompt,omitempty"`
-}
-
-// Agent is an agent as the page shows it.
-type Agent struct {
-	AgentConfig
-	// BuiltIn marks @pi; Custom tells it was changed and can be reset.
-	BuiltIn bool `json:"builtIn,omitempty"`
-	Custom  bool `json:"custom,omitempty"`
 }
 
 // AgentRun is an agent writing a reply, or one that couldn't.
@@ -108,13 +99,10 @@ type PiModels struct {
 }
 
 // AgentsChanged is broadcast when an agent is added, changed or removed.
-var AgentsChanged = mygo.NewEvent[[]Agent]("tori:agents")
+var AgentsChanged = mygo.NewEvent[[]AgentConfig]("tori:agents")
 
 // AgentRunsChanged is broadcast as agents start, write, finish and fail.
 var AgentRunsChanged = mygo.NewEvent[[]AgentRun]("tori:agent-runs")
-
-// builtinAgent is @pi when the user hasn't changed it.
-var builtinAgent = AgentConfig{Name: "pi", Description: "Pi with your own pi settings"}
 
 var (
 	agentNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
@@ -221,47 +209,36 @@ func NewAgents(s *Store, cfg *config) *Agents {
 	return s.agents
 }
 
-// List returns every agent: @pi first, then the user's, by name.
-func (a *Agents) List() []Agent {
-	saved := a.cfg.get().Agents
-	out := []Agent{{AgentConfig: builtinAgent, BuiltIn: true}}
-	for _, c := range saved {
-		if c.Name == builtinAgent.Name {
-			out[0] = Agent{AgentConfig: c, BuiltIn: true, Custom: true}
-		} else {
-			out = append(out, Agent{AgentConfig: c})
-		}
-	}
-	slices.SortStableFunc(out[1:], func(x, y Agent) int { return strings.Compare(x.Name, y.Name) })
+// List returns the user's agents, by name.
+func (a *Agents) List() []AgentConfig {
+	out := append([]AgentConfig{}, a.cfg.get().Agents...)
+	slices.SortStableFunc(out, func(x, y AgentConfig) int { return strings.Compare(x.Name, y.Name) })
 	return out
 }
 
-// agent finds an agent by name, @pi among them.
+// agent finds an agent by name.
 func (a *Agents) agent(name string) (AgentConfig, bool) {
-	for _, x := range a.List() {
+	for _, x := range a.cfg.get().Agents {
 		if x.Name == name {
-			return x.AgentConfig, true
+			return x, true
 		}
 	}
 	return AgentConfig{}, false
 }
 
 // Save adds an agent, or changes the one named previous, which may rename
-// it. Saving @pi keeps the user's version of it.
-func (a *Agents) Save(previous string, in AgentConfig) ([]Agent, error) {
+// it.
+func (a *Agents) Save(previous string, in AgentConfig) ([]AgentConfig, error) {
 	in, err := cleanAgent(in)
 	if err != nil {
 		return nil, err
-	}
-	if previous == builtinAgent.Name && in.Name != builtinAgent.Name {
-		return nil, errors.New("@pi can't be renamed; add an agent of your own instead")
 	}
 	var conflict error
 	err = a.cfg.update(func(c *configData) {
 		list := slices.Clone(c.Agents)
 		at := slices.IndexFunc(list, func(x AgentConfig) bool { return x.Name == previous })
 		taken := slices.IndexFunc(list, func(x AgentConfig) bool { return x.Name == in.Name })
-		if taken >= 0 && taken != at || previous != in.Name && in.Name == builtinAgent.Name {
+		if taken >= 0 && taken != at {
 			conflict = fmt.Errorf("there's already an agent named @%s", in.Name)
 			return
 		}
@@ -284,8 +261,8 @@ func (a *Agents) Save(previous string, in AgentConfig) ([]Agent, error) {
 	return list, nil
 }
 
-// Delete removes an agent; deleting @pi puts the built-in one back.
-func (a *Agents) Delete(name string) ([]Agent, error) {
+// Delete removes an agent.
+func (a *Agents) Delete(name string) ([]AgentConfig, error) {
 	err := a.cfg.update(func(c *configData) {
 		c.Agents = slices.DeleteFunc(slices.Clone(c.Agents), func(x AgentConfig) bool { return x.Name == name })
 	})

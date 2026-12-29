@@ -19,9 +19,9 @@ A personal timeline for your Mac, inspired by [flomo](https://flomoapp.com). Wri
 
 ## Optional AI agents
 
-Set up [pi](https://pi.dev) on your Mac, then type `@` in the composer and choose an agent. Try `@pi What should I read next?` and reply in the thread to keep talking.
+Set up [pi](https://pi.dev) on your Mac, then add an agent in **Settings → Agents**. Type `@` in the composer to choose it, ask something like `@writer What should I read next?`, and reply in the thread to keep talking.
 
-The built-in `@pi` uses your default model with tools off. In **Settings → Agents**, you can give other agents their own models, instructions, and tools that run on your Mac.
+An agent uses your default pi model with tools off unless you change it. Each one can have its own model, instructions, and tools that run on your Mac.
 
 **Privacy.** When you mention or reply to an agent, pi sends your post and thread history to the configured model provider. This can include linked excerpts, attached text, local file paths, and up to four images from the two most recent posts. With a remote provider, this data leaves your Mac even when tools are off.
 

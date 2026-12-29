@@ -4,34 +4,6 @@ import { bind, event } from "mygo-runtime";
 
 // ---- Types ----
 
-/** Agent is an agent as the page shows it. */
-export interface Agent {
-  /** Name is what posts mention, @name: lowercase letters, digits, - and _. */
-  name: string;
-  avatar?: string;
-  description?: string;
-  /**
-   * Model is a pi model pattern, "provider/id" or a fuzzy name; "" uses
-   * pi's default model.
-   */
-  model?: string;
-  /**
-   * Thinking is pi's thinking level: off, minimal, low, medium, high,
-   * xhigh or max; "" uses pi's default.
-   */
-  thinking?: string;
-  /**
-   * Tools are the pi tools it may use, comma-separated, "*" for all of
-   * pi's own, or "" for none: it can only answer from the conversation.
-   */
-  tools?: string;
-  /** Prompt is its instructions, added to Tori's own. */
-  prompt?: string;
-  /** BuiltIn marks @pi; Custom tells it was changed and can be reset. */
-  builtIn?: boolean;
-  custom?: boolean;
-}
-
 /** AgentConfig is an agent as settings.json keeps it. */
 export interface AgentConfig {
   /** Name is what posts mention, @name: lowercase letters, digits, - and _. */
@@ -511,10 +483,10 @@ export const CloudSync = {
 export const Agents = {
   /** Ask has an agent reply to a post. */
   ask: bind<[string, string], void>("Agents.Ask", (postID: string, name: string) => [postID, name]),
-  /** Delete removes an agent; deleting @pi puts the built-in one back. */
-  delete: bind<[string], Agent[]>("Agents.Delete", (name: string) => [name]),
-  /** List returns every agent: @pi first, then the user's, by name. */
-  list: bind<[], Agent[]>("Agents.List", () => []),
+  /** Delete removes an agent. */
+  delete: bind<[string], AgentConfig[]>("Agents.Delete", (name: string) => [name]),
+  /** List returns the user's agents, by name. */
+  list: bind<[], AgentConfig[]>("Agents.List", () => []),
   /**
    * Models lists the models pi can use, asking pi once per executable unless
    * refresh asks again.
@@ -528,9 +500,9 @@ export const Agents = {
   runs: bind<[], AgentRun[]>("Agents.Runs", () => []),
   /**
    * Save adds an agent, or changes the one named previous, which may rename
-   * it. Saving @pi keeps the user's version of it.
+   * it.
    */
-  save: bind<[string, AgentConfig], Agent[]>("Agents.Save", (previous: string, in_: AgentConfig) => [previous, in_]),
+  save: bind<[string, AgentConfig], AgentConfig[]>("Agents.Save", (previous: string, in_: AgentConfig) => [previous, in_]),
   /**
    * SetPiPath sets where pi is, for when Tori can't find it; "" has Tori
    * find it again. A path may start with ~ for the home folder.
@@ -545,7 +517,7 @@ export const Agents = {
 /** Events sent by the Go side. Subscribe with `events.name.on(listener)`. */
 export const events = {
   /** AgentsChanged is broadcast when an agent is added, changed or removed. */
-  toriAgents: event<Agent[]>("tori:agents"),
+  toriAgents: event<AgentConfig[]>("tori:agents"),
   /** AgentRunsChanged is broadcast as agents start, write, finish and fail. */
   toriAgentRuns: event<AgentRun[]>("tori:agent-runs"),
   /** CLIChanged is broadcast when the command line tool is installed or removed. */

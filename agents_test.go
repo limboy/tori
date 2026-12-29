@@ -134,6 +134,13 @@ func openAgents(t *testing.T, pi string) (*Agents, *Posts) {
 	return a, posts
 }
 
+func addAgent(t *testing.T, a *Agents, name string) {
+	t.Helper()
+	if _, err := a.Save("", AgentConfig{Name: name}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // waitLimit is how long waitFor waits.
 var waitLimit = 10 * time.Second
 
@@ -166,6 +173,7 @@ func repliesTo(t *testing.T, posts *Posts, id string) []Post {
 func TestAgentReplies(t *testing.T) {
 	pi, argsFile := fakePi(t, answerHello)
 	a, posts := openAgents(t, pi)
+	addAgent(t, a, "pi")
 	if st := a.Pi(); st.Version != "9.9.9" || st.Setting == "" {
 		t.Fatalf("Pi() = %+v", st)
 	}
@@ -220,6 +228,7 @@ func TestAgentReplies(t *testing.T) {
 func TestAgentFailureRetryAndStop(t *testing.T) {
 	pi, _ := fakePi(t, `echo "No API key for provider" >&2; exit 1`)
 	a, posts := openAgents(t, pi)
+	addAgent(t, a, "pi")
 	post, _ := posts.Create(NewPost{Body: "@pi hi"})
 	waitFor(t, "the failure", func() bool {
 		r := a.Runs()
@@ -260,6 +269,7 @@ func TestAgentLongReplyIsAttached(t *testing.T) {
 	long := strings.Repeat("word ", 3000)
 	pi, _ := fakePi(t, strings.Replace(answerHello, "Hello from pi", long, 1))
 	a, posts := openAgents(t, pi)
+	addAgent(t, a, "pi")
 	post, err := posts.Create(NewPost{Body: "@pi write a lot"})
 	if err != nil {
 		t.Fatal(err)
@@ -275,37 +285,46 @@ func TestAgentLongReplyIsAttached(t *testing.T) {
 	}
 }
 
+func TestNoAgentsUntilAdded(t *testing.T) {
+	pi, _ := fakePi(t, answerHello)
+	a, posts := openAgents(t, pi)
+	// The page expects a list, not null.
+	if list := a.List(); list == nil || len(list) != 0 {
+		t.Fatalf("list = %+v", list)
+	}
+	if _, err := posts.Create(NewPost{Body: "@pi hi"}); err != nil {
+		t.Fatal(err)
+	}
+	if runs := a.Runs(); len(runs) != 0 {
+		t.Fatalf("runs = %+v", runs)
+	}
+}
+
 func TestSaveAgents(t *testing.T) {
 	a, _ := openAgents(t, "")
-	list, err := a.Save("", AgentConfig{Name: "Writer", Prompt: "Edit my prose."})
+	addAgent(t, a, "pi")
+	list, err := a.Save("", AgentConfig{Name: "Critic", Prompt: "Poke holes."})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 2 || list[0].Name != "pi" || !list[0].BuiltIn || list[1].Name != "writer" {
+	if len(list) != 2 || list[0].Name != "critic" || list[1].Name != "pi" {
 		t.Fatalf("list = %+v", list)
 	}
-	if _, err := a.Save("", AgentConfig{Name: "writer"}); err == nil {
-		t.Fatal("a second writer was saved")
+	if _, err := a.Save("", AgentConfig{Name: "critic"}); err == nil {
+		t.Fatal("a second critic was saved")
 	}
-	if _, err := a.Save("writer", AgentConfig{Name: "pi"}); err == nil {
-		t.Fatal("writer took @pi's name")
+	if _, err := a.Save("critic", AgentConfig{Name: "pi"}); err == nil {
+		t.Fatal("critic took @pi's name")
 	}
-	if _, err := a.Save("pi", AgentConfig{Name: "other"}); err == nil {
-		t.Fatal("@pi was renamed")
-	}
-	// Renaming keeps one agent.
-	if list, _ = a.Save("writer", AgentConfig{Name: "editor", Prompt: "Edit."}); len(list) != 2 || list[1].Name != "editor" {
+	// Renaming keeps one agent, whatever its name.
+	if list, _ = a.Save("pi", AgentConfig{Name: "writer", Model: "sonnet"}); len(list) != 2 || list[1].Name != "writer" || list[1].Model != "sonnet" {
 		t.Fatalf("after rename = %+v", list)
 	}
-	// Changing @pi keeps the user's version, and deleting it brings back the built-in one.
-	if list, _ = a.Save("pi", AgentConfig{Name: "pi", Model: "sonnet"}); !list[0].Custom || list[0].Model != "sonnet" {
-		t.Fatalf("custom pi = %+v", list[0])
+	if list, _ = a.Delete("writer"); len(list) != 1 || list[0].Name != "critic" {
+		t.Fatalf("after delete = %+v", list)
 	}
-	if list, _ = a.Delete("pi"); list[0].Custom || list[0].Model != "" || len(list) != 2 {
-		t.Fatalf("reset pi = %+v", list)
-	}
-	if _, ok := a.agent("editor"); !ok {
-		t.Fatal("editor is missing")
+	if _, ok := a.agent("writer"); ok {
+		t.Fatal("writer is still there")
 	}
 }
 
@@ -476,6 +495,7 @@ func TestAgentOnlyPublishesCompletedAnswers(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			pi, _ := fakePi(t, tc.script)
 			a, posts := openAgents(t, pi)
+			addAgent(t, a, "pi")
 			post, err := posts.Create(NewPost{Body: "@pi hi"})
 			if err != nil {
 				t.Fatal(err)
@@ -516,6 +536,7 @@ func TestAgentSwitchLibraries(t *testing.T) {
 	ready := filepath.Join(t.TempDir(), "ready")
 	pi, args := fakePi(t, "while [ ! -f '"+ready+"' ]; do sleep 0.05; done\n"+answerHello)
 	a, posts := openAgents(t, pi)
+	addAgent(t, a, "pi")
 	post, err := posts.Create(NewPost{Body: "@pi private question"})
 	if err != nil {
 		t.Fatal(err)

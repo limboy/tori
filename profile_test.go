@@ -25,7 +25,7 @@ func TestProfileAndAgentAvatars(t *testing.T) {
 	if err != nil || saved != want {
 		t.Fatalf("save profile: %+v, %v", saved, err)
 	}
-	if _, err := a.Save("pi", AgentConfig{Name: "pi", Avatar: avatar}); err != nil {
+	if _, err := a.Save("", AgentConfig{Name: "pi", Avatar: avatar}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := a.Save("", AgentConfig{Name: "editor", Avatar: avatar}); err != nil {

@@ -255,7 +255,7 @@
     "Posts.EmptyTrash": () => trashed().length > 0 && confirm("Empty the trash?") && purge(posts.filter((p) => p.deleted)),
     "Links.Take": () => "",
     "Agents.List": () => [
-      { name: "pi", description: "Pi with your own pi settings", builtIn: true },
+      { name: "pi", description: "Answers from the conversation" },
       { name: "critic", description: "Pokes holes, kindly", model: "deepseek/deepseek-flash", thinking: "max", tools: "read,bash" },
     ],
     "Agents.Pi": () => ({ path: "~/.local/bin/pi", setting: "", found: "~/.local/bin/pi", version: "1.10.0" }),
