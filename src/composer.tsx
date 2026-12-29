@@ -468,7 +468,7 @@ export function Composer(props: {
   const box = (
     <div class={"composer-box" + (editing ? " editing" : "")}>
       {at && atItems.length ? (
-        <div class="pop above">
+        <div class={editing ? "pop below" : "pop above"}>
           <div class="pop-hint">Ask an agent to reply</div>
           <div role="listbox" aria-label="Agents">
             {atItems.map((a, i) => (

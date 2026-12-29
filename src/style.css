@@ -424,7 +424,8 @@ button.ref:hover, .article-card:hover { background: light-dark(rgba(60, 60, 67, 
 .tool.dashed { border-style: dashed; }
 .tool.square { padding: 0; width: 30px; }
 .tag-anchor { position: relative; display: inline-flex; }
-.edit-actions { margin-left: auto; display: flex; gap: 6px; }
+.edit-actions { margin-left: auto; display: flex; gap: 4px; }
+.edit-actions .tool { padding: 0 14px; border-radius: 999px; }
 .tool.primary { border-color: transparent; background: var(--brand-fill); color: var(--brand-ink); font-weight: 600; }
 .tool.primary:hover { background: color-mix(in srgb, var(--brand-fill) 90%, #000); color: var(--brand-ink); }
 .tool.primary:disabled { background: var(--send-off); }
@@ -467,7 +468,18 @@ button.ref:hover, .article-card:hover { background: light-dark(rgba(60, 60, 67, 
 .opt .plus { width: 26px; height: 26px; border-radius: 7px; border: 1px dashed var(--faint); display: grid; place-items: center; color: var(--muted); }
 
 .scrim { position: absolute; inset: 0; z-index: 30; background: rgba(20, 20, 22, 0.32); display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; padding: 16px; }
-.edit-dialog { width: min(var(--column), 100%); max-height: 100%; }
+/* A post's edit form over the timeline. Its top stays put while the text
+   grows, and the form inside has no box of its own: the card is it. */
+.edit-scrim { align-items: start; padding-top: min(16vh, 140px); }
+.edit-dialog { width: min(580px, 100%); max-height: 100%; border-radius: 18px; background: var(--card); box-shadow: 0 0 0 0.5px light-dark(rgba(20, 20, 22, 0.08), rgba(255, 255, 255, 0.14)), 0 16px 48px light-dark(rgba(20, 20, 22, 0.22), rgba(0, 0, 0, 0.5)); }
+.edit-dialog:has(.composer.drop) { box-shadow: 0 0 0 1px var(--link), 0 0 0 4px var(--ring); }
+.edit-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 16px 20px 0; font-size: 13px; line-height: 18px; -webkit-user-select: none; user-select: none; }
+.edit-head strong { font-weight: 600; }
+.edit-head span { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.edit-dialog .composer, .edit-dialog .composer:focus-within { gap: 12px; padding: 10px 0 0; border: 0; background: none; box-shadow: none; }
+.edit-dialog .composer > :is(textarea, .attachments) { padding-inline: 20px; }
+.edit-dialog .composer textarea { min-height: 104px; }
+.edit-dialog .tools { margin: 0; padding: 10px 12px; border-top: 1px solid var(--soft-line); }
 .dialog { max-height: 100%; overflow-y: auto; overflow-wrap: anywhere; width: 400px; max-width: 100%; background: var(--card); border-radius: 18px; padding: 20px; display: flex; flex-direction: column; gap: 16px; box-shadow: 0 16px 48px rgba(20, 20, 22, 0.25); }
 .dialog > * { flex: none; }
 .tag-preview { display: flex; align-items: center; gap: 14px; }

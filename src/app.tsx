@@ -11,7 +11,7 @@ import { Video } from "./video";
 import { CommentActions, Heart, PostList, timeAgo } from "./thread";
 import { AnswerIcon, MoreIcon, PinIcon, ReplyIcon } from "./icons";
 import { loadPages, refreshSelection, selectionAfterLoad, toggleSelection, useThread, type FeedSelection } from "./feed";
-import { ImageStrip, Timeline, POSTS_ICON, ReferenceCard, LinkedPosts, cardsOf, clock, dayLabel } from "./timeline";
+import { ImageStrip, Timeline, POSTS_ICON, ReferenceCard, LinkedPosts, cardsOf, clock, dayLabel, headline } from "./timeline";
 import { TagList } from "./taglist";
 import { COLORS, PostTags, TagContextMenu, TagEditor, Tile, isNestedUnder, siblingsOf, tagTree, treeOrder } from "./tags";
 import { Menu } from "./menu";
@@ -1370,12 +1370,12 @@ export function App() {
       ) : null}
 
       {feedEditing ? (
-        <div class="scrim" onMouseDown={(e) => e.target === e.currentTarget && closeFeedEdit()}>
+        <div class="scrim edit-scrim" onMouseDown={(e) => e.target === e.currentTarget && closeFeedEdit()}>
           <div
             class="edit-dialog"
             role="dialog"
             aria-modal="true"
-            aria-label="Edit post"
+            aria-labelledby="edit-title"
             onKeyDown={(e) => {
               if (e.key !== "Escape" || e.defaultPrevented || composing(e)) return;
               if (e.currentTarget.querySelector(".pop")) return;
@@ -1383,6 +1383,10 @@ export function App() {
               closeFeedEdit();
             }}
           >
+            <header class="edit-head">
+              <strong id="edit-title">Edit {feedEditing.replyTo ? headline({ ...feedEditing, author: "" }, "").toLowerCase() : "post"}</strong>
+              <span>{dayLabel(feedEditing.createdAt)}, {clock(feedEditing.createdAt)}</span>
+            </header>
             <Composer
               key={feedEditing.id}
               tags={tags}
