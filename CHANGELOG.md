@@ -3,6 +3,13 @@
 Each version's section is what Tori's update window shows when that version
 is out. Add one, under a `## <version>` heading, before tagging a release.
 
+## 0.12.2
+
+- Paragraphs in posts have more space between them, on Mac, iPhone and iPad.
+- On Mac, the popup for editing a post is now a compact card with a title, the post's date and more room to write. Its top edge stays still while you type.
+- On Mac, closing the edit popup no longer puts a focus ring on the post's date.
+- On Mac, the list of agents you can mention with `@` opens below the text while you edit a post, so the top of the window no longer cuts it off.
+
 ## 0.12.1
 
 - Removed the built-in `@pi` agent. Only agents you add in **Settings → Agents** are listed now; you can add one named `pi` yourself if you want it, and saved agents can be renamed or deleted like any other.
