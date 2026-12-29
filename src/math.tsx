@@ -21,3 +21,28 @@ export function Tex({ tex, src, display }: { tex: string; src: string; display?:
   if (html === null) return <>{src}</>;
   return <span class={display ? "math display" : "math"} dangerouslySetInnerHTML={{ __html: html }} />;
 }
+
+let probe: HTMLElement | undefined;
+
+/** A formula in a diagram's label, at a font size, for Pele. It is MathML, as
+ * WebKit misplaces KaTeX's HTML inside SVG. */
+export function mathML(tex: string, size: number) {
+  let html: string;
+  try {
+    html = katex.renderToString(tex, { displayMode: true, output: "mathml", strict: "ignore", maxSize: 20 });
+  } catch {
+    return null;
+  }
+  if (!probe) {
+    probe = document.createElement("div");
+    probe.style.cssText = "position:absolute;left:-9999px;visibility:hidden;white-space:nowrap";
+    document.body.append(probe);
+  }
+  probe.style.fontSize = `${size}px`;
+  probe.innerHTML = html;
+  const math = probe.querySelector("math");
+  if (!math) return null;
+  const { width, height } = math.getBoundingClientRect();
+  probe.textContent = "";
+  return { html: math.outerHTML, width, height };
+}

@@ -357,6 +357,18 @@ button.ref:hover, .article-card:hover { background: light-dark(rgba(60, 60, 67, 
 .md :is(th, td) > div { min-width: 4.5em; }
 .md th { background: var(--fill); font-weight: 600; }
 .md td { border-top: 1px solid var(--line); }
+/* A Mermaid diagram, with the app's colors (see diagram.tsx). */
+.md .diagram {
+  --pele-bg: var(--bg); --pele-fg: var(--ink); --pele-muted: var(--muted); --pele-line: var(--muted);
+  --pele-surface: var(--chip); --pele-surface-alt: light-dark(#faf9f7, #232326); --pele-border: light-dark(#c9c8c2, #55555b);
+  --pele-accent: var(--link); --pele-critical: var(--danger); --pele-error: var(--danger);
+  --pele-font-mono: ui-monospace, Menlo, monospace; --pele-radius: 6px;
+  font-size: 0.93em; line-height: 1.4; white-space: normal;
+}
+.md .diagram > svg { display: block; margin: 0 auto; }
+.md .diagram .pele-zoom { opacity: 0; transition: opacity 0.15s; }
+.md .diagram:is(:hover, :focus-within) .pele-zoom { opacity: 1; }
+.md .diagram-error { margin-top: -4px; font-size: 0.85em; line-height: 1.4; color: var(--second); }
 .md .math-block { overflow: auto hidden; padding: 2px 0; }
 .md .katex { font-size: 1.1em; }
 /* Chinese in a formula is in the post's own font, so keeps its size and weight. */

@@ -1,13 +1,14 @@
 // A small Markdown renderer for posts: paragraphs, > quotes, - and 1. lists
-// with - [ ] tasks, ``` code blocks, | tables |, $$ math, and inline **bold**,
-// *italic*, `code`, $math$ and links, among them links to posts,
-// tori://post/<id>. Articles also have # headings and --- rules. It builds
-// elements, never HTML strings but KaTeX's (see math.tsx), so a post can't
-// inject markup. Articles place their pictures and videos too, alone or in
-// sets (see media.tsx).
+// with - [ ] tasks, ``` code blocks, ```mermaid diagrams, | tables |, $$ math,
+// and inline **bold**, *italic*, `code`, $math$ and links, among them links to
+// posts, tori://post/<id>. Articles also have # headings and --- rules. It
+// builds elements, never HTML strings but KaTeX's and Pele's (see math.tsx and
+// diagram.tsx), so a post can't inject markup. Articles place their pictures
+// and videos too, alone or in sets (see media.tsx).
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { MediaFigure, MediaSet, UPLOADING, Uploading, refOf, setClose, setOpen, type MediaHost, type Ref } from "./media";
+import { Diagram } from "./diagram";
 import { Tex } from "./math";
 
 /** A list item; a task's has done, and the line of the body it is on. */
@@ -25,6 +26,8 @@ type Block =
   | { t: "quote"; text: string }
   | ListBlock
   | { t: "code"; text: string }
+  /** A ```mermaid block. */
+  | { t: "diagram"; text: string }
   /** A formula on lines of its own: its TeX, and the lines as written. */
   | { t: "math"; text: string; src: string }
   | TableBlock
@@ -100,6 +103,7 @@ export function parse(src: string, article = false): Block[] {
   // The open lists, outermost first. Each knows the item that owns it.
   let lists: { indent: number; list: ListBlock; owner: Item | null; last: Item | null }[] = [];
   let code: string[] | null = null;
+  let codeType: "code" | "diagram" = "code";
   // The set being read, with the lines in it that aren't pictures.
   let set: { refs: Ref[]; rows: number[] | null } | null = null;
   const endSet = () => {
@@ -118,7 +122,7 @@ export function parse(src: string, article = false): Block[] {
     const line = lines[n]!;
     if (code) {
       if (line.trim().startsWith("```")) {
-        out.push({ t: "code", text: code.join("\n") });
+        out.push({ t: codeType, text: code.join("\n") });
         code = null;
       } else code.push(line);
       continue;
@@ -127,6 +131,7 @@ export function parse(src: string, article = false): Block[] {
       endPara();
       endList();
       code = [];
+      codeType = /^\s*```+\s*mermaid\b/i.test(line) ? "diagram" : "code";
       continue;
     }
     if (article && set) {
@@ -243,7 +248,7 @@ export function parse(src: string, article = false): Block[] {
     }
     (para ??= []).push(line);
   }
-  if (code) out.push({ t: "code", text: (code as string[]).join("\n") });
+  if (code) out.push({ t: codeType, text: (code as string[]).join("\n") });
   endSet();
   endPara();
   endList();
@@ -396,6 +401,8 @@ export type Fold = { count: number; lines: number };
 const FOLD_LINES = 12;
 // Showing this little more isn't worth a click.
 const FOLD_SLACK = 5;
+// About how tall a diagram is.
+const DIAGRAM_LINES = 10;
 
 /** About how many lines a text takes, where a Chinese character is as wide as two Latin ones. */
 const linesOf = (text: string, width: number) =>
@@ -421,7 +428,8 @@ export function foldOf(blocks: Block[], wide: boolean): Fold | null {
     else if (b.t === "table") {
       const each = Math.max(6, Math.floor(width / b.head.length));
       for (const row of [b.head, ...b.rows]) heights.push(Math.max(...row.map((c) => linesOf(c, each))));
-    } else heights.push("text" in b ? linesOf(b.text, width) : 1);
+    } else if (b.t === "diagram") heights.push(DIAGRAM_LINES);
+    else heights.push("text" in b ? linesOf(b.text, width) : 1);
   }
   if (heights.reduce((a, b) => a + b, 0) <= FOLD_LINES + FOLD_SLACK) return null;
   let left = FOLD_LINES;
@@ -431,6 +439,9 @@ export function foldOf(blocks: Block[], wide: boolean): Fold | null {
     if (height >= left) break;
     left -= height;
   }
+  // Diagrams and formulas show whole, so a cut in the last one hides nothing.
+  const end = blocks[blocks.length - 1]?.t;
+  if (count === heights.length && (end === "diagram" || end === "math")) return null;
   return { count, lines: Math.max(1, left) };
 }
 
@@ -577,6 +588,9 @@ export function Markdown({
                 <code {...clamp()}>{b.text}</code>
               </pre>
             );
+          case "diagram":
+            clamp();
+            return <Diagram key={i} text={b.text} links={!inList} />;
           case "math":
             clamp();
             return (

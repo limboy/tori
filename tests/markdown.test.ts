@@ -139,3 +139,21 @@ test("math that can't be read is left as written, and can't make markup", () => 
   expect(mathHTML("\\text{<img src=x>}")).not.toContain("<img");
   expect(mathHTML("\\href{javascript:alert(1)}{x}") ?? "").not.toContain("href=");
 });
+
+test("a mermaid block is a diagram, any other a code block", () => {
+  expect(parse("```mermaid\nflowchart LR\n  A --> B\n```\nafter")).toEqual([
+    { t: "diagram", text: "flowchart LR\n  A --> B" },
+    { t: "p", text: "after" },
+  ]);
+  expect(parse("``` Mermaid\npie\n```\n```ts\nx\n```\n```\ny\n```").map((b) => b.t)).toEqual(["diagram", "code", "code"]);
+  // Still being written.
+  expect(parse("```mermaid\npie")).toEqual([{ t: "diagram", text: "pie" }]);
+});
+
+test("a post isn't cut in a diagram that ends it, as that would hide nothing", () => {
+  const diagram = "```mermaid\nflowchart LR\n  A --> B\n```";
+  const items = (n: number) => Array.from({ length: n }, (_, i) => `- item ${i}`).join("\n");
+  expect(foldOf(parse(`${items(8)}\n${diagram}`), true)).toBeNull();
+  expect(foldOf(parse(`${items(8)}\n${diagram}\nafter`), true)).toEqual({ count: 9, lines: 4 });
+  expect(foldOf(parse(`${items(14)}\n${diagram}`), true)).toEqual({ count: 12, lines: 1 });
+});
