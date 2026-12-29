@@ -3,6 +3,11 @@
 Each version's section is what Tori's update window shows when that version
 is out. Add one, under a `## <version>` heading, before tagging a release.
 
+## 0.12.1
+
+- Removed the built-in `@pi` agent. Only agents you add in **Settings → Agents** are listed now; you can add one named `pi` yourself if you want it, and saved agents can be renamed or deleted like any other.
+- On Mac, after sending an inline reply in the feed, focus no longer jumps back to the post row. Cancelling still returns focus to it.
+
 ## 0.12.0
 
 - Tori has a new icon: a silver-throated bushtit, round as a ball of fluff, on a pale blue sky. It has a dark version too, and the same bird keeps you company where there are no posts yet.
